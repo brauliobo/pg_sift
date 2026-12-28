@@ -31,6 +31,7 @@ use crate::plan::unnest::path::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::slice;
 use sift_abi::agg::{SCMP_EQ, SCMP_NE};
 use sift_abi::pg::{
     BOOLOID, BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTGREATEREQUAL_STRATEGY_NUMBER,
@@ -49,7 +50,7 @@ fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, Si
             tr.i32s[0] = 3;
             tr.i32s[1] = l.len;
             tr.arg0 = l.s.cast_mut().cast();
-            Ok(tr.execute()?.arg0 as usize as u64)
+            Ok((tr.execute()?.arg0) as usize as u64)
         }
         BOOLOID => Ok(u64::from(lit.is_some_and(|l| l.b))),
         INT2OID => Ok((iv as i16) as u16 as u64),
@@ -232,7 +233,7 @@ unsafe fn atom_clause(
         for t in &terms[..nt as usize] {
             out = lappend(
                 out,
-                term_to_expr(t, core::slice::from_ref(&spec), core::slice::from_ref(lit))?,
+                term_to_expr(t, slice::from_ref(&spec), slice::from_ref(lit))?,
             )?;
         }
         Ok(out)
@@ -332,7 +333,7 @@ fn parse_filter_ast(
                 lreq.i32s[0] = 9;
                 lreq.arg0 = buf.as_mut_ptr().cast();
                 lreq.arg1 = vars.cast_mut();
-                lreq.arg2 = core::ptr::from_mut(out).cast();
+                lreq.arg2 = ptr::from_mut(out).cast();
                 Ok(lreq.execute()?.u64s[0] != 0)
             };
         let lk = get_key(&mut l_buf)?;
@@ -603,7 +604,7 @@ unsafe fn string_parts(
         let s = list_nth(strings, i)?;
         preds = lappend(
             preds,
-            unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, s as usize as u64)?,
+            unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, (s) as usize as u64)?,
         )?;
     }
     if any {

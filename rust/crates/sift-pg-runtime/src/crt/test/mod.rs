@@ -9,6 +9,7 @@ pub mod par_shm;
 pub mod root;
 pub mod store;
 pub mod store_ops_live;
+use crate::crt::test;
 use crate::f1::store::host::StoreInterrupts;
 pub(crate) use crate::f1::store::host::make_sqlstate;
 use crate::f1::store::host::{PG_ELEVEL_ERROR, raise_ereport};
@@ -46,7 +47,7 @@ pub(crate) fn fc_arg(
     err: *mut SiftErrBuf,
 ) -> CtResult<(u64, bool, u32)> {
     let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 0);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok((a.u0, a.b0, a.n2))
 }
 pub(crate) fn fc_i32(
@@ -83,7 +84,7 @@ pub(crate) fn fc_fxid(
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 5);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
 pub(crate) fn fc_text(
@@ -92,7 +93,7 @@ pub(crate) fn fc_text(
     err: *mut SiftErrBuf,
 ) -> CtResult<String> {
     let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 1);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     let s = unsafe { CStr::from_ptr(a.p1.cast::<c_char>()) }
         .to_string_lossy()
         .into_owned();
@@ -104,7 +105,7 @@ pub(crate) fn fc_array_raw(
     err: *mut SiftErrBuf,
 ) -> CtResult<(*const u8, usize)> {
     let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 2);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok((a.p1.cast(), a.i0.max(0) as usize))
 }
 pub(crate) fn fc_jsonb(
@@ -113,7 +114,7 @@ pub(crate) fn fc_jsonb(
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
     let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 4);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok(a.p1)
 }
 pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
@@ -126,12 +127,12 @@ pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
     )
     .unwrap_or_default();
     let mut a = pg_leaf!(TestArgument; n0: 6, p1: c.as_ptr().cast_mut());
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
 pub(crate) fn srf_init(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> CtResult<()> {
     let mut a = pg_leaf!(TestArgument; p0: fcinfo, n0: 8);
-    crate::crt::test::checked(unsafe { a.call(err) })
+    test::checked(unsafe { a.call(err) })
 }
 pub(crate) fn srf_put(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -140,7 +141,7 @@ pub(crate) fn srf_put(
     err: *mut SiftErrBuf,
 ) -> CtResult<()> {
     let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 9);
-    crate::crt::test::checked(unsafe { a.call(err) })
+    test::checked(unsafe { a.call(err) })
 }
 pub(crate) fn res_row(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -149,7 +150,7 @@ pub(crate) fn res_row(
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 10);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
 pub(crate) fn tuple_row(
@@ -159,7 +160,7 @@ pub(crate) fn tuple_row(
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 11);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
 pub(crate) fn make_array(
@@ -170,7 +171,7 @@ pub(crate) fn make_array(
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     let mut a = pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok(a.u0)
 }
 pub(crate) fn make_i64_array(elems: &[i64], err: *mut SiftErrBuf) -> CtResult<u64> {
@@ -186,7 +187,7 @@ pub(crate) fn srf_per_query_mcxt(
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
     let mut a = pg_leaf!(TestArgument; p0: fcinfo, n0: 13);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     Ok(a.p1)
 }
 pub(crate) fn deconstruct_i32_arr(
@@ -196,7 +197,7 @@ pub(crate) fn deconstruct_i32_arr(
 ) -> CtResult<Vec<Option<i32>>> {
     let mut a =
         pg_leaf!(TestArgument; p0: fcinfo, n2: INT4OID, n1: idx, n0: 3, i1: i64::from(b'i'), i0: 4);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     let n = a.i2.max(0) as usize;
     let mut out = Vec::with_capacity(n);
     unsafe {
@@ -219,7 +220,7 @@ pub(crate) fn deconstruct_i64_arr(
 ) -> CtResult<Vec<Option<i64>>> {
     let mut a =
         pg_leaf!(TestArgument; p0: fcinfo, n2: INT8OID, n1: idx, n0: 3, i1: i64::from(b'd'), i0: 8);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    test::checked(unsafe { a.call(err) })?;
     let n = a.i2.max(0) as usize;
     let mut out = Vec::with_capacity(n);
     unsafe {
@@ -256,13 +257,13 @@ pub unsafe extern "C" fn sift_rs_core_test_dispatch(
 ) -> SiftStatus {
     unsafe {
         let r = match id {
-            1..=12 => crate::crt::test::f1_dir::dispatch(id, fcinfo.cast(), err),
-            14..=22 => crate::crt::test::f1_store::dispatch(id, fcinfo.cast(), err),
-            23..=48 => crate::crt::test::maint::dispatch(id, fcinfo.cast(), err),
-            49..=60 => crate::crt::test::mem_leak::dispatch(id, fcinfo.cast(), err),
-            61..=76 => crate::crt::test::par_shm::dispatch(id, fcinfo.cast(), err),
-            77..=95 => crate::crt::test::root::dispatch(id, fcinfo.cast(), err),
-            96..=122 => crate::crt::test::store::dispatch(id, fcinfo.cast(), err),
+            1..=12 => test::f1_dir::dispatch(id, fcinfo.cast(), err),
+            14..=22 => test::f1_store::dispatch(id, fcinfo.cast(), err),
+            23..=48 => test::maint::dispatch(id, fcinfo.cast(), err),
+            49..=60 => test::mem_leak::dispatch(id, fcinfo.cast(), err),
+            61..=76 => test::par_shm::dispatch(id, fcinfo.cast(), err),
+            77..=95 => test::root::dispatch(id, fcinfo.cast(), err),
+            96..=122 => test::store::dispatch(id, fcinfo.cast(), err),
             _ => Err(ct_err("unknown core_test dispatch id", err)),
         };
         match r {
@@ -287,9 +288,9 @@ pub unsafe extern "C" fn sift_rs_core_test_worker(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let r = match which {
-        0 => crate::crt::test::maint::run_pg_worker_main(p0 as usize as u64, err),
-        1 => crate::crt::test::par_shm::run_morsel_worker(p1, err),
-        2 => crate::crt::test::par_shm::run_barrier_worker(p1, err),
+        0 => test::maint::run_pg_worker_main(p0, err),
+        1 => test::par_shm::run_morsel_worker(p1, err),
+        2 => test::par_shm::run_barrier_worker(p1, err),
         _ => Ok(()),
     };
     r.err().unwrap_or(SiftStatus::Ok)
@@ -301,7 +302,7 @@ pub unsafe extern "C" fn sift_rs_core_test_am_build(
     res_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match crate::crt::test::f1_dir::run_test_ambuild(heap, index, info, err) {
+    match test::f1_dir::run_test_ambuild(heap, index, info, err) {
         Ok(p) => {
             unsafe { *res_out = p };
             SiftStatus::Ok
@@ -313,7 +314,7 @@ pub unsafe extern "C" fn sift_rs_core_test_am_buildempty(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    crate::crt::test::f1_dir::run_test_ambuildempty(index, err)
+    test::f1_dir::run_test_ambuildempty(index, err)
         .err()
         .unwrap_or(SiftStatus::Ok)
 }
@@ -326,13 +327,13 @@ pub unsafe extern "C" fn sift_rs_core_test_cb(
     u0: u64,
 ) {
     match id {
-        0 => crate::crt::test::par_shm::layout_probe_init_cb(p0),
-        1 => crate::crt::test::mem_leak::leaked_contexts_exit_cb(),
-        2 => crate::crt::test::mem_leak::log_marks_exit_cb(),
-        3 => crate::crt::test::par_shm::release_test_claim_cb(u0 as i32),
-        4 => crate::crt::test::mem_leak::serial_release_cb(p0),
-        5 => crate::crt::test::par_shm::par_emit_cb(p0, i0 as i32, p1),
-        6 => crate::crt::test::f1_dir::build_cb_push(p0, i0 as i32),
+        0 => test::par_shm::layout_probe_init_cb(p0),
+        1 => test::mem_leak::leaked_contexts_exit_cb(),
+        2 => test::mem_leak::log_marks_exit_cb(),
+        3 => test::par_shm::release_test_claim_cb(u0 as i32),
+        4 => test::mem_leak::serial_release_cb(p0),
+        5 => test::par_shm::par_emit_cb(p0, i0 as i32, p1),
+        6 => test::f1_dir::build_cb_push(p0, i0 as i32),
         _ => {}
     }
 }
@@ -344,14 +345,14 @@ pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
     u0: u64,
 ) -> bool {
     match id {
-        0 => crate::crt::test::par_shm::par_fill_cb(
+        0 => test::par_shm::par_fill_cb(
             p0,
             u0 as i32,
             (i0 >> 32) as u32,
             (i0 & 0xFFFF_FFFF) as u32,
             p1,
         ),
-        1 => crate::crt::test::f1_store::ahead_next_cb(p0, p1.cast(), u0 as usize as *mut u64),
+        1 => test::f1_store::ahead_next_cb(p0, p1.cast(), u0 as usize as *mut u64),
         _ => false,
     }
 }
@@ -359,28 +360,28 @@ pub unsafe extern "C" fn sift_rs_core_test_guc_check(
     newval: *mut *mut c_char,
     extra: *mut *mut c_void,
 ) -> bool {
-    unsafe { crate::crt::test::gucs::crash_point_check_cb(newval, extra) }
+    unsafe { test::gucs::crash_point_check_cb(newval, extra) }
 }
 pub unsafe extern "C" fn sift_rs_core_test_guc_assign(
     which: u32,
     _newval: i32,
     extra: *const c_void,
 ) {
-    unsafe { crate::crt::test::gucs::guc_assign_cb(which, extra) };
+    unsafe { test::gucs::guc_assign_cb(which, extra) };
 }
 pub(crate) fn checked(status: SiftStatus) -> CtResult<()> {
     if status.is_ok() { Ok(()) } else { Err(status) }
 }
 #[repr(C)]
 #[derive(Debug)]
-pub struct SiftFnTbl15C([*const core::ffi::c_void; 6]);
+pub struct SiftFnTbl15C([*const c_void; 6]);
 unsafe impl Sync for SiftFnTbl15C {}
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_15_mod: SiftFnTbl15C = SiftFnTbl15C([
-    sift_rs_core_test_dispatch as *const core::ffi::c_void,
-    sift_rs_core_test_worker as *const core::ffi::c_void,
-    sift_rs_core_test_am_build as *const core::ffi::c_void,
-    sift_rs_core_test_am_buildempty as *const core::ffi::c_void,
-    sift_rs_core_test_guc_check as *const core::ffi::c_void,
-    sift_rs_core_test_guc_assign as *const core::ffi::c_void,
+    sift_rs_core_test_dispatch as *const c_void,
+    sift_rs_core_test_worker as *const c_void,
+    sift_rs_core_test_am_build as *const c_void,
+    sift_rs_core_test_am_buildempty as *const c_void,
+    sift_rs_core_test_guc_check as *const c_void,
+    sift_rs_core_test_guc_assign as *const c_void,
 ]);

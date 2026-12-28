@@ -32,6 +32,7 @@ pub mod rules;
 pub mod rules_cte;
 pub mod scope;
 use crate::plan::host::pg;
+use crate::plan::pb::backend::run;
 use ::core::ffi::{CStr, c_char, c_void};
 use ::core::ptr;
 use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
@@ -107,7 +108,7 @@ pub fn list_len(list: *const c_void) -> i32 {
     client::list_length(list.cast()) as i32
 }
 pub fn list_nth(list: *const c_void, idx: i32) -> *mut c_void {
-    backend::u2p(client::list_ptr(list.cast(), idx as i64))
+    client::list_ptr(list.cast(), idx as i64).cast::<::core::ffi::c_void>()
 }
 pub fn list_nth_int(list: *const PgList, idx: i32) -> i32 {
     client::list_int(list, idx as i64) as i32
@@ -191,7 +192,7 @@ pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
 }
 #[inline]
 pub fn pg_check_interrupts() -> Result<(), SiftError> {
-    crate::plan::host::pg::ast_check_stack().map(|_| ())
+    pg::ast_check_stack().map(|_| ())
 }
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;
 struct PlannerWalkContext<'a> {
@@ -206,23 +207,25 @@ fn walk_query_tree(
     visit: &mut impl FnMut(*mut c_void, u64) -> Result<WalkCtrl, SiftError>,
 ) -> Result<bool, SiftError> {
     fn step(
-        n: u64,
+        n: *mut ::core::ffi::c_void,
         flags: i32,
         visit: &mut impl FnMut(*mut c_void, u64) -> Result<WalkCtrl, SiftError>,
     ) -> Result<WalkCtrl, SiftError> {
-        let node = n as *mut c_void;
+        let node = n;
         let tag = node_tag(node);
         match visit(node, tag)? {
             WalkCtrl::Recurse if tag == PB_TAG_QUERY => {
                 let hit = walk_query(n, flags as u64, false, &mut |child| {
-                    step(child, flags, visit)
+                    step(child as usize as *mut ::core::ffi::c_void, flags, visit)
                 })?;
                 Ok(if hit { WalkCtrl::Stop } else { WalkCtrl::Skip })
             }
             ctrl => Ok(ctrl),
         }
     }
-    walk_expr(node as u64, false, &mut |child| step(child, flags, visit))
+    walk_expr((node) as usize as u64, false, &mut |child| {
+        step(child as usize as *mut ::core::ffi::c_void, flags, visit)
+    })
 }
 pub fn pg_expr_walk(
     node: *mut c_void,
@@ -231,7 +234,7 @@ pub fn pg_expr_walk(
     let mut ctx = PlannerWalkContext { f };
     Ok(pg::walk_expr(
         node,
-        crate::plan::pb::backend::run::ap_pb_walk_tramp as *mut c_void,
+        run::ap_pb_walk_tramp as *mut c_void,
         (&raw mut ctx).cast(),
     )? != 0)
 }
@@ -243,7 +246,7 @@ pub fn pg_query_walk(
     let mut ctx = PlannerWalkContext { f };
     Ok(pg::walk_query(
         q,
-        crate::plan::pb::backend::run::ap_pb_walk_tramp as *mut c_void,
+        run::ap_pb_walk_tramp as *mut c_void,
         (&raw mut ctx).cast(),
         flags,
     )? != 0)
@@ -255,7 +258,7 @@ pub fn pg_expr_mut(
     let mut ctx = MutCtx { f };
     pg::mutate_expr(
         node,
-        crate::plan::pb::backend::run::ap_pb_mut_tramp as *mut c_void,
+        run::ap_pb_mut_tramp as *mut c_void,
         (&raw mut ctx).cast(),
     )
 }

@@ -128,7 +128,7 @@ fn period_dim_ok<H: JoinHost>(
     Ok(Some((dim as usize, pm)))
 }
 
-pub(crate) fn place_period<H: JoinHost>(h: &H, sh: u64, ri: u64) -> Result<bool, H::Error> {
+pub fn place_period<H: JoinHost>(h: &H, sh: u64, ri: u64) -> Result<bool, H::Error> {
     let clause = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
     if h.node_tag(clause)? != NTAG_OPEXPR {
         return Ok(false);
@@ -292,12 +292,7 @@ fn bound_of<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<Option<Bo
     }))
 }
 
-pub(crate) fn place_bound<H: JoinHost>(
-    h: &H,
-    root: u64,
-    sh: u64,
-    ri: u64,
-) -> Result<bool, H::Error> {
+pub fn place_bound<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<bool, H::Error> {
     let Some(b) = bound_of(h, root, sh, ri)? else {
         return Ok(false);
     };
@@ -383,7 +378,7 @@ fn order_by_seen(items: &[u64], seen: &[u64]) -> Vec<u64> {
     out
 }
 
-pub(crate) fn make_periods<H: JoinHost>(
+pub fn make_periods<H: JoinHost>(
     h: &H,
     root: u64,
     sh: u64,

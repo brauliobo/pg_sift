@@ -1,7 +1,9 @@
 use crate::abi::par::SIFT_TOURN_MAX_KEYS;
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    ExecInitExpr, ExplainPropertyText, c_try, fast, list_len, list_nth_ptr, node_fields, p_u64,
-    pg_op, pwt_pg_entry, u64_p,
+    ExecInitExpr, ExplainPropertyText, c_try, fast_clear, fast_flags, fast_phase, fast_plan_state,
+    fast_scan, fast_set_state, fast_state, list_len, list_nth_ptr, node_fields, p_u64, pg_op,
+    pwt_pg_entry, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggGpu, CSiftAggSkipStats, CSiftAggTopNSource};
 use crate::gpu::query_api::sift_agg_gpu_explain;
@@ -31,12 +33,12 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
             #[cfg(feature = "testing")]
             c_try(|| crate::abi::pg_leaves::sift_agg_test_wait())?;
             let mut csf = [0u64; 9];
-            fast(18, p_u64(node), p_u64(csf.as_mut_ptr()), 0);
+            fast_scan(opaque(node), opaque(csf.as_mut_ptr()));
             let priv_: *mut sift_abi::PgList = u64_p(csf[0]);
             let tlist = list_nth_ptr(priv_, 1);
             let spec = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0).cast()))?;
             let quals = list_nth_ptr(priv_, 2);
-            let ps: *mut c_void = u64_p(fast(15, 4, p_u64(node), 0));
+            let ps: *mut c_void = u64_p(fast_plan_state(opaque(node)));
             let offset = if (*spec).skips_offset {
                 c_try(|| ExecInitExpr((*spec).offset, ps))?
             } else {
@@ -88,7 +90,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
                 keycol: Vec::new(),
                 eq: [[0; FMGR_INFO_SIZE]; SIFT_TOURN_MAX_KEYS],
             });
-            fast(16, p_u64(node), 1, p_u64(Box::into_raw(st)));
+            fast_set_state(opaque(node), opaque(Box::into_raw(st)));
             Ok(())
         })
     }
@@ -100,9 +102,9 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let st = &mut *u64_p::<TopNState>(fast(16, p_u64(ss), 0, 0));
+            let st = &mut *u64_p::<TopNState>(fast_state(opaque(ss)));
             let mut csf = [0u64; 9];
-            fast(18, p_u64(ss), p_u64(csf.as_mut_ptr()), 0);
+            fast_scan(opaque(ss), opaque(csf.as_mut_ptr()));
             let slot: *mut c_void = u64_p(csf[1]);
             let estate: *mut sift_abi::PgExecutorState = u64_p(csf[2]);
             if !st.ran {
@@ -112,7 +114,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
                 sift_errctx_pop(ectx.as_mut_ptr().cast());
                 run_res?;
             }
-            fast(6, p_u64(slot), 0, 0);
+            fast_clear(opaque(slot));
             if !st.sort.is_null() {
                 *slot_out = topn_sorted_next(st, slot)?;
                 return Ok(());
@@ -139,11 +141,11 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_end(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let p: *mut TopNState = u64_p(fast(16, p_u64(node), 0, 0));
+            let p: *mut TopNState = u64_p(fast_state(opaque(node)));
             if p.is_null() {
                 return Ok(());
             }
-            fast(16, p_u64(node), 1, 0);
+            fast_set_state(opaque(node), u64_p(0));
             let mut st = Box::from_raw(p);
             topn_release(&mut st)
         })
@@ -155,9 +157,9 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let st = &mut *u64_p::<TopNState>(fast(16, p_u64(node), 0, 0));
+            let st = &mut *u64_p::<TopNState>(fast_state(opaque(node)));
             let mut csf = [0u64; 9];
-            fast(18, p_u64(node), p_u64(csf.as_mut_ptr()), 0);
+            fast_scan(opaque(node), opaque(csf.as_mut_ptr()));
             if csf[4] != 0 {
                 topn_release(st)?;
             }
@@ -199,9 +201,9 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let st = &*u64_p::<TopNState>(fast(16, p_u64(node), 0, 0));
+            let st = &*u64_p::<TopNState>(fast_state(opaque(node)));
             let spec = &*st.spec;
-            let flags = fast(19, p_u64(es), 0, 0);
+            let flags = fast_flags(opaque(es));
             let verbose = (flags & 1) != 0;
             let analyze = (flags & 2) != 0;
             let bnd = sift_agg_topn_bound(spec.limit, spec.offset);
@@ -213,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
                 }
                 sift_agg_gpu_explain(&raw const st.gpu, es);
             })?;
-            let expand_phase = fast(5, 18, 0, 0) as i32;
+            let expand_phase = fast_phase(18) as i32;
             if !st.resources.is_null() || (!analyze && !spec.is_table) {
                 c_try(|| sift_progress_explain(es, expand_phase, st.resources))?;
             }
@@ -236,7 +238,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
                 };
                 if verbose && ts.frontier_capacity != 0 {
                     if ts.unsorted_granules != 0 {
-                        let ft_res = fast(5, 17, 0, 0) as i32;
+                        let ft_res = fast_phase(17) as i32;
                         c_try(|| sift_explain_resource(es, ft_res))?;
                     }
                     let pairs: [(&core::ffi::CStr, i64); 11] = [

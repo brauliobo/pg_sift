@@ -1,275 +1,614 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::plan::host::{inspect, pg};
+use core::ffi::c_void;
+use core::ptr;
 use sift_host::SiftError;
 use std::ffi::CString;
-pub fn pg_try_cat(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| args.get(i).copied().unwrap_or(0);
+pub fn deterministic(value3: u64) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];
-    match op {
-        59 => {
-            let a = pg::sort_operators(g(0), g(1), g(2))?;
-            out[0..3].copy_from_slice(&[a.sort,a.eq,a.hashable]);
-        }
-        68 => {
-            let a=pg::expression_info(u2p(g(0)))?;
-            out[0] = a.ty;
-            out[1] = a.typmod as u64;
-            out[2] = a.collation;
-        }
-        69 => {
-            if g(0) != 0 {
-                let a = pg::function_info(g(0))?;
-                out[0] = a.name as u64;
-                out[1] = a.namespace;
-                out[2] = a.result_type;
-            }
-        }
-        70 | 71 => {
-            if g(0) != 0 {
-                let a = pg::operator_info(g(0))?;
-                if op == 70 {
-                    out=[a.function,a.strict,a.commutator,a.negator];
-                } else {
-                    out[..2].copy_from_slice(&[a.name as u64, a.restriction]);
-                }
-            }
-            if op == 71 {
-                out[2] = pg::function_info(g(1))?.strict;
-                out[3] = if g(2)==0{0}else{pg::opclass_family(g(2) as u32)?};
-            }
-        }
-        72 => {
-            if g(0) != 0 && g(1) != 0 {
-                out[0] = pg::operator_strategy(g(0), g(1))?;
-                out[1] = pg::in_family(g(0), g(1))?;
-            }
-            if g(0) != 0 && g(2) != 0 {
-                let a = pg::join_support(g(0), g(2))?;
-                out[2] = (a.flags >> 1) & 1;
-                out[3] = a.flags & 1;
-            }
-        }
-        73 => {
-            out[0] = match g(4) {
-                0 => {
-                    pg::family_member(g(0), g(1), g(2), g(3) as i64)?
-                }
-                1 => {
-                    pg::compatible_equality(g(0), g(1))?
-                }
-                2 => {
-                    pg::binary_coercible(g(0) as u32, g(1) as u32)?
-                }
-                _ => {
-                    pg::lookup_operator(g(2), g(3), u64::from(g(0) != 0), u2p(g(1)))?
-                }
-            };
-        }
-        75 => {
-            let a = pg::equality_operator(g(0))?;
-            out[0] = a.eq;
-            out[1] = a.reverse;
-        }
-        77 => out[0] = pg::lookup_function(g(1), u2p(g(0)))?,
-        78 => match g(4) {
-            0 => {
-                if g(0) != 0 {
-                    let oid=g(0) as u32;out=[pg::type_base(oid)?,pg::type_element(oid)?,pg::type_array(oid)?,pg::type_row(oid)?];
-                }
-            }
-            1 => {
-                if g(0) != 0 && g(1) != 0 {
-                    out[0] = pg::attribute_type(g(0), g(1) as i64)?;
-                }
-                out[1] = if g(2)==0{0}else{pg::type_collatable(g(2) as u32)?};
-                out[2] = if g(3)==0{0}else{pg::deterministic(g(3) as u32)?};
-                out[3] = if g(0)==0{0}else{pg::has_subclass(g(0))?};
-            }
-            3 => {
-                out[0] = if g(0)==0{0}else{pg::type_array(g(0) as u32)?};
-            }
-            _ => {
-                if g(0) != 0 {
-                    out[0] = pg::relation_name(g(0))? as u64;
-                        out[1] = pg::relation_kind(g(0))?;
-                }
-            }
-        },
-        80 => {
-            let a = pg::attribute_layout(g(0), g(1) as i64)?;
-            out[0] = a.ty;
-            out[1] = a.typmod as u64;
-            out[2] = a.collation;
-        }
-        81 => {
-            let a = pg::type_layout(g(0) as u32)?;
-            out[0] = a.len as u64;
-            out[1] = a.byval;
-            out[2] = a.align;
-            out[3] = a.width as u64;
-        }
-        83 => {
-            let a = pg::type_cache(g(0), g(1) as i64)?;
-            if g(2) == 1 {
-                out[0..4].copy_from_slice(&[a.eq,a.lt,a.gt,a.btree_family]);
-            } else {
-                out[0] = a.hash_proc;
-                out[1] = a.cache as u64;
-                out[2] = a.collation;
-            }
-        }
-        84 => {
-            if g(0)==0 {
- let a=pg::lookup_aggregate(g(1),core::ptr::null_mut())?;
- if a.found!=0 {out[0]=1;out[1]=a.transition;}
-} else {
- let a=pg::lookup_procedure(g(1))?;
- if a.found!=0 {out[0]=1;out[1]=(a.flags>>1)&1;out[2]=(a.flags>>4)&1;out[3]=a.namespace;}
+    out[1] = 0;
+    out[2] = if value3 == 0 {
+        0
+    } else {
+        pg::deterministic(value3 as u32)?
+    };
+    out[3] = 0;
+    Ok(out[2])
 }
-        }
-        85 => {
-            let a = pg::constraint_info(i64::from(g(0) != 0), g(1), g(2) as i64, g(3), g(4) as i64, g(5), g(6), g(7))?;
-            out[0..3].copy_from_slice(&[a.ok,a.family,a.collation]);
-        }
-        86 => match g(0) {
-            0 => out[0] = pg::call_unary(g(1), g(2), g(3))?,
-            1 => out[0] = pg::call_binary_bool(g(1), g(2), g(3), g(4))?,
-            _ => out[0] = pg::compare_range(u2p(g(1)), g(2), g(3))? as u64,
-        },
-        87 => match g(0) {
-            0 => out[0] = pg::datum_equal(g(1), g(2), i64::from(g(3) != 0), g(4) as i64)?,
-            1 => out[0] = pg::image_hash(g(1), i64::from(g(2) != 0), g(3) as i64)?,
-            2 => out[0] = pg::image_equal(g(1), g(2), i64::from(g(3) != 0), g(4) as i64)?,
-            3 => out[0] = pg::range_empty(g(1))?,
-            _ => out[0] = pg::text_with_len(u2p(g(1)), g(2) as i64)? as u64,
-        },
-        88 => out[0] = pg::construct_array(u2p(g(0)), u2p(if g(6) != 0 { g(1) } else { 0 }), g(3), g(5), g(2) as i64, g(4) as i64)? as u64,
-        89 => out[0] = pg::make_range(u2p(g(0)), g(1), g(2), g(3))?,
-        91 => {
-            let a = pg::packed_bytes(g(0))?;
-            out[0] = a.data as u64;
-            out[1] = a.len;
-        }
-        93 => out[0] = pg::datum_hash(g(0), i64::from(g(1) != 0), g(2) as i64)?,
-        94 => match g(0) {
-            0 => out[0] = pg::index_open(g(1), 1)? as u64,
-            1 => {
-                pg::index_close(u2p(g(1)), 0)?;
-            }
-            2 => {
-                pg::explain_text(u2p(g(3)), u2p(g(1)), u2p(g(2)))?;
-            }
-            3 => {
-                pg::explain_integer(u2p(g(3)), u2p(g(1)), g(2) as i64)?;
-            }
-            _ => {
-                pg::explain_list(u2p(g(3)), u2p(g(1)), u2p(g(2)))?;
-            }
-        },
-        96 => {
-            pg::ast_check_stack()?;
-        }
-        97=>{let (root,rel,path,arg)=(u2p(g(0)),u2p(g(1)),u2p(g(2)),u2p(g(3)));out[0]=match g(6){
-0=>pg::sort_path(root,rel,path,arg,f64::from_bits(g(4)))?,
-1=>pg::incremental_sort(root,rel,path,arg,g(4) as i64,f64::from_bits(g(5)))?,
-2=>pg::project_path(root,rel,path,arg)?,
-_=>pg::subquery_path(root,rel,path,u64::from(g(3)!=0),u2p(g(4)),u2p(g(5)))?,
-} as u64;}
-99=>out[0]=pg::aggregate_path(u2p(g(0)),u2p(g(1)),u2p(g(2)),u2p(g(3)),g(4),u2p(g(5)),u2p(g(6)),f64::from_bits(g(7)))? as u64,
-100=>out[0]=pg::grouping_path(u2p(g(0)),u2p(g(1)),u2p(g(2)),u2p(g(3)),g(4),u2p(g(5)))? as u64,
-        103 => match g(3) {
-            0 => {
-                pg::add_path(u2p(g(0)), u2p(g(1)))?;
-            }
-            1 => {
-                pg::cheapest(u2p(g(0)))?;
-            }
-            2 => out[0] = pg::compare_total(u2p(g(0)), u2p(g(1)))? as u64,
-            3 => out[0] = pg::clamp_rows(f64::from_bits(g(0)))?.to_bits(),
-            4 => out[0] = pg::pathkeys_contained(u2p(g(0)), u2p(g(1)))?,
-            5 => out[0] = pg::sort_pathkeys(u2p(g(0)), u2p(g(1)), u2p(g(2)))? as u64,
-            6 => out[0] = pg::copy_target(u2p(g(0)))? as u64,
-            7 => {
-                pg::cost_target(u2p(g(0)), u2p(g(1)))?;
-            }
-            8 => out[0] = pg::estimate_groups(u2p(g(0)), u2p(g(1)), f64::from_bits(g(2)))?.to_bits(),
-            _ => out[0] = pg::hash_limit()?,
-        },
-        108 => {
-            let a = pg::pathkeys_prefix(u2p(g(0)), u2p(g(1)))?;
-            out[0] = a.contained;
-            out[1] = a.prefix as u64;
-        }
-        112 => {
-            let a = pg::qual_cost(u2p(g(0)), u2p(g(1)), 0)?;
-            out[0] = a.startup.to_bits();
-            out[1] = a.per_tuple.to_bits();
-        }
-        114 => out[0] = pg::page_costs(g(0))?.random.to_bits(),
-        116 => match g(4) {
-            0 => out[0] = pg::base_rel(u2p(g(0)), g(1) as i64)? as u64,
-            1 => out[0] = pg::join_rel(u2p(g(0)), u2p(g(1)))? as u64,
-            2 => out[0] = pg::upper_rel(u2p(g(0)), g(1), core::ptr::null_mut())? as u64,
-            3 => out[0] = pg::placeholder_eval(u2p(g(0)), u2p(g(1)))? as u64,
-            4 => {
-                out[0] = pg::ast_add_nulling(u2p(g(0)),u2p(g(1)),u2p(g(2)))?
-                    as u64
-            }
-            5 => out[0] = pg::ast_adjust_appendrel(u2p(g(1)),u2p(g(0)),u2p(g(2)),u2p(g(3)))? as u64,
-            6 => {
-                out[0] =
-                    pg::ast_implied(u2p(g(0)),u2p(g(1)),0)?
-            }
-            7 => {
-                out[0] =
-                    pg::ast_actual_clauses(u2p(g(0)),0)? as u64
-            }
-            _ => out[0] = pg::planner_rte(u2p(g(1)), g(0))? as u64,
-        },
-        124 => out[0] = pg::equivalent_members(u2p(g(0)), g(1) as i64)? as u64,
-        125 => {
-            let a = pg::sort_cost(u2p(g(0)), f64::from_bits(g(1)), f64::from_bits(g(2)), g(3) as i64, f64::from_bits(g(4)), g(5) as i64, f64::from_bits(g(6)))?;
-            out[0] = a.startup.to_bits();
-            out[1] = a.total.to_bits();
-        }
-        126 => match g(3) {
-            0 => out[0] = pg::group_hashable(u2p(g(0)))?,
-            1 => {
-                out[0] = inspect::disabled(u2p(g(0)));
-            }
-            2 => {
-                pg::adjust_disabled(u2p(g(0)), u2p(g(1)), u2p(g(2)))?;
-            }
-            3 => out[0] = pg::disabled_sort_cost()?.to_bits(),
-            4 => out[0] = pg::sort_operator(u2p(g(0)), g(1))?,
-            5 => out[0] = pg::nulls_equal(u2p(g(0)))?,
-            6 => out[0] = pg::outer_nulling(u2p(g(0)), u2p(g(1)))? as u64,
-            7 => out[0] = pg::copy_custom(u2p(g(0)))? as u64,
-            8 => out[0] = pg::format_int(u2p(g(0)),g(1) as i32)? as u64,
-            9 => {
-                let a = pg::hash_limit()?;
-                let lim_kb = a / 1024;
-                let msg = format!(
-                    "{:.0} groups need {:.0} kB, a hash aggregate gets {lim_kb} kB",
-                    f64::from_bits(g(0)),
-                    f64::from_bits(g(1))
-                );
-                if let Ok(cs) = CString::new(msg) {
-                    out[0] = pg::duplicate(cs.as_ptr().cast_mut().cast())? as u64;
-                }
-            }
-            10 => out[0] = pg::format_string(c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr().cast_mut().cast(),u2p(g(1)))? as u64,
-            _ => {
-                let msg = if g(0) != 0 {
-                    u2p(g(0))
-                } else {
-                    c"%s OVER () is not an aggregate the scan computes over its arguments and filter".as_ptr().cast_mut().cast()
-                };
-                out[0] = pg::format_string(msg,u2p(g(1)))? as u64;
-            }
-        },
-        _ => {}
+pub fn function_info(value0: u64) -> Result<(u64, u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    if value0 != 0 {
+        let a = pg::function_info(value0)?;
+        out[0] = (a.name) as usize as u64;
+        out[1] = a.namespace;
+        out[2] = a.result_type;
+    }
+    Ok((out[0], out[1], out[2]))
+}
+pub fn lookup_aggregate(value1: u64) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    let a = pg::lookup_aggregate(value1, ptr::null_mut())?;
+    if a.found != 0 {
+        out[0] = 1;
+        out[1] = a.transition;
+    }
+    Ok((out[0], out[1]))
+}
+pub fn type_cache(value0: u64, value1: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    let a = pg::type_cache(value0, value1 as i64)?;
+    out[0..4].copy_from_slice(&[a.eq, a.lt, a.gt, a.btree_family]);
+    Ok((out[0], out[1], out[2], out[3]))
+}
+pub fn pg_try_cat_type_cache(value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    let a = pg::type_cache(value0, value1 as i64)?;
+    out[0] = a.hash_proc;
+    out[1] = (a.cache) as usize as u64;
+    out[2] = a.collation;
+    Ok((out[0], out[1]))
+}
+pub fn sort_operators(value0: u64, value1: u64) -> Result<[u64; 4], SiftError> {
+    let mut out = [0u64; 4];
+    let a = pg::sort_operators(value0, value1, 1)?;
+    out[0..3].copy_from_slice(&[a.sort, a.eq, a.hashable]);
+    Ok(out)
+}
+pub fn check_stack() -> Result<(), SiftError> {
+    pg::ast_check_stack()?;
+    Ok(())
+}
+pub fn lookup_operator(
+    value0: u64,
+    value1: *mut c_void,
+    value2: u64,
+    value3: u64,
+) -> Result<u64, SiftError> {
+    Ok(pg::lookup_operator(
+        value2,
+        value3,
+        u64::from(value0 != 0),
+        value1,
+    )?)
+}
+pub fn operator_info(value0: u64) -> Result<[u64; 4], SiftError> {
+    let mut out = [0u64; 4];
+    if value0 != 0 {
+        let a = pg::operator_info(value0)?;
+        out = [a.function, a.strict, a.commutator, a.negator];
     }
     Ok(out)
+}
+pub fn lookup_function(value0: *mut c_void, value1: u64) -> Result<u64, SiftError> {
+    Ok(pg::lookup_function(value1, value0)?)
+}
+pub fn call_unary(value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
+    Ok(pg::call_unary(value1, value2, value3)?)
+}
+pub fn call_binary_bool(
+    value1: u64,
+    value2: u64,
+    value3: u64,
+    value4: u64,
+) -> Result<u64, SiftError> {
+    Ok(pg::call_binary_bool(value1, value2, value3, value4)?)
+}
+pub fn datum_equal(value1: u64, value2: u64, value3: u64, value4: u64) -> Result<u64, SiftError> {
+    Ok(pg::datum_equal(
+        value1,
+        value2,
+        i64::from(value3 != 0),
+        value4 as i64,
+    )?)
+}
+pub fn compatible_equality(value0: u64, value1: u64) -> Result<u64, SiftError> {
+    Ok(pg::compatible_equality(value0, value1)?)
+}
+pub fn lookup_procedure(value1: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    let a = pg::lookup_procedure(value1)?;
+    if a.found != 0 {
+        out[0] = 1;
+        out[1] = (a.flags >> 1) & 1;
+        out[2] = (a.flags >> 4) & 1;
+        out[3] = a.namespace;
+    }
+    Ok((out[0], out[1], out[2], out[3]))
+}
+pub fn type_array(value0: u64) -> Result<u64, SiftError> {
+    Ok(if value0 == 0 {
+        0
+    } else {
+        pg::type_array(value0 as u32)?
+    })
+}
+pub fn family_member(value0: u64, value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
+    Ok(pg::family_member(value0, value1, value2, value3 as i64)?)
+}
+pub fn operator_strategy(
+    value0: u64,
+    value1: u64,
+    value2: u64,
+) -> Result<(u64, u64, u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    if value0 != 0 && value1 != 0 {
+        out[0] = pg::operator_strategy(value0, value1)?;
+        out[1] = pg::in_family(value0, value1)?;
+    }
+    if value0 != 0 && value2 != 0 {
+        let a = pg::join_support(value0, value2)?;
+        out[2] = (a.flags >> 1) & 1;
+        out[3] = a.flags & 1;
+    }
+    Ok((out[0], out[1], out[2], out[3]))
+}
+pub fn pg_try_cat_function_info(value1: u64) -> Result<u64, SiftError> {
+    let mut out = [0u64; 4];
+    out[2] = pg::function_info(value1)?.strict;
+    out[3] = 0;
+    Ok(out[2])
+}
+pub fn attribute_type(value0: u64, value1: u64) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    if value0 != 0 && value1 != 0 {
+        out[0] = pg::attribute_type(value0, value1 as i64)?;
+    }
+    out[1] = 0;
+    out[2] = 0;
+    out[3] = if value0 == 0 {
+        0
+    } else {
+        pg::has_subclass(value0)?
+    };
+    Ok((out[0], out[3]))
+}
+pub fn type_base(value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    if value0 != 0 {
+        let oid = value0 as u32;
+        out = [
+            pg::type_base(oid)?,
+            pg::type_element(oid)?,
+            pg::type_array(oid)?,
+            pg::type_row(oid)?,
+        ];
+    }
+    Ok((out[0], out[1], out[2], out[3]))
+}
+pub fn pg_try_cat_function_info_0_71(value2: u64) -> Result<u64, SiftError> {
+    let mut out = [0u64; 4];
+    out[2] = pg::function_info(0)?.strict;
+    out[3] = if value2 == 0 {
+        0
+    } else {
+        pg::opclass_family(value2 as u32)?
+    };
+    Ok(out[3])
+}
+pub fn binary_coercible(value0: u64, value1: u64) -> Result<u64, SiftError> {
+    Ok(pg::binary_coercible(value0 as u32, value1 as u32)?)
+}
+pub fn packed_bytes(value0: u64) -> Result<(u64, u64), SiftError> {
+    let a = pg::packed_bytes(value0)?;
+    Ok(((a.data) as usize as u64, a.len))
+}
+pub fn implied(value0: *mut c_void, value1: *mut c_void) -> Result<u64, SiftError> {
+    Ok(pg::ast_implied(value0, value1, 0)?)
+}
+pub fn relation_name(value0: u64) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    if value0 != 0 {
+        out[0] = (pg::relation_name(value0)?) as usize as u64;
+        out[1] = pg::relation_kind(value0)?;
+    }
+    Ok((out[0], out[1]))
+}
+pub fn pg_try_cat_operator_info(value0: u64) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    if value0 != 0 {
+        let a = pg::operator_info(value0)?;
+        out[..2].copy_from_slice(&[(a.name) as usize as u64, a.restriction]);
+    }
+    out[2] = pg::function_info(0)?.strict;
+    out[3] = 0;
+    Ok((out[0], out[1]))
+}
+pub fn planner_rte(value0: u64, value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pg::planner_rte(value1, value0)?)
+}
+pub fn attribute_layout(value0: u64, value1: u64) -> Result<(u64, u64, u64), SiftError> {
+    let a = pg::attribute_layout(value0, value1 as i64)?;
+    Ok((a.ty, a.typmod as u64, a.collation))
+}
+pub fn actual_clauses(value0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pg::ast_actual_clauses(value0, 0)?)
+}
+pub fn nulls_equal(value0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(pg::nulls_equal(value0)?)
+}
+pub fn base_rel(value0: *mut c_void, value1: u64) -> Result<*mut c_void, SiftError> {
+    Ok(pg::base_rel(value0, value1 as i64)?)
+}
+pub fn clamp_rows(value0: u64) -> Result<u64, SiftError> {
+    Ok(pg::clamp_rows(f64::from_bits(value0))?.to_bits())
+}
+pub fn compare_total(value0: *mut c_void, value1: *mut c_void) -> Result<u64, SiftError> {
+    Ok(pg::compare_total(value0, value1)? as u64)
+}
+pub fn sort_path(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+    value3: *mut c_void,
+    value4: u64,
+) -> Result<*mut c_void, SiftError> {
+    let (root, rel, path, arg) = (value0, value1, value2, value3);
+    Ok(pg::sort_path(root, rel, path, arg, f64::from_bits(value4))?)
+}
+pub fn grouping_path(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+    value3: *mut c_void,
+    value4: u64,
+    value5: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(pg::grouping_path(
+        value0, value1, value2, value3, value4, value5,
+    )?)
+}
+pub fn project_path(
+    value0: *mut c_void,
+    value1: u64,
+    value2: *mut c_void,
+    value3: *mut c_void,
+) -> Result<u64, SiftError> {
+    let (root, rel, path, arg) = (value0, u2p(value1), value2, value3);
+    Ok((pg::project_path(root, rel, path, arg)?) as usize as u64)
+}
+pub fn pathkeys_contained(value0: u64, value1: *mut c_void) -> Result<u64, SiftError> {
+    Ok(pg::pathkeys_contained(u2p(value0), value1)?)
+}
+pub fn group_hashable(value0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(pg::group_hashable(value0)?)
+}
+pub fn copy_target(value0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pg::copy_target(value0)?)
+}
+pub fn cost_target(value0: *mut c_void, value1: *mut c_void) -> Result<(), SiftError> {
+    pg::cost_target(value0, value1)?;
+    Ok(())
+}
+pub fn aggregate_path(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+    value3: *mut c_void,
+    value4: u64,
+    value5: *mut c_void,
+    value6: *mut c_void,
+    value7: u64,
+) -> Result<*mut c_void, SiftError> {
+    Ok(pg::aggregate_path(
+        value0,
+        value1,
+        value2,
+        value3,
+        value4,
+        value5,
+        value6,
+        f64::from_bits(value7),
+    )?)
+}
+pub fn cheapest(value0: *mut c_void) -> Result<(), SiftError> {
+    pg::cheapest(value0)?;
+    Ok(())
+}
+pub fn explain_text(
+    value1: *mut c_void,
+    value2: *mut c_void,
+    value3: *mut c_void,
+) -> Result<(), SiftError> {
+    pg::explain_text(value3, value1, value2)?;
+    Ok(())
+}
+pub fn explain_integer(
+    value1: *mut c_void,
+    value2: u64,
+    value3: *mut c_void,
+) -> Result<(), SiftError> {
+    pg::explain_integer(value3, value1, value2 as i64)?;
+    Ok(())
+}
+pub fn add_path(value0: *mut c_void, value1: *mut c_void) -> Result<(), SiftError> {
+    pg::add_path(value0, value1)?;
+    Ok(())
+}
+pub fn type_collatable(value2: u64) -> Result<u64, SiftError> {
+    let mut out = [0u64; 4];
+    out[1] = if value2 == 0 {
+        0
+    } else {
+        pg::type_collatable(value2 as u32)?
+    };
+    out[2] = 0;
+    out[3] = 0;
+    Ok(out[1])
+}
+pub fn constraint_info(
+    value0: u64,
+    value1: u64,
+    value2: u64,
+    value3: u64,
+    value4: u64,
+    value5: u64,
+    value6: u64,
+    value7: u64,
+) -> Result<(u64, u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+    let a = pg::constraint_info(
+        i64::from(value0 != 0),
+        value1,
+        value2 as i64,
+        value3,
+        value4 as i64,
+        value5,
+        value6,
+        value7,
+    )?;
+    out[0..3].copy_from_slice(&[a.ok, a.family, a.collation]);
+    Ok((out[0], out[1], out[2]))
+}
+pub fn hash_limit(value0: u64, value1: u64) -> Result<*mut c_void, SiftError> {
+    let mut out = ptr::null_mut::<c_void>();
+    let a = pg::hash_limit()?;
+    let lim_kb = a / 1024;
+    let msg = format!(
+        "{:.0} groups need {:.0} kB, a hash aggregate gets {lim_kb} kB",
+        f64::from_bits(value0),
+        f64::from_bits(value1)
+    );
+    if let Ok(cs) = CString::new(msg) {
+        out = pg::duplicate(cs.as_ptr().cast_mut().cast())?;
+    }
+    Ok(out)
+}
+pub fn adjust_appendrel(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+    value3: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(pg::ast_adjust_appendrel(value1, value0, value2, value3)?)
+}
+pub fn range_empty(value1: u64) -> Result<u64, SiftError> {
+    Ok(pg::range_empty(value1)?)
+}
+pub fn compare_range(value1: *mut c_void, value2: u64, value3: u64) -> Result<u64, SiftError> {
+    Ok(pg::compare_range(value1, value2, value3)? as u64)
+}
+pub fn make_range(
+    value0: *mut c_void,
+    value1: u64,
+    value2: u64,
+    value3: u64,
+) -> Result<u64, SiftError> {
+    Ok(pg::make_range(value0, value1, value2, value3)?)
+}
+pub fn type_layout(value0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let a = pg::type_layout(value0 as u32)?;
+    Ok((a.len as u64, a.byval, a.align, a.width as u64))
+}
+pub fn datum_hash(value0: u64, value1: u64, value2: u64) -> Result<u64, SiftError> {
+    Ok(pg::datum_hash(
+        value0,
+        i64::from(value1 != 0),
+        value2 as i64,
+    )?)
+}
+pub fn construct_array(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: u64,
+    value3: u64,
+    value4: u64,
+    value5: u64,
+) -> Result<*mut c_void, SiftError> {
+    Ok(pg::construct_array(
+        value0,
+        value1,
+        value3,
+        value5,
+        value2 as i64,
+        value4 as i64,
+    )?)
+}
+pub fn text_with_len(value1: *mut c_void, value2: u64) -> Result<*mut c_void, SiftError> {
+    Ok(pg::text_with_len(value1, value2 as i64)?)
+}
+pub fn image_hash(value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
+    Ok(pg::image_hash(
+        value1,
+        i64::from(value2 != 0),
+        value3 as i64,
+    )?)
+}
+pub fn image_equal(value1: u64, value2: u64, value3: u64, value4: u64) -> Result<u64, SiftError> {
+    Ok(pg::image_equal(
+        value1,
+        value2,
+        i64::from(value3 != 0),
+        value4 as i64,
+    )?)
+}
+pub fn pg_try_cat_construct_array(
+    value0: *mut c_void,
+    value2: u64,
+    value3: u64,
+    value4: u64,
+    value5: u64,
+) -> Result<*mut c_void, SiftError> {
+    Ok(pg::construct_array(
+        value0,
+        ptr::null_mut(),
+        value3,
+        value5,
+        value2 as i64,
+        value4 as i64,
+    )?)
+}
+pub fn sort_pathkeys(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(pg::sort_pathkeys(value0, value1, value2)?)
+}
+pub fn copy_custom(value0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pg::copy_custom(value0)?)
+}
+pub fn disabled_sort_cost() -> Result<u64, SiftError> {
+    Ok(pg::disabled_sort_cost()?.to_bits())
+}
+pub fn sort_operator(value0: *mut c_void, value1: u64) -> Result<u64, SiftError> {
+    Ok(pg::sort_operator(value0, value1)?)
+}
+pub fn adjust_disabled(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+) -> Result<(), SiftError> {
+    pg::adjust_disabled(value0, value1, value2)?;
+    Ok(())
+}
+pub fn subquery_path(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+    value3: u64,
+    value4: *mut c_void,
+    value5: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let (root, rel, path) = (value0, value1, value2);
+    Ok(pg::subquery_path(
+        root,
+        rel,
+        path,
+        u64::from(value3 != 0),
+        value4,
+        value5,
+    )?)
+}
+pub fn upper_rel(value0: *mut c_void, value1: u64) -> Result<*mut c_void, SiftError> {
+    Ok(pg::upper_rel(value0, value1, ptr::null_mut())?)
+}
+pub fn format_string(value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pg::format_string(c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr().cast_mut().cast(),value1)?)
+}
+pub fn pg_try_cat_format_string(value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let msg = {
+        c"%s OVER () is not an aggregate the scan computes over its arguments and filter"
+            .as_ptr()
+            .cast_mut()
+            .cast()
+    };
+    Ok(pg::format_string(msg, value1)?)
+}
+pub fn outer_nulling(value0: *mut c_void, value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pg::outer_nulling(value0, value1)?)
+}
+pub fn placeholder_eval(value0: u64, value1: u64) -> Result<*mut c_void, SiftError> {
+    Ok(pg::placeholder_eval(u2p(value0), u2p(value1))?)
+}
+pub fn add_nulling(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(pg::ast_add_nulling(value0, value1, value2)?)
+}
+pub fn equivalent_members(value0: *mut c_void, value1: u64) -> Result<*mut c_void, SiftError> {
+    Ok(pg::equivalent_members(value0, value1 as i64)?)
+}
+pub fn pathkeys_prefix(value0: *mut c_void, value1: *mut c_void) -> Result<(u64, u64), SiftError> {
+    let a = pg::pathkeys_prefix(value0, value1)?;
+    Ok((a.contained, a.prefix as u64))
+}
+pub fn incremental_sort(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: *mut c_void,
+    value3: *mut c_void,
+    value4: u64,
+    value5: u64,
+) -> Result<*mut c_void, SiftError> {
+    let (root, rel, path, arg) = (value0, value1, value2, value3);
+    Ok(pg::incremental_sort(
+        root,
+        rel,
+        path,
+        arg,
+        value4 as i64,
+        f64::from_bits(value5),
+    )?)
+}
+pub fn sort_cost(
+    value0: *mut c_void,
+    value1: u64,
+    value2: u64,
+    value3: u64,
+    value4: u64,
+    value5: u64,
+    value6: u64,
+) -> Result<(u64, u64), SiftError> {
+    let a = pg::sort_cost(
+        value0,
+        f64::from_bits(value1),
+        f64::from_bits(value2),
+        value3 as i64,
+        f64::from_bits(value4),
+        value5 as i64,
+        f64::from_bits(value6),
+    )?;
+    Ok((a.startup.to_bits(), a.total.to_bits()))
+}
+pub fn page_costs(value0: u64) -> Result<u64, SiftError> {
+    Ok(pg::page_costs(value0)?.random.to_bits())
+}
+pub fn equality_operator(value0: u64) -> Result<(u64, u64), SiftError> {
+    let a = pg::equality_operator(value0)?;
+    Ok((a.eq, a.reverse))
+}
+pub fn estimate_groups(
+    value0: *mut c_void,
+    value1: *mut c_void,
+    value2: u64,
+) -> Result<u64, SiftError> {
+    Ok(pg::estimate_groups(value0, value1, f64::from_bits(value2))?.to_bits())
+}
+pub fn qual_cost(value0: *mut c_void, value1: *mut c_void) -> Result<(u64, u64), SiftError> {
+    let a = pg::qual_cost(value0, value1, 0)?;
+    Ok((a.startup.to_bits(), a.per_tuple.to_bits()))
+}
+pub fn disabled(value0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(inspect::disabled(value0))
+}
+pub fn index_open(value1: u64) -> Result<*mut c_void, SiftError> {
+    Ok(pg::index_open(value1, 1)?)
+}
+pub fn index_close(value1: *mut c_void) -> Result<(), SiftError> {
+    pg::index_close(value1, 0)?;
+    Ok(())
+}
+pub fn join_rel(value0: *mut c_void, value1: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pg::join_rel(value0, value1)?)
+}
+pub fn explain_list(
+    value1: *mut c_void,
+    value2: *mut c_void,
+    value3: *mut c_void,
+) -> Result<(), SiftError> {
+    pg::explain_list(value3, value1, value2)?;
+    Ok(())
 }

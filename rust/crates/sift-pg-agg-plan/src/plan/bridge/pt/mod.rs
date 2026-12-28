@@ -18,19 +18,25 @@ use crate::plan::bridge::pg::{
     make_null_test, make_opclause, make_orclause, make_tlist_entry, make_var, pfree, pg_equal,
     pstrdup_bytes, tag_of,
 };
-use crate::plan::bridge::rewrite::{p2u, u2p};
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
 use crate::plan::cte::exports::sift_agg_window_isolates_key;
 use crate::plan::host::client::{node_tags, read};
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::rewrite::throwing;
+use crate::plan::join::pg::u64_p;
+use crate::plan::node::datum;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
+use core::ffi::c_void;
 use core::ffi::{CStr, c_char};
+use core::slice;
 use sift_abi::pg::{BOOLOID, INT8OID};
 use sift_host::SiftError;
+use sift_planner::plan_rewrites;
 use sift_planner::plan_tail::{pt_date_op_kind, pt_func_name_code, pt_is_plain_count_agg};
 pub type PlanExtFn<'a> =
     &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;
@@ -54,10 +60,14 @@ impl<'a> PlanRestHost<'a> {
     {
         f
     }
-    pub fn run_query_entry(entry: u32, ext_fn: PlanExtFn<'a>, q: u64) -> Result<bool, SiftError> {
+    pub fn run_query_entry(
+        entry: u32,
+        ext_fn: PlanExtFn<'a>,
+        q: *mut c_void,
+    ) -> Result<bool, SiftError> {
         let host = Self::new(ext_fn);
         let mut out = [0u64; 1];
-        sift_planner::plan_rewrites::dispatch_entry(entry, &host, &[q], &mut out)?;
+        plan_rewrites::dispatch_entry(entry, &host, &[(q) as usize as u64], &mut out)?;
         Ok(out[0] != 0)
     }
 }
@@ -108,83 +118,97 @@ pub fn plan_bridge_dispatch(
     match op {
         500 => match b {
             0 => {
-                let (tp, tm, cl) = expr_type_mod_coll(a)?;
-                out = [u64::from(tp), tm as u32 as u64, u64::from(cl), tag_of(a)];
+                let (tp, tm, cl) = expr_type_mod_coll(a as usize as *mut c_void)?;
+                out = [
+                    u64::from(tp),
+                    tm as u32 as u64,
+                    u64::from(cl),
+                    tag_of(a as usize as *mut c_void),
+                ];
             }
-            1 => out[0] = copy_object(a)?,
+            1 => out[0] = copy_object(a as usize as *mut c_void)?,
             3 => {
                 let d = in_i32.first().copied().unwrap_or(0);
-                let _ = pg_try(47, &[a, c as i64 as u64, d as i64 as u64, 0, 0])?;
+                let _ = throwing::increment_levels(a, c as i64 as u64, d as i64 as u64)?;
             }
-            6 => out[0] = pg_try(55, &[a, 2, c as u64])?[0],
-            15 => out[0] = pg_try(41, &[a, 0, 5])?[0],
-            16 => out[0] = pg_try(41, &[copy_object(a)?, 0, 2])?[0],
+            6 => out[0] = throwing::vars_at_level(a as usize as *mut c_void, c as u64)?,
+            15 => out[0] = u64_p(throwing::strip_relabel(a as usize as *mut c_void)?),
+            16 => {
+                out[0] = u64_p(throwing::negate(
+                    copy_object(a as usize as *mut c_void)? as usize as *mut c_void,
+                )?)
+            }
             _ => {}
         },
         501 => {
             use crate::plan::bridge::ast_helpers::collect_node_tag;
-            let mut acc = 0u64;
+            let mut acc = core::ptr::null_mut::<c_void>();
             if b == 0 {
                 let fl = if c != 0 {
                     QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES
                 } else {
                     0
                 };
-                collect_node_tag(a, TAG_QUERY, Some(fl), &mut acc)?;
+                collect_node_tag(a as usize as *mut c_void, TAG_QUERY, Some(fl), &mut acc)?;
             } else if b == 3 {
-                acc = pg_try(49, &[a, 0, 0])?[0];
+                acc = throwing::walk_expr_children(a as usize as *mut c_void)?;
             } else if b == 4 {
                 let flags =
                     PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
-                acc = pg_try(51, &[a, flags as u64, 0, 0])?[0];
+                acc = throwing::var_clause(a as usize as *mut c_void, flags as u64)?;
             } else if b == 1 || b == 2 {
-                collect_node_tag(a, if b == 1 { TAG_AGGREF } else { TAG_VAR }, None, &mut acc)?;
+                collect_node_tag(
+                    a as usize as *mut c_void,
+                    if b == 1 { TAG_AGGREF } else { TAG_VAR },
+                    None,
+                    &mut acc,
+                )?;
             }
-            out[0] = acc;
+            out[0] = u64_p(acc);
         }
         502 => match b {
             0 => {
-                let fi = pg_try(69, &[a])?;
-                out[0] = u64::from(fi[0] != 0 && fi[1] as u32 == PG_CATALOG_NAMESPACE);
-                out[1] = if fi[0] != 0 { fi[2] } else { 0 };
-                put_cstr(io_u8, fi[0]);
+                let fi = catalog::function_info(a)?;
+                out[0] = u64::from(fi.0 != 0 && fi.1 as u32 == PG_CATALOG_NAMESPACE);
+                out[1] = if fi.0 != 0 { fi.2 } else { 0 };
+                put_cstr(io_u8, fi.0);
             }
-            1 => out = pg_try(70, &[a])?,
+            1 => out = catalog::operator_info(a)?,
             2 => {
-                let o = pg_try(72, &[a, c as u32 as u64, 0])?;
-                out[0] = o[0];
-                out[1] = o[1];
+                let o = catalog::operator_strategy(a, c as u32 as u64, 0)?;
+                out[0] = o.0;
+                out[1] = o.1;
             }
             3 => {
-                let o = pg_try(78, &[a, 0, 0, 0, 0])?;
-                out[0] = o[0];
-                out[1] = if o[0] != 0 { o[0] } else { a };
-                out[2] = o[1];
+                let o = catalog::type_base(a)?;
+                out[0] = o.0;
+                out[1] = if o.0 != 0 { o.0 } else { a };
+                out[2] = o.1;
             }
             4 => {
                 let det = coll_det(a as u32)?;
                 out[0] = u64::from(a != 0 && det);
                 out[1] = u64::from(det);
-                out[2] = u64::from(a != 0 && pg_try(78, &[0, 0, 0, a, 1])?[2] != 0);
+                out[2] = u64::from(a != 0 && catalog::deterministic(a)? != 0);
             }
             6 => {
                 out[2] = u64::from(agg_class(a as u32));
-                out[3] = u64::from(crate::plan::node::datum::type_native(a as u32)?);
+                out[3] = u64::from(datum::type_native(a as u32)?);
             }
             7 => {
-                let o = pg_try(72, &[a, 0, c as u32 as u64])?;
-                out[0] = o[2];
-                out[1] = o[3];
+                let o = catalog::operator_strategy(a, 0, c as u32 as u64)?;
+                out[0] = o.2;
+                out[1] = o.3;
             }
             10 => {
-                let opc = invoke::call!(sift_default_btree_opclass, u32_u32, a)?;
-                out[0] = pg_try(71, &[0, 0, opc])?[3];
+                let opc = invoke::u32_u32(sift_default_btree_opclass as *mut c_void, a)?;
+                out[0] = catalog::pg_try_cat_function_info_0_71(opc)?;
             }
             11 => {
                 let bt_a = base_type_oid(a as u32)?;
                 let bt_c = base_type_oid(c as u32)?;
                 let int_pair = matches!(bt_a, 20 | 21 | 23) && matches!(bt_c, 20 | 21 | 23);
-                out[0] = pg_try(73, &[a, c as u32 as u64, 0, 0, 2])?[0];
+                out[0] = catalog::binary_coercible(a, c as u32 as u64)?;
                 out[1] = u64::from(int_pair);
             }
             _ => {}
@@ -213,10 +237,14 @@ pub fn plan_bridge_dispatch(
                 };
             }
             2 => {
-                let co = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())? as u64;
-                set::coalesce_type(co, u64::from(expr_type_mod_coll(a)?.0), 0);
+                let co = crate::plan::host::pg::make_or_copy(13, core::ptr::null_mut())?;
+                set::coalesce_type(
+                    co,
+                    u64::from(expr_type_mod_coll(a as usize as *mut c_void)?.0),
+                    0,
+                );
                 set::coalesce_args(co, list_make2(a, in_u64[0])?);
-                out[0] = co;
+                out[0] = u64_p(co);
             }
             3 => {
                 let oe = make_opclause(
@@ -226,102 +254,99 @@ pub fn plan_bridge_dispatch(
                     in_u64[2],
                     in_u64[3] as u32,
                 )?;
-                set::operator_function(oe, pg_try(70, &[in_u64[0]])?[0]);
+                set::operator_function(oe, catalog::operator_info(in_u64[0])?[0]);
                 if c == 1 {
-                    set::distinct_tag(oe);
+                    set::distinct_tag(oe as usize as *mut c_void);
                 }
                 out[0] = oe;
             }
             4 => {
-                let mut al = 0u64;
+                let mut al = core::ptr::null_mut::<c_void>();
                 for &arg in &in_u64[2..] {
                     al = lappend(al, arg)?;
                 }
-                out[0] = pg_try(28, &[in_u64[0], in_u64[1], al, 0, 0])?[0];
+                out[0] = throwing::make_func(in_u64[0], in_u64[1], al)?;
             }
             5 => {
-                let cx = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())? as u64;
+                let cx = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())?;
                 set::case_type(
                     cx,
                     in_u64[0],
                     (in_u64[1] & 0xFFFF_FFFF) | (((-1i32) as u32 as u64) << 32),
                 );
                 set::case_results(cx, 0, in_u64[2]);
-                let mut args = 0u64;
+                let mut args = core::ptr::null_mut::<c_void>();
                 let mut i = 3;
                 while i + 1 < in_u64.len() {
-                    let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())? as u64;
+                    let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())?;
                     set::when_results(w, in_u64[i], in_u64[i + 1]);
                     set::when_location(w, (-1i64) as u64);
-                    args = lappend(args, w)?;
+                    args = lappend(args, u64_p(w))?;
                     i += 2;
                 }
                 set::case_args(cx, args);
-                out[0] = cx;
+                out[0] = u64_p(cx);
             }
             6 => out[0] = make_null_test(a, c == 0, -1)?,
             7 => {
-                let et = expr_type_mod_coll(a)?.0;
-                out[0] = pg_try(
-                    43,
-                    &[
-                        a,
-                        u64::from(et),
-                        in_u64[0],
-                        in_i32[0] as i64 as u64,
-                        u64::from(c != 0),
-                    ],
-                )?[0];
+                let et = expr_type_mod_coll(a as usize as *mut c_void)?.0;
+                out[0] = throwing::coerce(
+                    a,
+                    u64::from(et),
+                    in_u64[0],
+                    in_i32[0] as i64 as u64,
+                    u64::from(c != 0),
+                )?;
             }
             _ => {}
         },
         504 if a != 0 => {
-            let t = tag_of(a);
+            let t = tag_of(a as usize as *mut c_void);
             match b {
                 0 if t == TAG_AGGREF => {
-                    let a0 = nodes::aggregate(a);
-                    let a1 = nodes::aggregate_options(a);
+                    let a0 = nodes::aggregate(a as usize as *mut c_void);
+                    let a1 = nodes::aggregate_options(a as usize as *mut c_void);
                     let fnoid = a0[0] as u32;
                     let argt = if a1[0] != 0 {
                         list_nth_oid(a1[0], 0)?
                     } else {
                         0
                     };
-                    let fi = pg_try(69, &[u64::from(fnoid)])?;
+                    let fi = catalog::function_info(u64::from(fnoid))?;
                     let f = u64::from((a1[3] as u16) == 0)
                         | (u64::from(((a1[3] >> 16) & 1) == 0) << 1)
                         | (u64::from(a1[1] != 0) << 2)
                         | (u64::from(a1[2] != 0) << 3)
                         | (u64::from(((a1[3] >> 26) & 1) != 0) << 4)
-                        | (u64::from(fi[0] != 0 && fi[1] as u32 == PG_CATALOG_NAMESPACE) << 5)
+                        | (u64::from(fi.0 != 0 && fi.1 as u32 == PG_CATALOG_NAMESPACE) << 5)
                         | (u64::from(a0[3] != 0) << 6)
                         | (u64::from(((a1[3] >> 25) & 1) != 0) << 7)
                         | 256;
                     out = [u64::from(fnoid) | (u64::from(argt) << 32), f, a0[3], a0[2]];
-                    put_cstr(io_u8, fi[0]);
+                    put_cstr(io_u8, fi.0);
                 }
                 1 if t == TAG_CASE_EXPR => {
-                    let ce = nodes::case_expr(a);
+                    let ce = nodes::case_expr(a as usize as *mut c_void);
                     out = [1, ce[0], ce[1], ce[2]];
                 }
                 2 => {
-                    let cw = nodes::case_when(a);
+                    let cw = nodes::case_when(a as usize as *mut c_void);
                     out = [cw[0], cw[1], 0, 0];
                 }
                 6 if t == TAG_CONST => {
-                    let k = nodes::constant(a);
-                    let tx = pg_try(91, &[k[3]])?;
-                    let len = tx[1] as usize;
+                    let k = nodes::constant(a as usize as *mut c_void);
+                    let tx = catalog::packed_bytes(k[3])?;
+                    let len = tx.1 as usize;
                     out[0] = 1;
                     out[1] = len as u64;
-                    if len > 0 && len <= io_u8.len() && tx[0] != 0 {
-                        let src = unsafe { core::slice::from_raw_parts(u2p::<u8>(tx[0]), len) };
+                    if len > 0 && len <= io_u8.len() && tx.0 != 0 {
+                        let src = unsafe { slice::from_raw_parts(u2p::<u8>(tx.0), len) };
                         io_u8[..len].copy_from_slice(src);
                     }
                 }
                 7 => {
                     if t == TAG_BOOL_EXPR {
-                        let be = nodes::boolean(a);
+                        let be = nodes::boolean(a as usize as *mut c_void);
                         out = [be[0], be[1], 0, 0];
                     } else {
                         out[0] = 99;
@@ -329,9 +354,9 @@ pub fn plan_bridge_dispatch(
                 }
                 8 if (c == 0 && t == TAG_RELABEL) || (c == 1 && t == TAG_COERCE_IO) => {
                     let r = if c == 1 {
-                        nodes::coerce_io(a)
+                        nodes::coerce_io(a as usize as *mut c_void)
                     } else {
-                        nodes::relabel(a)
+                        nodes::relabel(a as usize as *mut c_void)
                     };
                     out = [r[0], r[1], r[3], 1];
                 }

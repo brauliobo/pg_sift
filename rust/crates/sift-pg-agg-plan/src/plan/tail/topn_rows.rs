@@ -26,15 +26,17 @@ use crate::plan::bridge::pg::{
     list_nth, list_to_vec, palloc, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::{p2u, u2p};
+use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::SIFT_OPEN_OPS;
+use crate::plan::cte::cols_api;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::read;
 use crate::plan::host::fields::{FD_SIFTORDEROPS_LEAD_ATT, FD_SIFTORDEROPS_WALK_ROWS};
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::rewrite::throwing;
 use crate::plan::host::snapshot;
 use crate::plan::join::plan::lookup::sift_agg_join_rows_paths;
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
@@ -54,6 +56,7 @@ use crate::plan::tail::topk_hooks::{rows_count_of_impl, rows_k_of_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
 use crate::plan::unnest::plan::sift_agg_unnest_ready;
 use core::ffi::c_void;
+use core::mem;
 use core::ptr;
 use sift_cost::plan_cost::{rows_index_walk_cost, rows_limit_skip_check, rows_served_asks};
 use sift_cost::plan_tail::run_plan_tail_entry;
@@ -61,22 +64,21 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
+use sift_pg_base::guard;
 fn rows_keys(p: *mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
         let ap = &mut *p;
-        let parse = nodes::planner(ap.root.cast())[0];
+        let parse = nodes::planner(ap.root.cast())[0] as usize as *mut c_void;
         let q0 = nodes::query(parse);
-        let sc = read::query_sort_clause(parse);
+        let sc = read::query_sort_clause(parse).cast::<c_void>();
         let max_items = snapshot::expression_limits().topk_items as i32;
         if list_len(sc) > max_items {
             return Ok(false);
         }
-        ap.spec.key = u2p(palloc(
-            SIFT_AGG_MAX_KEYS * core::mem::size_of::<CSiftAggCol>(),
-        )?);
+        ap.spec.key = palloc(SIFT_AGG_MAX_KEYS * mem::size_of::<CSiftAggCol>())?.cast();
         let has_win = ((q0[0] >> 3) & 1) != 0;
-        for sgc in list_to_vec(sc)? {
-            let e = pg_try(57, &[sgc, q0[3], 0, 0])?[0];
+        for sgc in list_to_vec(sc.cast())? {
+            let e = throwing::sort_expression(sgc, q0[3] as usize as *mut c_void)?;
             let k_ptr = ap.spec.key.add(ap.spec.nkeys as usize);
             if tag_of(e) == TAG_CONST
                 || !compile_sort_key_impl(p, e, k_ptr)?
@@ -100,17 +102,17 @@ fn rows_keys(p: *mut CAggPlan) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-pub fn sort_exprs_cost(root: u64, rows: f64) -> Result<f64, SiftError> {
-    let parse = read::planner_parse(root);
-    let tl = read::query_target_list(parse);
+pub fn sort_exprs_cost(root: *mut c_void, rows: f64) -> Result<f64, SiftError> {
+    let parse = read::planner_parse(root).cast::<c_void>();
+    let tl = read::query_target_list(parse).cast::<c_void>();
     let mut cost = 0.0f64;
     for sgc in list_to_vec(read::query_sort_clause(parse))? {
-        let e = pg_try(57, &[sgc, tl, 0, 0])?[0];
+        let e = throwing::sort_expression(sgc, tl)?;
         if tag_of(e) == TAG_VAR {
             continue;
         }
-        let qc = pg_try(112, &[e, root])?;
-        cost += f64::from_bits(qc[0]) + f64::from_bits(qc[1]) * rows;
+        let qc = catalog::qual_cost(e, root)?;
+        cost += f64::from_bits(qc.0) + f64::from_bits(qc.1) * rows;
     }
     Ok(cost)
 }
@@ -150,31 +152,38 @@ fn rows_served(p: *const CAggPlan) -> Result<bool, SiftError> {
             return Ok(true);
         }
         let rel = plan_rel_impl(p)?;
-        Ok(invoke::call!(sift_agg_values_exact, bool_ptr, p2u(&raw const rel))? != 0)
+        Ok(invoke::bool_ptr(
+            sift_agg_values_exact as *mut c_void,
+            (&raw const rel).cast_mut().cast(),
+        )? != 0)
     }
 }
 fn rows_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     let ap = unsafe { &mut *p };
     let seeded = ap.xseed.is_null()
         && rows_tests_ok(ap)
-        && invoke::call!(sift_agg_unnest_exists_seed, bool_ptr_ptr, p2u(p), 0)? != 0;
+        && invoke::bool_ptr_ptr(
+            sift_agg_unnest_exists_seed as *mut c_void,
+            p.cast(),
+            ptr::null_mut(),
+        )? != 0;
     if seeded {
         ap.spec.ext = ap.xseed;
     }
     let mut ok = compile_quals_impl(p)?;
     if ok && seeded {
-        ok = invoke::call!(sift_agg_unnest_ready, bool_ptr, p2u(p))? != 0;
+        ok = invoke::bool_ptr(sift_agg_unnest_ready as *mut c_void, p.cast())? != 0;
     }
     if !ok {
-        crate::plan::cte::cols_api::single_refused_rs(p2u(p))?;
+        cols_api::single_refused_rs(p.cast())?;
     }
     Ok(ok)
 }
-fn sorts_all(mut path: u64) -> bool {
+fn sorts_all(mut path: *mut c_void) -> bool {
     loop {
         let t = tag_of(path);
         if t == TAG_PROJ_PATH || t == TAG_GATHER_MERGE_PATH {
-            path = nodes::path_children(path as *const _)[0];
+            path = nodes::path_children(path.cast())[0] as usize as *mut c_void;
         } else {
             return t == TAG_SORT_PATH;
         }
@@ -187,35 +196,40 @@ fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
         match d {
             7 if c == 1 => {
                 let mut is_max = false;
-                let ok = invoke::call!(
-                    sift_is_score_expr,
-                    bool_ptr_u32_ptr,
-                    a,
+                let ok = invoke::bool_ptr_u32_ptr(
+                    sift_is_score_expr as *mut c_void,
+                    a as usize as *mut c_void,
                     b,
-                    p2u(&raw mut is_max)
+                    (&raw mut is_max).cast(),
                 )? != 0;
                 out[0] = u64::from(ok && !is_max);
             }
-            10 => out[0] = invoke::call!(sift_agg_strip_safe_json_casts, ptr_ptr_ptr, p2u(p), a)?,
+            10 => {
+                out[0] = (invoke::ptr_ptr_ptr(
+                    sift_agg_strip_safe_json_casts as *mut c_void,
+                    p.cast(),
+                    a as usize as *mut c_void,
+                )?) as usize as u64
+            }
             11 => {
                 let f = if b == 1 {
                     agg_planned_qual_may_raise as *mut c_void
                 } else {
                     agg_planned_expr_may_raise as *mut c_void
                 };
-                out[0] = invoke::bool_ptr_ptr(f, p2u(ap.root), a)?;
+                out[0] = invoke::bool_ptr_ptr(f, ap.root.cast(), a as usize as *mut c_void)?;
             }
             12 => {
-                let qc = pg_try(112, &[a, p2u(ap.root)])?;
+                let qc = catalog::qual_cost(a as usize as *mut c_void, ap.root.cast())?;
                 let cpu_op = snapshot::planner_settings().operator_cost;
-                out[0] = u64::from(f64::from_bits(qc[1]) > 10.0 * cpu_op);
+                out[0] = u64::from(f64::from_bits(qc.1) > 10.0 * cpu_op);
             }
             13 => {
                 let mut in_order = false;
-                for path in list_to_vec(read::relopt_pathlist(p2u(ap.out)))? {
-                    if tag_of(path) != TAG_CUSTOM_PATH
-                        && pg_try(126, &[path, 0, 0, 1])?[0] == 0
-                        && !sorts_all(path)
+                for path in list_to_vec(read::relopt_pathlist(ap.out))? {
+                    if tag_of(path as usize as *mut c_void) != TAG_CUSTOM_PATH
+                        && catalog::disabled(path as usize as *mut c_void)? == 0
+                        && !sorts_all(path as usize as *mut c_void)
                     {
                         in_order = true;
                     }
@@ -223,19 +237,20 @@ fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
                 out[0] = u64::from(in_order);
             }
             14 => {
-                let q = nodes::planner(ap.root.cast())[0];
+                let q = nodes::planner(ap.root.cast())[0] as usize as *mut c_void;
                 let lead = unsafe { *ap.spec.key.add(ap.spec.topk_item[0].pos as usize) };
-                let sorted = list_copy_head(read::query_sort_clause(q), ap.spec.ntopk)?;
+                let sorted = list_copy_head(read::query_sort_clause(q).cast(), ap.spec.ntopk)?;
                 let r0 = nodes::relation(ap.rel.cast());
                 let jrow = !ap.spec.ext.is_null() && unsafe { (*ap.spec.ext).jexpr_row };
-                out[0] = q;
+                out[0] = (q) as usize as u64;
                 out[1] = r0[3];
                 out[2] = (r0[0] & 0xFFFF)
-                    | (u64::from(!ap.text.is_null() && list_len(p2u(ap.text_queries)) == 1) << 32)
+                    | (u64::from(!ap.text.is_null() && list_len(ap.text_queries) == 1) << 32)
                     | (u64::from(lead.derive == 0 && lead.src != SAGG_SRC_DIM) << 33)
                     | (u64::from(jrow) << 34)
                     | ((ap.spec.ntopk as u64) << 40);
-                out[3] = pg_try(57, &[sorted, read::query_target_list(q), 0, 1])?[0];
+                out[3] = (throwing::sort_expressions(sorted, read::query_target_list(q).cast())?)
+                    as usize as u64;
             }
             _ => {}
         }
@@ -250,16 +265,16 @@ fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
 }
 pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     let ap = unsafe { &mut *p };
-    let parse = nodes::planner(ap.root.cast())[0];
-    let ext = invoke::call!(sift_agg_spec_ext, ptr_ptr, p2u(p))?;
+    let parse = nodes::planner(ap.root.cast())[0] as usize as *mut c_void;
+    let ext = invoke::ptr_ptr(sift_agg_spec_ext as *mut c_void, p.cast())?;
     let jmem = ap.spec.jmembers;
     ap.spec = zero_spec();
     ap.spec.relid = ap.relid;
     ap.spec.is_table = ap.is_table;
     ap.spec.rows = true;
     ap.spec.topk = k;
-    ap.spec.topk_count = u2p(rows_count_of_impl(parse)?);
-    ap.spec.ext = u2p(ext);
+    ap.spec.topk_count = rows_count_of_impl(parse)?;
+    ap.spec.ext = ext.cast();
     ap.spec.jmembers = jmem;
     ap.freg = u2p(invoke::new_registry()?);
     ap.cap_aggs = 0;
@@ -273,24 +288,27 @@ pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
         && rows_quals(p)?
         && rows_quiet(p)?
         && rows_served(p)?
-        && (invoke::call!(sift_agg_json_type_clash, bool_ptr, p2u(&raw const ap.spec))? == 0
+        && (invoke::bool_ptr(
+            sift_agg_json_type_clash as *mut c_void,
+            (&raw const ap.spec).cast_mut().cast(),
+        )? == 0
             || agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut()))
-        && (invoke::call!(sift_agg_json_cast_order_ok, bool_ptr, p2u(p))? != 0
+        && (invoke::bool_ptr(sift_agg_json_cast_order_ok as *mut c_void, p.cast())? != 0
             || agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())))
 }
 pub fn rows_index_price_impl(
-    root: u64,
-    rel: u64,
-    ix: u64,
+    root: *mut c_void,
+    rel: *mut c_void,
+    ix: *mut sift_abi::HostIndexOptInfo,
     spec: *const CSiftAggSpec,
     open: &mut f64,
     scan: &mut f64,
     walks: &mut bool,
 ) -> Result<f64, SiftError> {
-    let ix_oid = nodes::index(ix as *const _)[0] as u32;
-    let ord = invoke::call!(sift_store_order_ops, ptr_u32_bool, u64::from(ix_oid), 0)?;
-    let walk_fn: *mut c_void = if ord != 0 {
-        field_pointer(u2p(ord), FD_SIFTORDEROPS_WALK_ROWS)
+    let ix_oid = nodes::index(ix.cast_const())[0] as u32;
+    let ord = invoke::ptr_u32_bool(sift_store_order_ops as *mut c_void, u64::from(ix_oid), 0)?;
+    let walk_fn: *mut c_void = if !ord.is_null() {
+        field_pointer(ord, FD_SIFTORDEROPS_WALK_ROWS)
     } else {
         ptr::null_mut()
     };
@@ -299,23 +317,26 @@ pub fn rows_index_price_impl(
     let (rows, tuples) = (f64::from_bits(r3[0]), f64::from_bits(r3[1]));
     let walked = if can_walk {
         let sel = (rows / tuples.max(1.0)).max(1e-9);
-        f64::from_bits(invoke::f64_ptr_f64(walk_fn, p2u(spec), sel.to_bits())?)
+        f64::from_bits(invoke::f64_ptr_f64(
+            walk_fn,
+            spec.cast_mut().cast(),
+            sel.to_bits(),
+        )?)
     } else {
         -1.0
     };
-    let scan_rel = crate::plan::host::pg::make_or_copy(26, rel as *mut _)? as u64;
-    set::rel_target(scan_rel, rows_scan_target(rel, ix, spec)?);
-    let vqual = unsafe { p2u((*spec).vqual) };
-    let _ = invoke::call!(
-        sift_agg_scan_price,
-        void_ptr_ptr_ptr_i16_ptr_ptr_ptr,
+    let scan_rel = crate::plan::host::pg::make_or_copy(26, rel)?;
+    set::rel_target(scan_rel, rows_scan_target(rel, ix.cast(), spec)?);
+    let vqual = unsafe { (*spec).vqual };
+    let _ = invoke::void_ptr_ptr_ptr_i16_ptr_ptr_ptr(
+        sift_agg_scan_price as *mut c_void,
         root,
         scan_rel,
-        ix,
+        ix.cast(),
         0,
         vqual,
-        p2u(open),
-        p2u(scan)
+        ptr::from_mut(open).cast(),
+        ptr::from_mut(scan).cast(),
     )?;
     let hf = if walked >= 0.0 {
         heap_fetch_cost(rel, walked.min(tuples))?
@@ -344,19 +365,19 @@ fn rows_table_scan(
     k: u32,
     scan: &mut f64,
 ) -> Result<bool, SiftError> {
-    if !crate::plan::cte::cols_api::plan_table_rs(p2u(p), relid)? || !rows_compile_impl(p, k)? {
+    if !cols_api::plan_table_rs(p.cast(), relid)? || !rows_compile_impl(p, k)? {
         return Ok(false);
     }
     let ap = unsafe { &*p };
-    let root = p2u(ap.root);
-    let rel = p2u(ap.rel);
-    let r0 = nodes::relation(rel as *const _);
+    let root = ap.root.cast::<c_void>();
+    let rel = ap.rel;
+    let r0 = nodes::relation(rel.cast());
     let r2 = nodes::relation_target(rel);
     let r3 = nodes::relation_cost(rel);
     let lead = if !ap.ops.is_null() {
-        let ord = nodes::store_ops(ap.ops.cast())[1];
-        if ord != 0 {
-            let lf = field_pointer(u2p(ord), FD_SIFTORDEROPS_LEAD_ATT);
+        let ord = nodes::store_ops(ap.ops.cast())[1] as usize as *mut c_void;
+        if !ord.is_null() {
+            let lf = field_pointer(ord, FD_SIFTORDEROPS_LEAD_ATT);
             invoke::int_u32_bool(lf, u64::from(ap.relid), 1)? as i64 as i16
         } else {
             0
@@ -367,111 +388,109 @@ fn rows_table_scan(
     let cpu_op = snapshot::planner_settings().operator_cost;
     let in_c = CSiftAggCostIn {
         open: SIFT_OPEN_OPS * cpu_op,
-        qual_row: f64::from_bits(invoke::call!(
-            sift_agg_table_qual_cost,
-            f64_ptr_u32_ptr,
+        qual_row: f64::from_bits(invoke::f64_ptr_u32_ptr(
+            sift_agg_table_qual_cost as *mut c_void,
             root,
             u64::from(relid),
-            p2u(ap.spec.vqual)
+            ap.spec.vqual,
         )?),
         tuples: f64::from_bits(r3[1]),
         rows: f64::from_bits(r3[0]),
         pages: r2[3] as f64,
-        f_prune: f64::from_bits(invoke::call!(
-            sift_agg_clause_prune,
-            f64_ptr_ptr_i16,
+        f_prune: f64::from_bits(invoke::f64_ptr_ptr_i16(
+            sift_agg_clause_prune as *mut c_void,
             root,
-            r0[3],
-            i64::from(lead) as u64
+            r0[3] as usize as *mut c_void,
+            i64::from(lead) as u64,
         )?),
-        row_frac: f64::from_bits(invoke::call!(
-            sift_agg_rel_row_frac,
-            f64_u32,
-            u64::from(ap.relid)
+        row_frac: f64::from_bits(invoke::f64_u32(
+            sift_agg_rel_row_frac as *mut c_void,
+            u64::from(ap.relid),
         )?),
         groups: f64::from(k),
         f_join: 0.0,
-        ncols_read: invoke::call!(sift_agg_spec_ncols_read, int_ptr, p2u(&raw const ap.spec))?
-            as i64 as i32,
+        ncols_read: invoke::int_ptr(
+            sift_agg_spec_ncols_read as *mut c_void,
+            (&raw const ap.spec).cast_mut().cast(),
+        )? as i64 as i32,
         natts: ((r0[0] >> 32) & 0xFFFF) as i16 as i32,
     };
     let mut open = 0.0f64;
-    let _ = invoke::call!(
-        sift_agg_scan_cost,
-        void_ptr_ptr_ptr,
-        p2u(&raw const in_c),
-        p2u(&raw mut open),
-        p2u(scan)
+    let _ = invoke::void_ptr_ptr_ptr(
+        sift_agg_scan_cost as *mut c_void,
+        (&raw const in_c).cast_mut().cast(),
+        (&raw mut open).cast(),
+        ptr::from_mut(scan).cast(),
     )?;
     Ok(true)
 }
 fn rows_rel_path(
-    root: u64,
-    rel: u64,
-    out_rel: u64,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut c_void,
+    out_rel: *mut c_void,
     k: u32,
     from_store: bool,
-) -> Result<u64, SiftError> {
-    let parse = read::planner_parse(root);
-    let r0 = nodes::relation(rel as *const _);
-    let relid = nodes::rte(pg_try(116, &[r0[0] & 0xFFFF, root, 0, 0, 8])?[0])[1] as u32;
+) -> Result<*mut c_void, SiftError> {
+    let parse = read::planner_parse(root).cast::<c_void>();
+    let r0 = nodes::relation(rel.cast());
+    let relid = nodes::rte(catalog::planner_rte(r0[0] & 0xFFFF, root.cast())?)[1] as u32;
     let rows = f64::from_bits(nodes::relation_cost(rel)[0]);
     let limit = f64::from(k) - offset_rows(parse);
     let topk_lim = snapshot::expression_limits().topk_k as u32;
     let has_win = ((nodes::query(parse)[0] >> 3) & 1) != 0;
     if rows_limit_skip_check(k, SIFT_AGG_ROWS_ALL, topk_lim, limit, rows, has_win) {
-        return Ok(0);
+        return Ok(ptr::null_mut());
     }
     let mut scan = 0.0f64;
     if crate::ile::util::rel_owned_impl(relid, true)? {
         let mut p = CAggPlan::zeroed();
-        p.root = u2p(root);
-        p.rel = u2p(rel);
-        p.out = u2p(out_rel);
+        p.root = root;
+        p.rel = rel;
+        p.out = out_rel;
         p.relid = relid;
         p.score_ok = true;
         p.batch_ok = true;
         p.rows_from_store = from_store;
         return if rows_table_scan(&raw mut p, relid, k, &mut scan)? {
-            rows_path(&raw mut p, k, rows, scan, rows, 0, 0.0, 0.0)
+            rows_path(&raw mut p, k, rows, scan, rows, ptr::null_mut(), 0.0, 0.0)
         } else {
-            Ok(0)
+            Ok(ptr::null_mut())
         };
     }
-    let mut best = 0u64;
+    let mut best = ptr::null_mut::<c_void>();
     for ix in list_to_vec(read::relopt_indexlist(rel))? {
-        if !index_owned_impl(ix)? {
+        if !index_owned_impl(ix as usize as *mut sift_abi::HostIndexOptInfo)? {
             continue;
         }
         let ix_oid = nodes::index(ix as *const _)[0] as u32;
         let mut p = CAggPlan::zeroed();
-        p.root = u2p(root);
-        p.rel = u2p(rel);
-        p.out = u2p(out_rel);
+        p.root = root;
+        p.rel = rel;
+        p.out = out_rel;
         p.relid = ix_oid;
         p.index = u2p(ix);
         p.score_ok = true;
         p.batch_ok = true;
         p.rows_from_store = from_store;
-        let irel = pg_try(94, &[0, u64::from(ix_oid)])?[0];
-        crate::plan::cte::cols_api::plan_index_rs(p2u(&raw mut p), irel)?;
+        let irel = catalog::index_open(u64::from(ix_oid))?;
+        cols_api::plan_index_rs((&raw mut p).cast(), irel)?;
         let ok = rows_compile_impl(&raw mut p, k)?;
-        let _ = pg_try(94, &[1, irel])?;
+        let _ = catalog::index_close(irel)?;
         if !ok {
             continue;
         }
         let (mut open, mut walks) = (0.0f64, false);
         let fed = rows_index_price_impl(
-            root,
+            root.cast(),
             rel,
-            ix,
+            ix as usize as *mut sift_abi::HostIndexOptInfo,
             &raw const p.spec,
             &mut open,
             &mut scan,
             &mut walks,
         )?;
-        let path = rows_path(&raw mut p, k, rows, scan, fed, 0, 0.0, 0.0)?;
-        if best == 0
+        let path = rows_path(&raw mut p, k, rows, scan, fed, ptr::null_mut(), 0.0, 0.0)?;
+        if best.is_null()
             || f64::from_bits(read::path_total(path)) < f64::from_bits(read::path_total(best))
         {
             best = path;
@@ -479,56 +498,57 @@ fn rows_rel_path(
     }
     Ok(best)
 }
-fn rebind_path_parent(mut p: u64, rel: u64) {
-    while p != 0 {
+fn rebind_path_parent(mut p: *mut c_void, rel: *mut c_void) {
+    while !p.is_null() {
         set::path_parent(p, rel, 0);
         let t = tag_of(p);
         if t == TAG_SORT_PATH || t == TAG_INCSORT_PATH || t == TAG_PROJ_PATH {
-            p = nodes::path_children(p as *const _)[0];
+            p = nodes::path_children(p.cast())[0] as usize as *mut c_void;
         } else {
             break;
         }
     }
 }
 fn add_star_join_rows_paths(
-    root: u64,
-    join: u64,
-    dst: u64,
+    root: *mut c_void,
+    join: *mut c_void,
+    dst: *mut c_void,
     k: u32,
-    cut: u64,
+    cut: *mut c_void,
 ) -> Result<(), SiftError> {
-    let _ = invoke::call!(
-        sift_agg_star_rows_paths,
-        void_ptr_ptr_ptr_u32_ptr,
+    let _ = invoke::void_ptr_ptr_ptr_u32_ptr(
+        sift_agg_star_rows_paths as *mut c_void,
         root,
         join,
         dst,
         u64::from(k),
-        cut
+        cut,
     )?;
-    let _ = invoke::call!(
-        sift_agg_join_rows_paths,
-        void_ptr_ptr_ptr_u32_ptr,
+    let _ = invoke::void_ptr_ptr_ptr_u32_ptr(
+        sift_agg_join_rows_paths as *mut c_void,
         root,
         join,
         dst,
         u64::from(k),
-        cut
+        cut,
     )?;
     Ok(())
 }
-pub fn add_rows_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Result<(), SiftError> {
-    let parse = read::planner_parse(root);
+pub fn add_rows_paths_impl(
+    root: *mut c_void,
+    input_rel: *mut c_void,
+    output_rel: *mut c_void,
+) -> Result<(), SiftError> {
+    let parse = read::planner_parse(root).cast::<c_void>();
     let f = nodes::query(parse)[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
     if b(13) && b(14) && ((b(12) && !b(5)) || b(8)) {
         let msg = b"the query has DISTINCT or a set operation\0";
-        let _ = invoke::call!(
-            sift_agg_arm_refused_by,
-            void_ptr_u32_ptr,
-            p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
+        let _ = invoke::void_ptr_u32_ptr(
+            sift_agg_arm_refused_by as *mut c_void,
+            SIFT_AGG_ARM_TOPN.as_ptr().cast_mut().cast(),
             u64::from(AGG_REFUSE_TOPN_SHAPE),
-            p2u(msg.as_ptr())
+            msg.as_ptr().cast_mut().cast(),
         )?;
         return Ok(());
     }
@@ -536,17 +556,17 @@ pub fn add_rows_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Result
     if k == 0 || b(1) || b(9) || b(10) || b(4) || b(5) || b(8) || b(17) {
         return Ok(());
     }
-    let p1 = nodes::planner_relations(root as *const _);
-    if bms_membership(p1[1]) == 2 {
+    let p1 = nodes::planner_relations(root.cast());
+    if bms_membership(p1[1] as usize as *mut sift_abi::PgBitmapset) == 2 {
         let join = if b(3) {
-            pg_try(116, &[root, p1[2], 0, 0, 1])?[0]
+            catalog::join_rel(root, p1[2] as usize as *mut c_void)?
         } else {
             input_rel
         };
-        if join != 0
-            && ((nodes::relation(join as *const _)[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
+        if !join.is_null()
+            && ((nodes::relation(join.cast())[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
         {
-            let cut = invoke::call!(sift_agg_join_cut_rels, ptr_ptr_ptr, root, output_rel)?;
+            let cut = invoke::ptr_ptr_ptr(sift_agg_join_cut_rels as *mut c_void, root, output_rel)?;
             set::rel_target(
                 output_rel,
                 nodes::upper_target(root, snapshot::planner_constants().ordered),
@@ -555,11 +575,15 @@ pub fn add_rows_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Result
         }
         return Ok(());
     }
-    let rel = pg_try(116, &[root, bms_singleton_member(p1[1])? as u64, 0, 0, 0])?[0];
-    if unsafe { sift_agg_proj_sort_offered(u2p(rel)) } {
+    let rel = catalog::base_rel(
+        root,
+        bms_singleton_member(p1[1] as usize as *mut sift_abi::PgBitmapset)? as u64,
+    )?
+    .cast::<sift_abi::HostRelOptInfo>();
+    if unsafe { sift_agg_proj_sort_offered(rel.cast::<c_void>()) } {
         return Ok(());
     }
-    if partitioned_rel_ok_impl(root, rel)? {
+    if partitioned_rel_ok_impl(root, rel.cast())? {
         if b(3) {
             return Ok(());
         }
@@ -567,18 +591,18 @@ pub fn add_rows_paths_impl(root: u64, input_rel: u64, output_rel: u64) -> Result
             output_rel,
             nodes::upper_target(root, snapshot::planner_constants().ordered),
         );
-        return add_rows_partition_paths_impl(root, rel, output_rel, k);
+        return add_rows_partition_paths_impl(root, rel.cast(), output_rel, k);
     }
-    if !crate::ile::keys_src::base_rel_ok_impl(root as *mut _, rel as *mut _)? {
+    if !crate::ile::keys_src::base_rel_ok_impl(root.cast(), rel)? {
         return Ok(());
     }
     set::rel_target(
         output_rel,
         nodes::upper_target(root, snapshot::planner_constants().ordered),
     );
-    let path = rows_rel_path(root, rel, output_rel, k, false)?;
-    if path != 0 {
-        let _ = pg_try(103, &[output_rel, path, 0, 0])?;
+    let path = rows_rel_path(root.cast(), rel.cast(), output_rel, k, false)?;
+    if !path.is_null() {
+        let _ = catalog::add_path(output_rel, path)?;
     }
     Ok(())
 }
@@ -590,33 +614,38 @@ pub unsafe extern "C" fn sift_agg_rows_explain(
         run_pg((), || {
             let sp = &*spec;
             let bound = if !sp.topk_count.is_null() {
-                let tc = p2u(sp.topk_count);
-                invoke::call!(
-                    sift_agg_topn_bound,
-                    i64_ptr_ptr,
-                    list_nth(tc, 0)?,
-                    list_nth(tc, 1)?
+                let tc = sp.topk_count;
+                invoke::i64_ptr_ptr(
+                    sift_agg_topn_bound as *mut c_void,
+                    list_nth(tc, 0)?.cast(),
+                    list_nth(tc, 1)?.cast(),
                 )? as i64
             } else if sp.topk == SIFT_AGG_ROWS_ALL {
                 -2
             } else {
                 i64::from(sp.topk)
             };
-            let _ = invoke::call!(
-                sift_agg_topn_explain,
-                void_ptr_ptr_i64_bool_bool,
-                p2u(es),
-                p2u(sp.topn_desc),
+            let _ = invoke::void_ptr_ptr_i64_bool_bool(
+                sift_agg_topn_explain as *mut c_void,
+                es.cast(),
+                sp.topn_desc,
                 bound as u64,
                 u64::from(sp.topk_ties),
-                u64::from(sp.topk_ties)
+                u64::from(sp.topk_ties),
             )?;
-            let mut aggs = 0u64;
-            for agg in list_to_vec(p2u(sp.agg_desc))? {
-                aggs = lappend(aggs, nodes::string_value(agg)[0])?;
+            let mut aggs = ptr::null_mut::<c_void>();
+            for agg in list_to_vec(sp.agg_desc.cast())? {
+                aggs = lappend(
+                    aggs,
+                    (nodes::string_value(agg as usize as *mut c_void)[0]) as usize as u64,
+                )?;
             }
-            if aggs != 0 {
-                let _ = pg_try(94, &[4, p2u(b"Aggregates\0".as_ptr()), aggs, p2u(es)])?;
+            if !aggs.is_null() {
+                let _ = catalog::explain_list(
+                    b"Aggregates\0".as_ptr().cast_mut().cast(),
+                    aggs,
+                    es.cast(),
+                )?;
             }
             Ok(())
         });
@@ -638,16 +667,7 @@ pub unsafe extern "C" fn sift_agg_rows_add(
 ) {
     unsafe {
         run_pg((), || {
-            rows_add_impl(
-                p,
-                k,
-                offered,
-                fed,
-                scan,
-                p2u(dims),
-                dims_startup,
-                dims_total,
-            )
+            rows_add_impl(p, k, offered, fed, scan, dims, dims_startup, dims_total)
         });
     }
 }
@@ -661,20 +681,19 @@ pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
 ) {
     unsafe {
         run_pg((), || {
-            let scan_rel = crate::plan::host::pg::make_or_copy(26, p2u(rel) as *mut _)? as u64;
+            let scan_rel = crate::plan::host::pg::make_or_copy(26, rel)?;
             if (*spec).rows {
-                let ix = nodes::relation_source(p2u(s))[2];
-                set::rel_target(scan_rel, rows_scan_target(p2u(rel), ix, spec)?);
+                let ix = nodes::relation_source(s.cast_mut())[2] as usize as *mut c_void;
+                set::rel_target(scan_rel, rows_scan_target(rel, ix, spec)?);
             }
-            let _ = invoke::call!(
-                sift_agg_source_scan_price,
-                void_ptr_ptr_ptr_i16_ptr_ptr,
-                p2u(root),
+            let _ = invoke::void_ptr_ptr_ptr_i16_ptr_ptr(
+                sift_agg_source_scan_price as *mut c_void,
+                root.cast(),
                 scan_rel,
-                p2u(s),
+                s.cast_mut(),
                 0,
-                p2u(open),
-                p2u(total)
+                open.cast(),
+                total.cast(),
             )?;
             Ok(())
         });
@@ -693,10 +712,10 @@ pub unsafe extern "C" fn sift_agg_rows_index_price(
         run_pg(0.0, || {
             let (mut o, mut sc, mut w) = (*open, *scan, false);
             let fed =
-                rows_index_price_impl(p2u(root), p2u(rel), p2u(ix), spec, &mut o, &mut sc, &mut w)?;
+                rows_index_price_impl(root.cast(), rel, ix.cast(), spec, &mut o, &mut sc, &mut w)?;
             *open = o;
             *scan = sc;
-            sift_pg_base::guard::write_opt(walks, w);
+            guard::write_opt(walks, w);
             Ok(fed)
         })
     }
@@ -705,44 +724,43 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
 ) -> *mut c_void {
-    u2p(unsafe {
-        run_pg(0u64, || {
-            let (ru, relu) = (p2u(root), p2u(rel));
-            let parse = read::planner_parse(ru);
+    unsafe {
+        run_pg(ptr::null_mut::<c_void>(), || {
+            let (ru, relu) = (root, rel);
+            let parse = read::planner_parse(ru).cast::<c_void>();
             let f = nodes::query(parse)[0];
             let b = |bit: u32| ((f >> bit) & 1) != 0;
             if !b(13) || b(4) || b(17) {
-                return Ok(0);
+                return Ok(ptr::null_mut());
             }
-            let kind = ((nodes::relation(relu as *const _)[0] >> 16) & 0xFF) as u32;
+            let kind = ((nodes::relation(relu.cast())[0] >> 16) & 0xFF) as u32;
             if kind == RELOPT_JOINREL {
                 if b(3) {
-                    return Ok(0);
+                    return Ok(ptr::null_mut());
                 }
-                let tmp = crate::plan::host::pg::make_or_copy(26, relu as *mut _)? as u64;
-                set::paths(tmp, 0, 1);
-                let cut = invoke::call!(sift_agg_join_cut_rels, ptr_ptr_ptr, ru, relu)?;
-                add_star_join_rows_paths(ru, relu, tmp, SIFT_AGG_ROWS_ALL, cut)?;
-                let mut best = 0u64;
+                let tmp = crate::plan::host::pg::make_or_copy(26, relu)?;
+                set::paths(tmp, ptr::null_mut(), 1);
+                let cut =
+                    invoke::ptr_ptr_ptr(sift_agg_join_cut_rels as *mut c_void, ru.cast(), relu)?;
+                add_star_join_rows_paths(ru.cast(), relu, tmp, SIFT_AGG_ROWS_ALL, cut)?;
+                let mut best = ptr::null_mut::<c_void>();
                 for p in list_to_vec(read::relopt_pathlist(tmp))? {
-                    if best == 0
-                        || f64::from_bits(read::path_total(p))
+                    if best.is_null()
+                        || f64::from_bits(read::path_total(p as usize as *mut c_void))
                             < f64::from_bits(read::path_total(best))
                     {
-                        best = p;
+                        best = p as usize as *mut c_void;
                     }
                 }
-                if best != 0 {
+                if !best.is_null() {
                     rebind_path_parent(best, relu);
                 }
                 return Ok(best);
             }
-            if kind != RELOPT_BASEREL
-                || !crate::ile::keys_src::base_rel_ok_impl(ru as *mut _, relu as *mut _)?
-            {
-                return Ok(0);
+            if kind != RELOPT_BASEREL || !crate::ile::keys_src::base_rel_ok_impl(ru, relu.cast())? {
+                return Ok(ptr::null_mut());
             }
             rows_rel_path(ru, relu, relu, SIFT_AGG_ROWS_ALL, true)
         })
-    })
+    }
 }

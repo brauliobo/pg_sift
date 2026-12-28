@@ -12,6 +12,7 @@ use crate::plan::dim::registry::{
     expr_epoch, type_epoch,
 };
 use crate::plan::node::ca::{self, Request};
+use crate::plan::node::snapshot;
 use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free,
     pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_create, pg_mcxt_register, rs_out,
@@ -23,6 +24,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_agg_abi::plan_star;
 use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 sift_pg_base::pg_backend_local! {
@@ -79,7 +81,7 @@ pub struct DimEnt {
     pub desc: *mut c_void,
     pub stamp: CSiftConnStamp,
     pub stamps: Vec<DimStamp>,
-    pub dim: *mut sift_pg_agg_abi::plan_star::CSiftStarDim,
+    pub dim: *mut plan_star::CSiftStarDim,
     pub probes: *mut c_void,
     pub expr_epoch: u64,
     pub type_epoch: u64,
@@ -279,17 +281,17 @@ fn has_unstable_node(node: *const c_void) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
-    let mut stack = vec![node as usize as u64];
+    let mut stack = vec![node.cast_mut()];
     while let Some(cur) = stack.pop() {
-        if cur == 0 {
+        if cur.is_null() {
             continue;
         }
         let tag = pg_fields::tag(cur as *const _) as u32;
         if matches!(tag, 3 | 21 | 22) {
             return Ok(true);
         }
-        for ch in pg_children_iter(cur, 0, 0, false)? {
-            stack.push(ch);
+        for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
+            stack.push(ch as usize as *mut c_void);
         }
     }
     Ok(false)
@@ -312,7 +314,7 @@ pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
-    let mut stack = vec![node as usize as u64];
+    let mut stack = vec![(node.cast_mut()) as usize as u64];
     while let Some(cur) = stack.pop() {
         if cur == 0 {
             continue;
@@ -439,7 +441,7 @@ pub struct PlainScan {
 }
 pub fn plain_scan(mut ps: *mut c_void) -> Result<Option<PlainScan>, SiftError> {
     loop {
-        let a = crate::plan::node::snapshot::plan_state(ps, true)?;
+        let a = snapshot::plan_state(ps, true)?;
         if a.has_subplans {
             return Ok(None);
         }
@@ -450,7 +452,7 @@ pub fn plain_scan(mut ps: *mut c_void) -> Result<Option<PlainScan>, SiftError> {
         if !a.scan_ok {
             return Ok(None);
         }
-        let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
+        let p1 = snapshot::plan_details(a.plan)?;
         return Ok(Some(PlainScan {
             heap: a.relation.cast(),
             scan: ps,
@@ -460,11 +462,11 @@ pub fn plain_scan(mut ps: *mut c_void) -> Result<Option<PlainScan>, SiftError> {
     }
 }
 pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
-    let a = crate::plan::node::snapshot::plan_state(ps, false)?;
+    let a = snapshot::plan_state(ps, false)?;
     let (plan, outer) = (a.plan, a.outer);
-    let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
+    let p0 = snapshot::plan_tree(plan, ptr::null_mut())?;
     let tle = pg_list_nth(p0.targets.cast(), (col - 1) as usize)?;
-    let expr = pg_fields::target_expr(tle as *const _) as usize as *mut c_void;
+    let expr = pg_fields::target_expr(tle as *const _).cast::<c_void>();
     if node_tag_code(expr)? == 1 {
         let vpacked = pg_fields::var_info(expr as *const _);
         let varno = (vpacked & 0xffff) as i32;
@@ -472,10 +474,10 @@ pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
         if a.plain_gather && (varno == 65534 || varno == 65001) {
             return scan_expr(outer, varattno);
         }
-        let p1 = crate::plan::node::snapshot::plan_details(plan)?;
+        let p1 = snapshot::plan_details(plan)?;
         if !p1.ordering.is_null() && (varno == 65533 || varno == 65002) {
             let itle = pg_list_nth(p1.ordering.cast(), (varattno - 1) as usize)?;
-            return Ok(pg_fields::target_expr(itle as *const _) as usize as *mut c_void);
+            return Ok(pg_fields::target_expr(itle as *const _).cast());
         }
     }
     Ok(expr)

@@ -7,7 +7,8 @@ use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
-    err_limit, leaf_q, list_len, list_nth, node_kind, sift_bytes_free, sift_rs_owned_drop,
+    agg_plan_seed_fields, column_has_array_length, const_fields, err_limit, func_expr_fields,
+    list_len, list_nth, node_kind, sift_bytes_free, sift_rs_owned_drop, var_fields,
 };
 use crate::plan::join::grace::{
     CSiftGraceStats, CSiftJoinPair, sift_rs_gjoin_build, sift_rs_gjoin_build_done,
@@ -416,7 +417,7 @@ fn length_lane(funcid: u32, args: *const c_void) -> c_int {
         let dim = list_nth(args, 1);
         if node_kind(dim) == 2 {
             let mut c = [0u64; 4];
-            let _ = leaf_q(2, dim, c.as_mut_ptr().cast(), 0);
+            let _ = const_fields(dim, c.as_mut_ptr().cast());
             if c[0] == 0 && (c[3] as i64) == 1 {
                 return 2;
             }
@@ -433,17 +434,17 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
         crate::plan::bridge::support::pg_call(|| {
             if !n.is_null() && node_kind(n) == 3 {
                 let mut fi = [0u64; 5];
-                let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
+                let _ = func_expr_fields(n, fi.as_mut_ptr().cast());
                 let args = fi[4] as usize as *const sift_abi::PgList;
                 let lane = length_lane(fi[0] as u32, args.cast());
                 if lane != 0 && list_len(args.cast()) >= 1 {
                     let arg = list_nth(args.cast(), 0);
                     let mut pi = [0u64; 11];
-                    let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 1);
+                    let _ = agg_plan_seed_fields(p, pi.as_mut_ptr().cast());
                     let relid = pi[4] as u32;
                     if node_kind(arg) == 1 {
                         let mut vi = [0u64; 6];
-                        let _ = leaf_q(2, arg, vi.as_mut_ptr().cast(), 3);
+                        let _ = var_fields(arg, vi.as_mut_ptr().cast());
                         let varno = vi[0] as u32;
                         let varattno = vi[1] as i64 as i16;
                         let levelsup = vi[2] as u32;
@@ -458,7 +459,8 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                                 let f = *first_p.add(a_i + 1);
                                 first[a_i] = f;
                                 arrlen[a_i] =
-                                    leaf_q(1, schema_p, f as usize as *const c_void, 12) != 0;
+                                    column_has_array_length(schema_p, f as usize as *const c_void)
+                                        != 0;
                             }
                             let leaf = sift_rs_un_resolve_length_leaf(
                                 ikeys.is_null(),
@@ -499,7 +501,7 @@ pub unsafe extern "C" fn sift_agg_unnest_length_vars(
     qual: *mut c_void,
 ) -> *mut c_void {
     let mut pi = [0u64; 11];
-    let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 1);
+    let _ = agg_plan_seed_fields(p, pi.as_mut_ptr().cast());
     if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {
         return qual;
     }

@@ -1,13 +1,15 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::host_shims::sift_agg_scaled_numeric;
 use crate::abi::par::{PG_INT2_LT, PG_INT8_LT, PG_TC_EQ_OPR_FINFO, PG_TC_GT_OPR, PG_TC_LT_OPR};
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     CreateTemplateTupleDesc, DirectFunctionCall1Coll, ExecDropSingleTupleTableSlot,
     FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple, TTSOpsVirtual,
     TupleDescInitEntry, c_try, check_interrupts, cstring_to_text_with_len, datumCopy,
-    datumEstimateSpace, datumRestore, datumSerialize, fast, getBaseType, int8_numeric, mcxt_alloc,
-    mcxt_create_small, mcxt_switch, p_u64, palloc, palloc0, pg_op, pg_type_len_byval, pwt_pg_entry,
-    sift_alloc_grow, sift_rs_own, sift_tupdesc_finalize, u64_p,
+    datumEstimateSpace, datumRestore, datumSerialize, fast_clear, fast_store, fast_tuple,
+    getBaseType, int8_numeric, mcxt_alloc, mcxt_create_small, mcxt_switch, p_u64, palloc, palloc0,
+    pg_op, pg_type_len_byval, pwt_pg_entry, sift_alloc_grow, sift_rs_own, sift_tupdesc_finalize,
+    u64_p,
 };
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
@@ -388,9 +390,9 @@ pub unsafe fn sift_win_spill_put(
         let res = (|| -> Result<(), SiftError> {
             check_interrupts()?;
             let sl_in = (*sp).slot_in;
-            fast(6, p_u64(sl_in), 0, 0);
+            fast_clear(opaque(sl_in));
             let mut tsf = [0u64; 4];
-            fast(17, p_u64(sl_in), p_u64(tsf.as_mut_ptr()), 0);
+            fast_tuple(opaque(sl_in), opaque(tsf.as_mut_ptr()));
             let vals: *mut u64 = u64_p(tsf[0]);
             let nulls: *mut bool = u64_p(tsf[1]);
             ptr::write_bytes(nulls, 0, 2 * n + 2);
@@ -446,7 +448,7 @@ pub unsafe fn sift_win_spill_put(
                 })?;
                 let b = bytes_datum(pl_ptr, pl_len)?;
                 *vals.add(2 * n + 1) = b;
-                fast(6, p_u64(sl_in), 1, 0);
+                fast_store(opaque(sl_in));
                 let ts = (*sp).ts;
                 c_try(|| sift_bsort_put_slot(ts.cast(), sl_in.cast()))?;
             }
@@ -558,7 +560,7 @@ fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8
         let keys = 2 * (sp.spec.n_ord as usize);
         let sl_out = sp.slot_out;
         let mut tsf = [0u64; 4];
-        fast(17, p_u64(sl_out), p_u64(tsf.as_mut_ptr()), 0);
+        fast_tuple(opaque(sl_out), opaque(tsf.as_mut_ptr()));
         let vals: *mut u64 = u64_p(tsf[0]);
         let nulls: *mut bool = u64_p(tsf[1]);
         if sp.raw_keys {
@@ -600,7 +602,7 @@ pub unsafe fn sift_win_spill_read(
             let mut i = 0u16;
             let mut plen = 0usize;
             let mut tsf = [0u64; 4];
-            fast(17, p_u64((*sp).slot_out), p_u64(tsf.as_mut_ptr()), 0);
+            fast_tuple(opaque((*sp).slot_out), opaque(tsf.as_mut_ptr()));
             let out_vals: *const u64 = u64_p(tsf[0]);
             let out_nulls: *const bool = u64_p(tsf[1]);
             while i < m {

@@ -31,8 +31,11 @@ use crate::plan::scope::periods::cover::compile_member_cover;
 use crate::plan::scope::periods::window::{compile_window_qual, month_group};
 use crate::plan::scope::periods::{compile_periods, period_col, periods_begin};
 use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg::cat;
+use crate::plan::scope::pg::cat::tail;
+use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_add, cat, expr_eq, expr_type_mod_coll, guc_snapshot, list_len, list_nth, list_nth_int, p2u,
+    bms_add, expr_eq, expr_type_mod_coll, guc_snapshot, list_len, list_nth, list_nth_int,
     pg_alloc_typed, u2p,
 };
 use crate::plan::scope::plan_driver::{
@@ -83,14 +86,14 @@ unsafe fn compile_agg_arg_rs(p: *mut CScopePlan, arg: *const c_void, g: &mut CSi
         return false;
     }
     let plan = unsafe { &mut *p };
-    let Ok((typid, _, _)) = expr_type_mod_coll(p2u(arg)) else {
+    let Ok((typid, _, _)) = expr_type_mod_coll((arg.cast_mut()) as usize as u64) else {
         return false;
     };
-    let is_f64_class = scope_pg::expression(u64::from(typid), 0, 60).is_ok_and(|r| r[0] == 3);
+    let is_f64_class = nodes::type_class(u64::from(typid)).is_ok_and(|r| r[0] == 3);
     let scale = i32::from(plan.layout.meas_scale[m as usize]);
     g.arg = plain_agg_col(m, typid, scale);
     if g.kind != SAGG_COUNT && is_f8_leaf {
-        if let Ok(nb) = bms_add(p2u(plan.f8_aggs), plan.spec.naggs) {
+        if let Ok(nb) = bms_add((plan.f8_aggs) as usize as u64, plan.spec.naggs) {
             plan.f8_aggs = u2p(nb);
         }
     }
@@ -140,10 +143,10 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c
                         }
                     }
                 } else {
-                    let kr0 = cat(5, p2u(a), 0, 0, &[])?;
-                    let plain_ok = kr0[0] != 0;
+                    let kr0 = tail::aggregate_kind(a)?;
+                    let plain_ok = kr0.0 != 0;
                     if plain_ok {
-                        g.kind = kr0[1] as u32;
+                        g.kind = kr0.1 as u32;
                     }
                     let case_arg = if plain_ok {
                         case_count(a, g.kind)?
@@ -159,11 +162,11 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c
                         g.fclause = bmask + 1;
                     } else if distinct_count(p, a, &mut g)? {
                     } else if !aggfilter.is_null() {
-                        let kr1 = cat(5, p2u(a), 1, 0, &[])?;
-                        if kr1[0] == 0 {
+                        let kr1 = tail::unfiltered_aggregate_kind(a)?;
+                        if kr1.0 == 0 {
                             return Ok(());
                         }
-                        g.kind = kr1[1] as u32;
+                        g.kind = kr1.1 as u32;
                         if is_distinct_kind(g.kind) {
                             return Ok(());
                         }
@@ -219,23 +222,24 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            if scope_pg::expression(p2u(plan.root), p2u(plan.fact), 37)?[0] == 0 {
+            if nodes::rel_security_ok(plan.root.cast(), plan.fact)? == 0 {
                 return Ok(());
             }
-            let fbr = scope_pg::relation(p2u(plan.fact), 0)?[1];
+            let fbr = scope_pg::relation_base(plan.fact)?.1;
             let n = list_len(fbr)?;
             for i in 0..n {
                 let (clause, skip) = plan_fact_rinfo_clause(&*p, i)?;
                 if skip {
                     continue;
                 }
-                if clause == 0 {
+                if clause.is_null() {
                     return Ok(());
                 }
-                if clause == p2u(plan.period_or) {
+                if clause == plan.period_or {
                     continue;
                 }
-                let (is_nt, is_null_op, col, is_op) = plan_inspect_qual(&*p, clause)?;
+                let (is_nt, is_null_op, col, is_op) =
+                    plan_inspect_qual(&*p, clause as usize as u64)?;
                 let q_ok = if is_nt {
                     let mut sd_ok = false;
                     if col > 0
@@ -253,14 +257,14 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                         }
                     }
                     sd_ok
-                        || { sift_agg_scope_compile_dim_qual(p, u2p(clause)) }
-                        || crate::plan::pb::scope::scope_compile_bin_qual_rs(p.cast(), u2p(clause))
+                        || { sift_agg_scope_compile_dim_qual(p, clause) }
+                        || crate::plan::pb::scope::scope_compile_bin_qual_rs(p.cast(), clause)
                             .unwrap_or(false)
                 } else {
-                    (is_op && compile_window_qual(p, u2p(clause))?)
-                        || { sift_agg_scope_compile_dim_qual(p, u2p(clause)) }
-                        || compile_member_cover(p, u2p(clause))?
-                        || crate::plan::pb::scope::scope_compile_bin_qual_rs(p.cast(), u2p(clause))
+                    (is_op && compile_window_qual(p, clause)?)
+                        || { sift_agg_scope_compile_dim_qual(p, clause) }
+                        || compile_member_cover(p, clause)?
+                        || crate::plan::pb::scope::scope_compile_bin_qual_rs(p.cast(), clause)
                             .unwrap_or(false)
                 };
                 if !q_ok {
@@ -270,8 +274,8 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
             if !compile_periods(p)? {
                 return Ok(());
             }
-            let nlo = list_len(p2u(plan.lo_strats))?;
-            let nhi = list_len(p2u(plan.hi_strats))?;
+            let nlo = list_len((plan.lo_strats) as usize as u64)?;
+            let nhi = list_len((plan.hi_strats) as usize as u64)?;
             plan.spec.nlo = nlo;
             plan.spec.nhi = nhi;
             let total = (nlo + nhi).max(0) as usize;
@@ -279,10 +283,11 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                 let buf = pg_alloc_typed::<c_int>(total, false)?;
                 let dst = opt_slice_mut(buf, total);
                 for i in 0..nlo as usize {
-                    dst[i] = list_nth_int(p2u(plan.lo_strats), i as c_int)?;
+                    dst[i] = list_nth_int((plan.lo_strats) as usize as u64, i as c_int)?;
                 }
                 for i in 0..nhi as usize {
-                    dst[nlo as usize + i] = list_nth_int(p2u(plan.hi_strats), i as c_int)?;
+                    dst[nlo as usize + i] =
+                        list_nth_int((plan.hi_strats) as usize as u64, i as c_int)?;
                 }
                 plan.spec.bound_strat = buf;
             }
@@ -301,75 +306,67 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 return Ok(());
             };
             let mut grouped = false;
-            let r6 = scope_pg::relation(p2u(plan.root), 6)?;
-            let tlist = scope_pg::query_fields(r6[0], 0)?[3];
-            let ng = list_len(r6[2])?;
-            let nkr = list_len(p2u(plan.key_rel_group_exprs))?;
+            let r6 = scope_pg::planner_query(plan.root.cast())?;
+            let tlist = scope_pg::query_shape(r6.0)?[3];
+            let ng = list_len((r6.2) as usize as u64)?;
+            let nkr = list_len((plan.key_rel_group_exprs) as usize as u64)?;
             for gi in 0..ng {
-                let g = cat(2, list_nth(r6[2], gi)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
+                let g = cat::sort_expression(list_nth((r6.2) as usize as u64, gi)?, tlist)?;
                 let mut kr_idx = -1;
                 for ki in 0..nkr {
-                    if expr_eq(g, list_nth(p2u(plan.key_rel_group_exprs), ki)?)? {
+                    if expr_eq(
+                        g,
+                        list_nth((plan.key_rel_group_exprs) as usize as u64, ki)? as usize
+                            as *mut c_void,
+                    )? {
                         kr_idx = ki;
                         break;
                     }
                 }
                 let mut slot_idx = 0;
-                if key_var(p, u2p(g))? && !plan.spec.by_key {
+                if key_var(p, g)? && !plan.spec.by_key {
                     plan.spec.by_key = true;
-                    sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_KEY);
-                } else if month_group(p, u2p(g))? {
-                    sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_MONTH);
+                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_KEY);
+                } else if month_group(p, g)? {
+                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_MONTH);
                 } else if !plan.spec.by_member
                     && member_var(p, g)?
-                    && is_int_oid(expr_type_mod_coll(g)?.0)
+                    && is_int_oid(expr_type_mod_coll((g) as usize as u64)?.0)
                 {
                     plan.spec.by_member = true;
-                    sift_rs_scope_plan_add_col(p, u2p(g), SCOPE_COL_MEMBER);
-                } else if sift_agg_scope_compile_dim_group(p, u2p(g))
-                    || sift_agg_scope_compile_dim_out_group(p, u2p(g))
+                    sift_rs_scope_plan_add_col(p, g, SCOPE_COL_MEMBER);
+                } else if sift_agg_scope_compile_dim_group(p, g)
+                    || sift_agg_scope_compile_dim_out_group(p, g)
                 {
                     let ndg = plan.spec.ngroup_dims;
                     let mut slot = ndg - 1;
                     let dgs = opt_slice(plan.spec.dim_groups, ndg.max(0) as usize);
                     for (i, dg) in dgs.iter().enumerate() {
-                        if expr_eq(g, p2u(dg.expr))? {
+                        if expr_eq(g, dg.expr)? {
                             slot = i as c_int;
                         }
                     }
-                    sift_rs_scope_plan_add_col(p, u2p(g), scope_col_slot(KIND_DIM, slot));
+                    sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_DIM, slot));
                 } else if kr_idx >= 0 {
-                    sift_rs_scope_plan_add_col(
-                        p,
-                        u2p(g),
-                        scope_col_slot(KIND_KEY_REL_GROUP, kr_idx),
-                    );
+                    sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_KEY_REL_GROUP, kr_idx));
                 } else {
-                    let pcol = period_col(p, u2p(g))?;
+                    let pcol = period_col(p, g)?;
                     if pcol != 0 {
-                        sift_rs_scope_plan_add_col(p, u2p(g), pcol);
-                    } else if plan.spec.map_each && sift_agg_scope_map_each_group(p, u2p(g)) {
+                        sift_rs_scope_plan_add_col(p, g, pcol);
+                    } else if plan.spec.map_each && sift_agg_scope_map_each_group(p, g) {
                         let s = plan.spec.nmap_groups - 1;
-                        sift_rs_scope_plan_add_col(p, u2p(g), scope_col_slot(KIND_MAP_KEY, s));
-                    } else if plan.spec.list_cube && list_cube_group(p, u2p(g), &mut slot_idx)? {
-                        sift_rs_scope_plan_add_col(
-                            p,
-                            u2p(g),
-                            scope_col_slot(KIND_LC_STR, slot_idx),
-                        );
+                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_MAP_KEY, s));
+                    } else if plan.spec.list_cube && list_cube_group(p, g, &mut slot_idx)? {
+                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_LC_STR, slot_idx));
                     } else if plan.nlookup_rels > 0
-                        && sift_agg_scope_compile_lookup_group(p, u2p(g), &mut slot_idx)
+                        && sift_agg_scope_compile_lookup_group(p, g, &mut slot_idx)
                     {
-                        sift_rs_scope_plan_add_col(
-                            p,
-                            u2p(g),
-                            scope_col_slot(KIND_LOOKUP, slot_idx),
-                        );
-                    } else if crate::plan::pb::scope::scope_compile_bin_band_rs(p.cast(), u2p(g))
+                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_LOOKUP, slot_idx));
+                    } else if crate::plan::pb::scope::scope_compile_bin_band_rs(p.cast(), g)
                         .unwrap_or(false)
                     {
-                        sift_rs_scope_plan_add_col(p, u2p(g), scope_col_slot(KIND_BIN_BAND, 0));
-                    } else if runtime_stable_expr(u2p(g))? {
+                        sift_rs_scope_plan_add_col(p, g, scope_col_slot(KIND_BIN_BAND, 0));
+                    } else if runtime_stable_expr(g)? {
                         continue;
                     } else {
                         return Ok(());
@@ -383,15 +380,20 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
                 let dst = opt_slice_mut(kgs, nkr as usize);
                 for (i, slot) in dst.iter_mut().enumerate() {
-                    let ke = list_nth(p2u(plan.key_rel_group_exprs), i as c_int)?;
+                    let ke = list_nth((plan.key_rel_group_exprs) as usize as u64, i as c_int)?;
                     let (ty, _, coll) = expr_type_mod_coll(ke)?;
                     *slot = CScopeKeyGroup { r#type: ty, coll };
                 }
                 plan.spec.key_rel_groups = kgs.cast();
             }
-            let q2 = scope_pg::query_fields(r6[0], 2)?;
-            plan.spec.grouped_const = !grouped && q2[1] != 0;
-            if q2[2] != 0 && cat(5, p2u(p), 3, 3, &[tlist])?[0] == 0 {
+            let q2 = scope_pg::query_features(r6.0)?;
+            plan.spec.grouped_const = !grouped && q2.1 != 0;
+            if q2.2 != 0
+                && crate::plan::host::scope::summary::scope_compile_member_rollup(
+                    p.cast(),
+                    tlist as usize as *mut c_void,
+                )? == 0
+            {
                 return Ok(());
             }
             ok = true;
@@ -455,9 +457,9 @@ pub unsafe fn compile_scan_rs(
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            let q2 = scope_pg::query_fields(scope_pg::relation(p2u(plan.root), 6)?[0], 2)?;
+            let q2 = scope_pg::query_features(scope_pg::planner_query(plan.root.cast())?.0)?;
             let (mut by_key, mut key_var_ptr) = (false, ptr::null_mut());
-            let pre_ok = q2[2] == 0
+            let pre_ok = q2.2 == 0
                 && key_filter(p)?
                 && key_bound(p)?
                 && scan_by_key_ok(p, out, extra, &mut by_key, &mut key_var_ptr)?;

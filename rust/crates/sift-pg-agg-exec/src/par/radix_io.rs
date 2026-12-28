@@ -4,12 +4,14 @@ use crate::abi::par::{
     SIFT_PAR_LOCAL_DIST_MAX, SIFT_RADIX_MAX_WORKERS, SIFT_RADIX_NO_CHUNK, SIFT_RADIX_PAYLOAD,
     SiftRadixBlockFn, SiftRadixConsumeFn,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     BufFileCreateFileSet, BufFileOpenFileSet, BufFileRead, BufFileReadExact, BufFileSeek,
-    BufFileWrite, MyLatch, ResetLatch, WaitLatch, c_try, check_interrupts, ereport_err, fast,
-    invariant_check, mcxt_alloc, mcxt_alloc_huge, mcxt_create_small, mcxt_cur, mcxt_switch, p_u64,
-    palloc0, par_worker_num, pwt_pg_entry, repalloc_huge, shm_mq_receive, shm_mq_send, sift_ht_ext,
-    sift_rec_table_init, sift_rs_own,
+    BufFileWrite, MyLatch, ResetLatch, WaitLatch, c_try, check_interrupts, ereport_err,
+    fast_barrier, fast_lock_acquire, fast_lock_release, invariant_check, mcxt_alloc,
+    mcxt_alloc_huge, mcxt_create_small, mcxt_cur, mcxt_switch, palloc0, par_worker_num,
+    pwt_pg_entry, repalloc_huge, shm_mq_receive, shm_mq_send, sift_ht_ext, sift_rec_table_init,
+    sift_rs_own,
 };
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::abi::win_topn::CSiftRecBuf;
@@ -108,9 +110,9 @@ unsafe fn reserve_chunk(
             ) {
                 return true;
             }
-            fast(3, 1, p_u64(&raw mut (*part).rollover), 0);
+            fast_lock_acquire(opaque(&raw mut (*part).rollover));
             if (((*part).head.load(Ordering::Acquire) >> 32) as u32) != cur {
-                fast(3, 2, p_u64(&raw mut (*part).rollover), 0);
+                fast_lock_release(opaque(&raw mut (*part).rollover));
                 continue;
             }
             let idx = sift_rs_radix_take_chunk(
@@ -121,7 +123,7 @@ unsafe fn reserve_chunk(
                 &raw mut (*l).pool_end,
             );
             if idx == SIFT_RADIX_NO_CHUNK {
-                fast(3, 2, p_u64(&raw mut (*part).rollover), 0);
+                fast_lock_release(opaque(&raw mut (*part).rollover));
                 return false;
             }
             let ch = chunk_at(c, idx);
@@ -129,7 +131,7 @@ unsafe fn reserve_chunk(
             (*ch).next_chunk = cur;
             let new_head = (u64::from(idx) << 32) | u64::from(len);
             let _ = (*part).head.swap(new_head, Ordering::AcqRel);
-            fast(3, 2, p_u64(&raw mut (*part).rollover), 0);
+            fast_lock_release(opaque(&raw mut (*part).rollover));
             *chunk_out = idx;
             *at_out = 0;
             return true;
@@ -466,7 +468,7 @@ pub unsafe fn radix_scan_part_inner(
                 (*sr).cap = SIFT_RADIX_PAYLOAD;
                 (*sr).buf = mcxt_alloc((*sr).cx, (*sr).cap as usize)?.cast();
             }
-            fast(4, 0, 0, 0);
+            fast_barrier();
             let nw = (*c).n_participants.min(SIFT_RADIX_MAX_WORKERS as u32);
             let fs = (*c).spill_files.as_mut_ptr().cast::<c_void>();
             for w in 0..nw {

@@ -393,30 +393,49 @@ pub(crate) unsafe fn sift_pg_fileset_open_parts_rd(
         st
     }
 }
-pub(crate) unsafe fn sift_pg_spill_op(
+pub(crate) unsafe fn spill_init(
     w: *mut c_void,
-    op: i32,
     f: *mut HostBufFile,
     mcxt: *mut sift_abi::HostMemCtx,
-    off: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { access::sift_f2s_pg_scope_spill_init(w, f.cast(), mcxt, err) }
+}
+pub(crate) unsafe fn spill_append(
+    w: *mut c_void,
     in_bytes: *const c_void,
+    len: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { access::sift_f2s_pg_scope_spill_append(w, in_bytes.cast_mut(), len, err) }
+}
+pub(crate) unsafe fn spill_seal(w: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { access::sift_f2s_pg_scope_spill_seal(w, err) }
+}
+pub(crate) unsafe fn spill_seek(w: *mut c_void, off: u64, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { access::sift_f2s_pg_scope_spill_seek(w, off, err) }
+}
+pub(crate) unsafe fn spill_position(
+    w: *mut c_void,
+    f: *mut HostBufFile,
+    off: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { access::sift_f2s_pg_scope_spill_position(w, f.cast(), off, err) }
+}
+pub(crate) unsafe fn spill_read(
+    w: *mut c_void,
+    off: u64,
     out_bytes: *mut c_void,
     len: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        match op {
-            0 => access::sift_f2s_pg_scope_spill_init(w, f.cast(), mcxt, err),
-            1 => access::sift_f2s_pg_scope_spill_append(w, in_bytes.cast_mut(), len, err),
-            2 => access::sift_f2s_pg_scope_spill_seal(w, err),
-            3 => access::sift_f2s_pg_scope_spill_seek(w, off, err),
-            4 => access::sift_f2s_pg_scope_spill_position(w, f.cast(), off, err),
-            5 => access::sift_f2s_pg_scope_spill_read(w, out_bytes, off, len, err),
-            6 => access::sift_f2s_pg_scope_spill_free(w, err),
-            _ => unreachable!(),
-        }
-    }
+    unsafe { access::sift_f2s_pg_scope_spill_read(w, out_bytes, off, len, err) }
 }
+pub(crate) unsafe fn spill_free(w: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { access::sift_f2s_pg_scope_spill_free(w, err) }
+}
+
 pub(crate) unsafe fn sift_pg_colz_require(
     alg: i32,
     what: *const c_char,

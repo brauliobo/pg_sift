@@ -8,12 +8,16 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_SAOP as TAG_SAOP, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR,
     TAG_FUNC_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR, TAG_SETOP, TAG_TARGET_ENTRY,
 };
+use crate::plan::bridge::ast_helpers;
 use crate::plan::bridge::pg::{list_to_vec, tag_of};
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::rewrite::catalog;
+use core::ffi::c_void;
 use core::ffi::{CStr, c_char};
+use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::{
     PG_NODE_AGGREF, PG_NODE_COALESCE, PG_NODE_CONST, PG_NODE_FROM_EXPR, PG_NODE_FUNC_EXPR,
@@ -54,11 +58,11 @@ impl PlIrHost {
 impl PgAstRead for PlIrHost {
     type Error = SiftError;
     fn check_stack_and_int(&mut self) -> Result<(), SiftError> {
-        let _ = pg_try(96, &[])?;
+        let _ = catalog::check_stack()?;
         Ok(())
     }
     fn node_kind(&self, n: PgPtr) -> u8 {
-        match tag_of(ptr_u(n)) {
+        match tag_of((n.raw).cast()) {
             TAG_QUERY => PG_NODE_QUERY,
             TAG_RTR => PG_NODE_RANGE_TBL_REF,
             TAG_FROM_EXPR => PG_NODE_FROM_EXPR,
@@ -101,8 +105,8 @@ impl PgAstRead for PlIrHost {
         pg_ast::bms_members(bms)
     }
     fn query_info(&self, q: PgPtr) -> PgQueryInfo {
-        let u = ptr_u(q);
-        if u == 0 {
+        let u = q.raw.cast::<c_void>();
+        if u.is_null() {
             return PgQueryInfo::default();
         }
         let q0 = nodes::query(u);
@@ -181,8 +185,8 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn rte_info(&self, r: PgPtr) -> PgRteInfo {
-        let u = ptr_u(r);
-        if u == 0 {
+        let u = (r.raw).cast::<c_void>();
+        if u.is_null() {
             return PgRteInfo::default();
         }
         let r0 = nodes::rte(u);
@@ -238,7 +242,7 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn join_info(&self, n: PgPtr) -> PgJoinInfo {
-        let u = ptr_u(n);
+        let u = n.raw.cast::<c_void>();
         let t = tag_of(u);
         if t == TAG_RTR {
             PgJoinInfo {
@@ -284,11 +288,11 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn cte_info(&self, c: PgPtr) -> PgCteInfo {
-        let u = ptr_u(c);
-        if u == 0 {
+        let u = c.raw.cast::<c_void>();
+        if u.is_null() {
             return PgCteInfo::default();
         }
-        let ct = nodes::cte(u);
+        let ct = nodes::cte((u) as usize as u64);
         PgCteInfo {
             mat: (ct[2] & 0xFF) as u8,
             recursive: ((ct[2] >> 8) & 1) != 0,
@@ -298,8 +302,8 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn var_info(&self, v: PgPtr) -> PgVarInfo {
-        let u = ptr_u(v);
-        if u == 0 {
+        let u = v.raw.cast::<c_void>();
+        if u.is_null() {
             return PgVarInfo::default();
         }
         let v0 = nodes::var(u);
@@ -312,19 +316,19 @@ impl PgAstRead for PlIrHost {
         }
     }
     fn sgc_ref(&self, sgc: PgPtr) -> u32 {
-        let u = ptr_u(sgc);
-        if u == 0 {
+        let u = sgc.raw.cast::<c_void>();
+        if u.is_null() {
             0
         } else {
-            nodes::sort_group(u)[0] as u32
+            nodes::sort_group((u) as usize as u64)[0] as u32
         }
     }
     fn wc_partition(&self, wc: PgPtr) -> PgPtr {
-        let u = ptr_u(wc);
-        pg_ptr(if u == 0 {
-            0
+        let u = wc.raw.cast::<c_void>();
+        PgPtr::new(if u.is_null() {
+            ptr::null_mut::<PgNode>()
         } else {
-            nodes::window_clause(u)[1]
+            nodes::window_clause((u) as usize as u64)[1] as usize as *mut PgNode
         })
     }
     fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
@@ -343,12 +347,12 @@ impl PgAstRead for PlIrHost {
         pg_ast::pg_bms_add(bms, x)
     }
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let l = crate::plan::bridge::ast_helpers::collect_sublinks_impl(ptr_u(q), 0)?;
+        let l = ast_helpers::collect_sublinks_impl(q.raw.cast(), 0)?;
         let mut out = Vec::new();
-        for sl in list_to_vec(l)? {
-            let sq = read::sublink_select(sl);
-            if sq != 0 && tag_of(sq) == TAG_QUERY {
-                out.push(pg_ptr(sq));
+        for sl in list_to_vec(l.cast())? {
+            let sq = read::sublink_select(sl as usize as *mut c_void).cast::<PgNode>();
+            if !sq.is_null() && tag_of((sq).cast()) == TAG_QUERY {
+                out.push(PgPtr::new(sq));
             }
         }
         Ok(out)

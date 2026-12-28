@@ -1,11 +1,11 @@
-use super::GroupDriverOp;
-use super::{CGrpArgs, exact_float, host_op, nan_mask, raise_fold_err, to_acc, write_acc};
+use super::{CGrpArgs, exact_float, nan_mask, raise_fold_err, to_acc, write_acc};
 use crate::guard::opt_slice;
 use crate::hooks::{
     aggk, group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain,
     sift_rs_group_dist_plain, vec_int_at,
 };
 use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
+use crate::plan::group::node::host_gen_plain;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW};
@@ -295,7 +295,7 @@ pub unsafe fn plain_batch_inner(
                     i32_a: j as c_int,
                     ..CGrpArgs::default()
                 };
-                host_op(GroupDriverOp::GenPlain as u32, &mut ha)?;
+                host_gen_plain(&mut ha)?;
                 continue;
             }
             if a.kind == SAGG_ARG_MAX || a.kind == SAGG_ARG_MIN {

@@ -34,6 +34,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_plan::plan::consts::SSC_STR;
+use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 use sift_pg_f2_storage::storage::abi::base::CColPred;
@@ -75,7 +76,7 @@ unsafe fn f2as_gather_pay(
             } else {
                 *v.data.cast::<u64>().add(n as usize) =
                     if valid && v.r#type == SVEC_DATUM && dim.shape.pcls[p] == SSC_STR {
-                        dim.arena.add(bits as usize) as u64
+                        u64_p(dim.arena.add(bits as usize).cast::<core::ffi::c_void>())
                     } else {
                         bits
                     };
@@ -576,7 +577,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             .i(3, ea);
                         let _ = unsafe { sift_f2as_array_make(&mut car, err) };
                         let rhs = unsafe {
-                            sift_f2as_make_const(arrtype, coll, -1, car.p[1] as u64, false, err)
+                            sift_f2as_make_const(arrtype, coll, -1, u64_p(car.p[1]), false, err)
                         };
                         let mut sar = SiftF2AsPgReq::default()
                             .u(0, opno)

@@ -6,6 +6,7 @@ use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_values_query_quiet_direct,
 };
+use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS,
     FD_RTE_EREF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_u64,
@@ -17,6 +18,9 @@ use crate::plan::host::client;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_plan_ir::cte::join_pin_driver::{
     CteJoinPinHost, PinOriginSnap, PinRteAliasInfo, PinSublinkInfo, parse_scan_origin_id,
@@ -39,24 +43,26 @@ impl CteJoinPinHost for PgCteHost {
         run_cte_union_all(self, setops)
     }
     fn body_raises_non_union(&mut self, q: PgPtr, ancestors: &[PgPtr]) -> Result<bool, SiftError> {
-        let anc_list = ptr_u(pg_list_from(ancestors.iter().copied())?);
-        let resolved = crate::plan::cte::engines::resolve_values_rtes_rs(ptr_u(q), anc_list)?;
-        let raises = body_may_raise(resolved)?
+        let anc_list = pg_list_from(ancestors.iter().copied())?.raw;
+        let resolved =
+            crate::plan::cte::engines::resolve_values_rtes_rs(q.raw.cast(), anc_list.cast())?
+                .cast::<c_void>();
+        let raises = body_may_raise(resolved.cast())?
             && !run_values_query_quiet_direct(
-                ptr_u(q),
-                crate::plan::cte::leaf::p_list_slice(anc_list),
+                (q.raw) as usize as u64,
+                crate::plan::cte::leaf::p_list_slice(anc_list.cast::<c_void>()),
             )?
-            && !run_series_query_safe(self, q, pg_ptr(anc_list))?;
-        p_list_free(anc_list);
+            && !run_series_query_safe(self, q, PgPtr::new(anc_list))?;
+        p_list_free(anc_list.cast());
         Ok(raises)
     }
     fn union_shell_raises(&mut self, q: PgPtr) -> Result<bool, SiftError> {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let shell = expressions::alloc_zero(q_sz)?;
-        expressions::copy_bytes(shell, ptr_u(q), q_sz)?;
+        expressions::copy_bytes(shell, q.raw.cast(), q_sz)?;
         fd_set(shell, FD_Q_RTABLE, 0)?;
         let r = checks::query_raises(shell)? != 0;
-        pg::free(shell as *mut _)?;
+        pg::free(shell)?;
         Ok(r)
     }
     fn body_exact_bounded(
@@ -65,17 +71,19 @@ impl CteJoinPinHost for PgCteHost {
         parents_top: &[PgPtr],
         cte: PgPtr,
     ) -> Result<bool, SiftError> {
-        let stk = ptr_u(pg_list_from(parents_top.iter().copied())?);
-        let ok = checks::exact_bounded(ptr_u(top), stk, ptr_u(cte))? != 0;
+        let stk = pg_list_from(parents_top.iter().copied())?
+            .raw
+            .cast::<c_void>();
+        let ok = checks::exact_bounded(top.raw.cast(), stk, cte.raw.cast())? != 0;
         p_list_free(stk);
         Ok(ok)
     }
     fn series_nonempty(&mut self, body: PgPtr, outer: &[PgPtr]) -> Result<bool, SiftError> {
         let raw: Vec<u64> = outer.iter().copied().map(ptr_u).collect();
-        if run_target_series_nonempty_direct(ptr_u(body), &raw)? {
+        if run_target_series_nonempty_direct((body.raw) as usize as u64, &raw)? {
             return Ok(true);
         }
-        run_series_nonempty_direct(self, ptr_u(body), &raw)
+        run_series_nonempty_direct(self, body.raw, &raw)
     }
     fn origins_find_or_add_cte(
         &mut self,
@@ -127,9 +135,10 @@ impl CteJoinPinHost for PgCteHost {
                 cte_ancestors: cte_ancestors.to_vec(),
                 orig_alias,
             });
-            let stable_ptr = core::ptr::from_ref(boxed.as_ref()) as usize as u64;
+            let stable_ptr =
+                (ptr::from_ref(boxed.as_ref()).cast_mut().cast::<c_void>()).cast::<PgNode>();
             o.scans.push(boxed);
-            (pg_ptr(stable_ptr), id)
+            (PgPtr::new(stable_ptr), id)
         })
         .unwrap_or((PgPtr::default(), 0)))
     }
@@ -191,31 +200,36 @@ impl CteJoinPinHost for PgCteHost {
         }
     }
     fn collect_sublinks(&mut self, node: PgPtr, is_query: bool) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = checks::sublinks(ptr_u(node), u64::from(is_query))?;
+        let lp = checks::sublinks(node.raw.cast(), u64::from(is_query))?;
         Ok(p_list_vec(lp).into_iter().map(pg_ptr).collect())
     }
     fn sublink_is_quiet_lookup(&mut self, sl: PgPtr, stack: &[PgPtr]) -> Result<bool, SiftError> {
-        let sub = client::fd_get(sl.raw.cast(), FD_SL_SUBSELECT);
+        let sub = client::fd_ptr(sl.raw.cast(), FD_SL_SUBSELECT);
         if checks::outer_vars(sub, 0)? != 0 || pg_contain_volatile(sl)? {
             return Ok(false);
         }
-        let stk = ptr_u(pg_list_from(stack.iter().copied())?);
-        let raises =
-            checks::body_raises(pg_ptr(stk), Default::default(), sl, Default::default(), 0)? != 0;
-        p_list_free(stk);
+        let stk = pg_list_from(stack.iter().copied())?.raw;
+        let raises = checks::body_raises(
+            PgPtr::new(stk),
+            Default::default(),
+            sl,
+            Default::default(),
+            0,
+        )? != 0;
+        p_list_free(stk.cast());
         Ok(!raises)
     }
     fn rte_alias_info(&self, rte: PgPtr) -> PinRteAliasInfo {
-        let alias = client::fd_get(rte.raw.cast(), FD_RTE_ALIAS);
-        let eref = client::fd_get(rte.raw.cast(), FD_RTE_EREF);
+        let alias = client::fd_ptr(rte.raw.cast(), FD_RTE_ALIAS).cast::<PgNode>();
+        let eref = client::fd_ptr(rte.raw.cast(), FD_RTE_EREF);
         PinRteAliasInfo {
-            alias_ptr: pg_ptr(alias),
-            alias_name: if alias != 0 {
+            alias_ptr: PgPtr::new(alias),
+            alias_name: if !alias.is_null() {
                 cstr_u64(fd_get(alias, FD_ALIAS_NAME))
             } else {
                 String::new()
             },
-            eref_aliasname: if eref != 0 {
+            eref_aliasname: if !eref.is_null() {
                 cstr_u64(fd_get(eref, FD_ALIAS_NAME))
             } else {
                 String::new()
@@ -223,16 +237,17 @@ impl CteJoinPinHost for PgCteHost {
         }
     }
     fn set_rte_origin_tag(&mut self, rte: PgPtr, name: &str) -> Result<(), SiftError> {
-        let old = client::fd_get(rte.raw.cast(), FD_RTE_ALIAS);
-        let colnames = if old != 0 {
-            fd_get(old, FD_ALIAS_COLNAMES)
+        let old = client::fd_ptr(rte.raw.cast(), FD_RTE_ALIAS);
+        let colnames = if !old.is_null() {
+            fd_ptr(old, FD_ALIAS_COLNAMES).cast::<PgNode>()
         } else {
-            0
+            ptr::null_mut::<PgNode>()
         };
         let al = with_cstr(name, |s| {
-            expressions::make_alias(pg_ptr(s), pg_ptr(colnames)).map(ptr_u)
+            expressions::make_alias(PgPtr::new(s), PgPtr::new(colnames))
+                .map(|p: PgPtr| p.raw.cast::<c_void>())
         })?;
-        client::fd_set(rte.raw.cast(), FD_RTE_ALIAS, al);
+        client::fd_set_ptr(rte.raw.cast(), FD_RTE_ALIAS, al);
         Ok(())
     }
     fn stmt_rtable(&self, stmt: PgPtr) -> PgPtr {
@@ -248,18 +263,18 @@ impl CteJoinPinHost for PgCteHost {
             return Ok(());
         };
         if let Some(so) = o.scans.get(scan_id as usize) {
-            let cp = ptr_u(expressions::copy_node(so.orig_alias)?);
-            client::fd_set(rte.raw.cast(), FD_RTE_ALIAS, cp);
+            let cp = expressions::copy_node(so.orig_alias)?.raw.cast::<c_void>();
+            client::fd_set_ptr(rte.raw.cast(), FD_RTE_ALIAS, cp);
         }
         Ok(())
     }
 }
-pub fn scan_origin_id_rs(rte: u64) -> i32 {
-    if rte == 0 {
+pub fn scan_origin_id_rs(rte: *mut c_void) -> i32 {
+    if rte.is_null() {
         return -1;
     }
-    let al = fd_get(rte, FD_RTE_ALIAS);
-    if al == 0 {
+    let al = fd_ptr(rte, FD_RTE_ALIAS);
+    if al.is_null() {
         return -1;
     }
     let nm = cstr_u64(fd_get(al, FD_ALIAS_NAME));

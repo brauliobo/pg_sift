@@ -1,7 +1,14 @@
 use super::*;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
-use crate::plan::host::inlines::{read_fields, scalar_array};
+use crate::plan::host::inlines::scalar_array;
+use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::node::datum;
+use core::ffi::c_void;
 pub fn bind_marker(
     spec: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -14,25 +21,23 @@ pub fn bind_marker(
         return Ok(());
     }
     let relid = fd_get(s, FD_SIFTAGGSPEC_RELID);
-    let ix = u2p(invoke::call!(index_open, ptr_u32_u32, relid, 1)?);
+    let ix = invoke::ptr_u32_u32(index_open as *mut c_void, relid, 1)?;
     let indrelid = fd_get(
         field_pointer(ix, FD_RELATIONDATA_RD_INDEX),
         FD_FORMDATA_PG_INDEX_INDRELID,
     );
-    let hp = u2p(invoke::call!(table_open, ptr_u32_u32, indrelid, 1)?);
-    read_fields!(
-        m,
-        ord = FD_SIFTAGGMARKER_ORD,
-        mcol = FD_SIFTAGGMARKER_MEMBER_COL,
-        mks = FD_SIFTAGGMARKER_KEYS
-    );
+    let hp = invoke::ptr_u32_u32(table_open as *mut c_void, indrelid, 1)?;
+    let ord = fd_get(m, FD_SIFTAGGMARKER_ORD);
+    let mcol = fd_get(m, FD_SIFTAGGMARKER_MEMBER_COL);
+    let mks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
     let relation_attr = inspect::relation_attr(ix, mcol as i64);
     let (at_ty, at_tm, at_coll) = (
         relation_attr.ty,
         relation_attr.typmod,
         relation_attr.collation,
     );
-    let [kty, kval] = fd_batch(u2p(mks), [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
+    let kty = fd_get(mks, FD_CONST_CONSTTYPE);
+    let kval = fd_get(mks, FD_CONST_CONSTVALUE);
     let (ks, nk) = if kty != 1016 {
         let p = pg::alloc(8)?;
         unsafe { *p.cast::<u64>() = kval };
@@ -42,14 +47,10 @@ pub fn bind_marker(
         let dc = pg::array_values(da.array, 20, 8, 1, i64::from(b'd'))?;
         (dc.values, dc.count)
     };
-    let ops = u2p(invoke::call!(
-        sift_store_ops_require,
-        ptr_u32_bool,
-        relid,
-        0
-    )?);
+    let ops = invoke::ptr_u32_bool(sift_store_ops_require as *mut c_void, relid, 0)?;
     let sc = field_pointer(ops, FD_SIFTSTOREOPS_SCOPE);
-    let [snap, qcx] = fd_batch(es.cast(), [FD_ESTATE_ES_SNAPSHOT, FD_ESTATE_ES_QUERY_CXT]);
+    let snap = fd_ptr(es.cast(), FD_ESTATE_ES_SNAPSHOT);
+    let qcx = fd_ptr(es.cast(), FD_ESTATE_ES_QUERY_CXT);
     let mut mm = SiftScopeMembers {
         n: 0,
         member: ptr::null_mut(),
@@ -57,22 +58,22 @@ pub fn bind_marker(
     };
     invoke::void_ptr_ptr_int_ptr_u32_ptr_int_u32_ptr_int_ptr_bool_ptr_ptr(
         field_pointer(sc, FD_SIFTSCOPEOPS_KEY_MEMBERS),
-        p2u(hp),
-        p2u(ix),
+        hp,
+        ix,
         ord,
         snap,
         20,
-        p2u(ks),
+        ks,
         nk as u64,
         at_ty,
-        0,
+        core::ptr::null_mut(),
         0,
         qcx,
         0,
-        p2u(&raw mut mm),
-        p2u(fd_addr(m, FD_SIFTAGGMARKER_ROUTER)),
+        (&raw mut mm).cast(),
+        fd_addr(m, FD_SIFTAGGMARKER_ROUTER),
     )?;
-    let g0 = crate::plan::host::snapshot::planner_settings();
+    let g0 = snapshot::planner_settings();
     let wm = g0.work_mem;
     let nd = (mm.n as usize) * 12;
     let chk = if mm.n > 0 && mm.member.is_null() {
@@ -104,25 +105,25 @@ pub fn bind_marker(
         i64::from(mm.n),
         ti.len,
     )?;
-    let arr_ty = invoke::call!(get_array_type, u32_u32, at_ty)?;
-    let cn = pg::make_const(arr_ty, -1, 0, -1, p2u(ca), 0, 0)?;
+    let arr_ty = invoke::u32_u32(get_array_type as *mut c_void, at_ty)?;
+    let cn = pg::make_const(arr_ty, -1, 0, -1, (ca) as usize as u64, 0, 0)?;
     let sa = scalar_array(vr, cn, eq, oc.function, at_coll)?;
-    fd_set(m, FD_SIFTAGGMARKER_QUAL, p2u(sa));
+    fd_set_ptr(m, FD_SIFTAGGMARKER_QUAL, sa);
     let iq = pg::append(field_pointer(s, FD_SIFTAGGSPEC_INDEXQUAL), sa)?;
-    fd_set(s, FD_SIFTAGGSPEC_INDEXQUAL, p2u(iq));
-    let rtr = fd_get(m, FD_SIFTAGGMARKER_ROUTER);
-    if rtr != 0 {
+    fd_set_ptr(s, FD_SIFTAGGSPEC_INDEXQUAL, iq);
+    let rtr = fd_ptr(m, FD_SIFTAGGMARKER_ROUTER);
+    if !rtr.is_null() {
         let (mut kp, mut tt) = (0i64, 0i64);
         invoke::void_ptr_ptr_ptr(
             field_pointer(sc, FD_SIFTSCOPEOPS_ROUTER_COUNTS),
             rtr,
-            p2u(&raw mut kp),
-            p2u(&raw mut tt),
+            (&raw mut kp).cast(),
+            (&raw mut tt).cast(),
         )?;
         fd_set(m, FD_SIFTAGGMARKER_UNITS_SKIPPED, (tt - kp) as u64);
     }
-    invoke::call!(table_close, void_ptr_u32, p2u(hp), 0)?;
-    invoke::call!(index_close, void_ptr_u32, p2u(ix), 0)?;
+    invoke::void_ptr_u32(table_close as *mut c_void, hp, 0)?;
+    invoke::void_ptr_u32(index_close as *mut c_void, ix, 0)?;
     Ok(())
 }
 pub fn set_key_spans(
@@ -166,15 +167,14 @@ pub fn star_keys(
         ranges: ptr::null_mut(),
         empty: false,
     }; CAP];
-    let np = invoke::call!(
-        sift_agg_star_attr_pushes,
-        int_ptr_ptr_ptr_ptr_ptr_ptr,
-        p2u(state),
-        p2u(att.as_mut_ptr()),
-        p2u(xd.as_mut_ptr()),
-        p2u(dm.as_mut_ptr()),
-        p2u(key.as_mut_ptr()),
-        p2u(ps.as_mut_ptr())
+    let np = invoke::int_ptr_ptr_ptr_ptr_ptr_ptr(
+        sift_agg_star_attr_pushes as *mut c_void,
+        state,
+        att.as_mut_ptr().cast(),
+        xd.as_mut_ptr().cast(),
+        dm.as_mut_ptr().cast(),
+        key.as_mut_ptr().cast(),
+        ps.as_mut_ptr().cast(),
     )? as usize;
     let nk = key_count as usize;
     let ix = index;
@@ -185,13 +185,10 @@ pub fn star_keys(
     }
     let mut no = nk;
     let mut fl = ptr::null_mut::<c_void>();
-    read_fields!(
-        ix,
-        rix = FD_RELATIONDATA_RD_INDEX,
-        opfs = FD_RELATIONDATA_RD_OPFAMILY,
-        colls = FD_RELATIONDATA_RD_INDCOLLATION
-    );
-    let indnatts = fd_get(u2p(rix), FD_FORMDATA_PG_INDEX_INDNATTS) as i64;
+    let rix = fd_ptr(ix, FD_RELATIONDATA_RD_INDEX);
+    let opfs = fd_ptr(ix, FD_RELATIONDATA_RD_OPFAMILY);
+    let colls = fd_ptr(ix, FD_RELATIONDATA_RD_INDCOLLATION);
+    let indnatts = fd_get(rix, FD_FORMDATA_PG_INDEX_INDNATTS) as i64;
     for i in 0..np {
         let ki = key[i] as u64;
         let at = arr_rw(
@@ -216,7 +213,7 @@ pub fn star_keys(
             0,
         ) == 0;
         let fm = if at >= 1 && at <= indnatts {
-            arr_rw(u2p(opfs), 4, (at - 1) as u64, false, 0)
+            arr_rw(opfs, 4, (at - 1) as u64, false, 0)
         } else {
             0
         };
@@ -233,24 +230,23 @@ pub fn star_keys(
         if !bd && !in_ok {
             continue;
         }
-        let coll = arr_rw(u2p(colls), 4, (at - 1) as u64, false, 0);
+        let coll = arr_rw(colls, 4, (at - 1) as u64, false, 0);
         let opcode = |opno: u64| -> Result<u64, SiftError> {
             let oa = pg::operator_info(opno)?;
             Ok(oa.function)
         };
         if bd {
             for (strategy, operator, value) in [(4, ge, ps[i].lo), (2, le, ps[i].hi)] {
-                invoke::call!(
-                    ScanKeyEntryInitialize,
-                    void_ptr_int_i16_u16_u32_u32_u32_u64,
-                    p2u(out) + (no * sk_sz) as u64,
+                invoke::void_ptr_int_i16_u16_u32_u32_u32_u64(
+                    ScanKeyEntryInitialize as *mut c_void,
+                    (p2u(out) + (no * sk_sz) as u64) as usize as *mut c_void,
                     0,
                     at as u64,
                     strategy,
                     ty,
                     coll,
                     opcode(operator)?,
-                    int_key_datum(ty as u32, value)
+                    int_key_datum(ty as u32, value),
                 )?;
                 no += 1;
             }
@@ -259,7 +255,7 @@ pub fn star_keys(
             let nks = ps[i].nkeys as usize;
             let vl = pg::alloc((nks.max(1) * 8) as u64)?.cast::<u64>();
             let nat = if !ii {
-                crate::plan::node::datum::type_native(ty as u32)?
+                datum::type_native(ty as u32)?
             } else {
                 false
             };
@@ -284,17 +280,16 @@ pub fn star_keys(
                     let row = unsafe { *ps[i].rows.add(j) } as usize;
                     let ptr_j = arena + unsafe { *col_arr.add(row) };
                     if nat {
-                        invoke::call!(
-                            cstring_to_text_with_len,
-                            ptr_ptr_int,
-                            ptr_j,
-                            u64::from(unsafe { *len_arr.add(row) })
-                        )?
+                        (invoke::ptr_ptr_int(
+                            cstring_to_text_with_len as *mut c_void,
+                            ptr_j as usize as *mut c_void,
+                            u64::from(unsafe { *len_arr.add(row) }),
+                        )?) as usize as u64
                     } else {
                         ptr_j
                     }
                 };
-                unsafe { *vl.add(j) = d };
+                unsafe { *vl.add(j) = d as usize as u64 };
             }
             let ti = pg::type_layout(ty as u32)?;
             let ca = pg::construct_array(
@@ -305,17 +300,16 @@ pub fn star_keys(
                 nks as i64,
                 ti.len,
             )?;
-            invoke::call!(
-                ScanKeyEntryInitialize,
-                void_ptr_int_i16_u16_u32_u32_u32_u64,
-                p2u(out) + (no * sk_sz) as u64,
+            invoke::void_ptr_int_i16_u16_u32_u32_u32_u64(
+                ScanKeyEntryInitialize as *mut c_void,
+                (p2u(out) + (no * sk_sz) as u64) as usize as *mut c_void,
                 0x0020,
                 at as u64,
                 3,
                 ty,
                 coll,
                 opcode(eq)?,
-                p2u(ca)
+                (ca) as usize as u64,
             )?;
             no += 1;
         }
@@ -323,7 +317,7 @@ pub fn star_keys(
     }
     unsafe { *count.cast::<c_int>() = no as c_int };
     let nfl = crate::plan::host::client::bitmap(fl.cast()).count();
-    invoke::call!(sift_agg_star_set_key_filters, void_ptr_u32, p2u(state), nfl)?;
+    invoke::void_ptr_u32(sift_agg_star_set_key_filters as *mut c_void, state, nfl)?;
     let result = out;
     Ok(result)
 }
@@ -331,7 +325,7 @@ pub fn scope_readable(plan: *mut c_void, relation: *mut c_void) -> Result<u64, S
     let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
     Ok(invoke::bool_ptr(
         field_pointer(sc, FD_SIFTSCOPEOPS_READABLE),
-        p2u(relation),
+        relation,
     )?)
 }
 pub fn scope_readiness(
@@ -340,27 +334,23 @@ pub fn scope_readiness(
     summary: *mut c_void,
 ) -> Result<u64, SiftError> {
     let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
-    let dr = fd_get(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS);
-    let snap = invoke::call!(GetActiveSnapshot, ptr)?;
-    let result = if dr != 0 {
-        invoke::u32_ptr_ptr_ptr(u2p(dr), p2u(base), p2u(summary), snap)?
+    let dr = fd_ptr(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS);
+    let snap = invoke::ptr(GetActiveSnapshot as *mut c_void)?;
+    let result = if !dr.is_null() {
+        invoke::u32_ptr_ptr_ptr(dr, base, summary, snap)?
     } else {
-        invoke::u32_ptr_ptr(
-            field_pointer(sc, FD_SIFTSCOPEOPS_READINESS),
-            p2u(base),
-            snap,
-        )?
+        invoke::u32_ptr_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_READINESS), base, snap)?
     };
     Ok(result)
 }
 pub fn scope_count(plan: *mut c_void, relation: *mut c_void) -> Result<i64, SiftError> {
     let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
-    Ok(invoke::int_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_NSCOPES), p2u(relation))? as i64)
+    Ok(invoke::int_ptr(field_pointer(sc, FD_SIFTSCOPEOPS_NSCOPES), relation)? as i64)
 }
 pub fn scope_flags(plan: *mut c_void) -> Result<u64, SiftError> {
     let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
     let result = u64::from(fd_get(sc, FD_SIFTSCOPEOPS_DERIVED_LAYOUT) != 0)
-        | (u64::from(fd_get(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS) != 0) << 1);
+        | (u64::from(!fd_ptr(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS).is_null()) << 1);
     Ok(result)
 }
 pub fn prune_fraction(
@@ -370,12 +360,12 @@ pub fn prune_fraction(
 ) -> Result<f64, SiftError> {
     let ops = store;
     let rp = if !ops.is_null() {
-        fd_get(ops, FD_SIFTSTOREOPS_RANGE_PRUNE)
+        fd_ptr(ops, FD_SIFTSTOREOPS_RANGE_PRUNE)
     } else {
-        0
+        core::ptr::null_mut::<c_void>()
     };
-    let result = if rp != 0 {
-        f64::from_bits(invoke::f64_u32_ptr(u2p(rp), index_id, p2u(quals))?)
+    let result = if !rp.is_null() {
+        f64::from_bits(invoke::f64_u32_ptr(rp, index_id, quals)?)
     } else {
         1.0
     };
@@ -384,17 +374,17 @@ pub fn prune_fraction(
 pub fn preagg_flags(store: *mut c_void) -> Result<u64, SiftError> {
     let ops = store;
     let pa = if !ops.is_null() {
-        fd_get(ops, FD_SIFTSTOREOPS_PREAGG)
+        fd_ptr(ops, FD_SIFTSTOREOPS_PREAGG)
     } else {
-        0
+        core::ptr::null_mut::<c_void>()
     };
-    let ans = fd_get(u2p(pa), FD_SIFTPREAGGOPS_ANSWERED);
+    let ans = fd_get(pa, FD_SIFTPREAGGOPS_ANSWERED);
     let jb = if !ops.is_null() {
-        fd_get(ops, FD_SIFTSTOREOPS_JSONB)
+        fd_ptr(ops, FD_SIFTSTOREOPS_JSONB)
     } else {
-        0
+        core::ptr::null_mut::<c_void>()
     };
-    let utl = fd_get(u2p(jb), FD_SIFTJSONBOPS_UNNEST_TWO_LEVEL);
+    let utl = fd_get(jb, FD_SIFTJSONBOPS_UNNEST_TWO_LEVEL);
     let result = if ans != 0 {
         1 | (u64::from(utl != 0) << 1)
     } else {
@@ -414,25 +404,22 @@ pub fn answer_fraction(
         field_pointer(pa, FD_SIFTPREAGGOPS_ANSWERED),
         index_id,
         0,
-        p2u(spec),
-        p2u(clauses),
+        spec,
+        clauses.cast(),
     )?);
     Ok(result)
 }
 pub fn json_flags(store: *mut c_void) -> Result<u64, SiftError> {
     let ops = store;
     let jb = if !ops.is_null() {
-        fd_get(ops, FD_SIFTSTOREOPS_JSONB)
+        fd_ptr(ops, FD_SIFTSTOREOPS_JSONB)
     } else {
-        0
+        core::ptr::null_mut::<c_void>()
     };
-    let result = if jb != 0 {
-        read_fields!(
-            u2p(jb),
-            pc = FD_SIFTJSONBOPS_PATH_CASTS,
-            ic = FD_SIFTJSONBOPS_INT_CASTS,
-            ev = FD_SIFTJSONBOPS_EXACT_VALUES
-        );
+    let result = if !jb.is_null() {
+        let pc = fd_get(jb, FD_SIFTJSONBOPS_PATH_CASTS);
+        let ic = fd_get(jb, FD_SIFTJSONBOPS_INT_CASTS);
+        let ev = fd_get(jb, FD_SIFTJSONBOPS_EXACT_VALUES);
         u64::from(pc != 0) | (u64::from(ic != 0) << 1) | (u64::from(ev != 0) << 2)
     } else {
         0

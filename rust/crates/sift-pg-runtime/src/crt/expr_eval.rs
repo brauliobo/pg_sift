@@ -3,8 +3,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::expr_eval::{
-    CoalArgSpec, ExprEvalHost, VEC_LEN, VEC_WORDS, run_coal_derive, run_coal_eval, run_derive_row,
-    run_eval_rows, run_pgexpr_derive, run_pgexpr_eval,
+    CoalArgSpec, ExprEvalHost, VEC_LEN, VEC_WORDS, run_derive_row, run_pgexpr_derive,
+    run_pgexpr_eval,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftVxOut;
@@ -21,7 +21,7 @@ use sift_pg_agg_plan::plan::expr::coalesce::{
     sift_rs_val_cache_lookup, sift_rs_val_cache_note_frozen_miss, sift_rs_val_cache_prepare_insert,
 };
 use sift_pg_agg_plan::plan::expr::compile::pgexpr_resolve;
-use sift_pg_agg_plan::plan::s1::host::{s1_exec_6, s1_exec_q};
+use sift_pg_agg_plan::plan::s1::exec::executor;
 use sift_pg_base::host_result;
 fn put_const_row(
     x: &CSiftAggPgExpr,
@@ -34,18 +34,12 @@ fn put_const_row(
             return Ok(());
         }
         if x.res_native {
-            let _ = s1_exec_6(
-                5,
-                [
-                    u64::from(x.restype),
-                    (*out).data as usize as u64,
-                    u64::from(r),
-                    val,
-                    (x as *const CSiftAggPgExpr) as usize as u64,
-                    0,
-                ],
-                4,
-                0,
+            let _ = executor::put_result(
+                u64::from(x.restype),
+                (*out).data,
+                u64::from(r),
+                val,
+                (x as *const CSiftAggPgExpr).cast_mut().cast::<c_void>(),
             )?;
         } else {
             *(*out).data.cast::<usize>().add(usize::from(r)) = val as usize;
@@ -119,34 +113,39 @@ impl CExprHost<'_> {
         self.set_eval_row(r, v, isnull);
         Ok(())
     }
-    fn fetch_input0(&self, v0_ptr: *const CSiftVec, r: u16) -> Result<[u64; 4], SiftError> {
+    fn fetch_input0(&self, v0_ptr: *const CSiftVec, r: u16) -> Result<(u64, bool), SiftError> {
         let inp = self.x.inputs[0];
-        let args = [
-            v0_ptr as usize as u64,
+        let out = executor::vector_datum(
+            v0_ptr.cast_mut().cast::<c_void>(),
             u64::from(r),
             u64::from(inp.typid),
             inp.scale as u32 as u64,
-            0,
-            0,
-        ];
-        s1_exec_6(5, args, 2, 0)
+        )?;
+        Ok((out.0, out.1 != 0))
     }
 }
 impl ExprEvalHost for CExprHost<'_> {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        let _ = s1_exec_q(1, 0, 0, 0, 0, 5)?;
+        let _ = executor::ast_check_stack()?;
         Ok(())
     }
     fn eval_one_row(&mut self, r: u16, to_cache: bool) -> Result<(u64, bool, usize), SiftError> {
         unsafe {
             let rcx = if to_cache {
-                (*self.x.val_cache).cache_cx as usize as u64
+                ((*self.x.val_cache).cache_cx).cast::<c_void>()
             } else {
-                self.x.result_cx as usize as u64
+                (self.x.result_cx).cast::<c_void>()
             };
-            let (res, isnull) = eval_one_row_pub(self.x, self.inputs.as_ptr(), r, rcx, to_cache)?;
+            let (res, isnull) = eval_one_row_pub(
+                self.x,
+                self.inputs.as_ptr(),
+                r,
+                (rcx) as usize as u64,
+                to_cache,
+            )?;
             let sz = if to_cache && !self.x.eval_byval && !isnull {
-                s1_exec_q(3, res, 0, self.x.eval_typlen as u16 as u64, 0, 9)?[0] as usize
+                executor::datum_size(res, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))?
+                    as usize
             } else {
                 0
             };
@@ -163,9 +162,9 @@ impl ExprEvalHost for CExprHost<'_> {
         self.x.isnull[i] = isnull;
     }
     fn copy_eval_datum(&mut self, val: u64) -> Result<u64, SiftError> {
-        let old = s1_exec_q(1, self.x.result_cx as usize as u64, 0, 0, 0, 7)?[0];
-        let d = s1_exec_q(3, val, 0, self.x.eval_typlen as u16 as u64, 0, 8)?[0];
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let old = executor::switch((self.x.result_cx).cast());
+        let d = executor::copy_datum(val, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))?;
+        let _ = executor::switch(old);
         Ok(d)
     }
     fn vec_valid_at(&self, in_idx: usize, r: u16) -> bool {
@@ -190,42 +189,28 @@ impl ExprEvalHost for CExprHost<'_> {
         let sv = self.inputs[in_idx];
         let inp = self.x.inputs[in_idx];
         if self.x.eval_byval {
-            return Ok(s1_exec_6(
-                5,
-                [
-                    sv as usize as u64,
-                    u64::from(r),
-                    u64::from(inp.typid),
-                    inp.scale as u32 as u64,
-                    0,
-                    0,
-                ],
-                3,
-                0,
-            )?[0]);
+            return Ok(executor::native_datum(
+                sv.cast_mut().cast::<c_void>(),
+                u64::from(r),
+                u64::from(inp.typid),
+                inp.scale as u32 as u64,
+            )?);
         }
-        let old = s1_exec_q(1, self.x.result_cx as usize as u64, 0, 0, 0, 7)?[0];
+        let old = executor::switch((self.x.result_cx).cast());
         let mut d = if nan {
-            s1_exec_q(5, 0, 0, 0, 0, 7)?[0]
+            executor::numeric_nan()?
         } else {
-            s1_exec_6(
-                5,
-                [
-                    sv as usize as u64,
-                    u64::from(r),
-                    u64::from(inp.typid),
-                    inp.scale as u32 as u64,
-                    0,
-                    0,
-                ],
-                3,
-                0,
-            )?[0]
+            executor::native_datum(
+                sv.cast_mut().cast::<c_void>(),
+                u64::from(r),
+                u64::from(inp.typid),
+                inp.scale as u32 as u64,
+            )?
         };
         if self.vec_ref(in_idx).r#type == SVEC_DATUM {
-            d = s1_exec_q(3, d, 0, self.x.eval_typlen as u16 as u64, 0, 8)?[0];
+            d = executor::copy_datum(d, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))?;
         }
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let _ = executor::switch(old);
         Ok(d)
     }
     fn coal_can_put_vec(&self, in_idx: usize) -> bool {
@@ -309,12 +294,12 @@ impl ExprEvalHost for CExprHost<'_> {
     }
     fn reset_result_cx(&mut self) -> Result<(), SiftError> {
         if !self.x.result_cx.is_null() {
-            let _ = s1_exec_q(1, self.x.result_cx as usize as u64, 0, 0, 0, 2)?;
+            let _ = executor::reset_context((self.x.result_cx).cast())?;
         }
         Ok(())
     }
     fn reset_econtext(&mut self) -> Result<(), SiftError> {
-        let _ = s1_exec_q(3, self.x.econtext as usize as u64, 0, 0, 0, 1)?;
+        let _ = executor::reset_expression_context((self.x.econtext).cast())?;
         Ok(())
     }
     fn resolve(&mut self) -> Result<(), SiftError> {
@@ -332,8 +317,9 @@ impl ExprEvalHost for CExprHost<'_> {
     fn teardown_val_cache(&mut self) -> Result<(), SiftError> {
         let vc = self.x.val_cache;
         if !vc.is_null() {
-            let ccx = unsafe { (*vc).cache_cx as usize as u64 };
-            let _ = s1_exec_q(1, ccx, vc as usize as u64, 0, 0, 3)?;
+            let ccx = unsafe { ((*vc).cache_cx).cast::<c_void>() };
+            let _ = executor::delete_context(ccx)?;
+            let _ = executor::free(vc.cast())?;
             self.x.val_cache = ptr::null_mut();
         }
         Ok(())
@@ -366,18 +352,18 @@ impl ExprEvalHost for CExprHost<'_> {
             if vc_ref.is_text {
                 let mut rc = sift_rs_val_cache_extract_text(&*v0_ptr, r, &mut sptr, &mut slen);
                 if rc == 0 {
-                    let pt_cx = s1_exec_q(3, self.x.econtext as usize as u64, 0, 0, 0, 11)?[0];
-                    let old = s1_exec_q(1, pt_cx, 0, 0, 0, 7)?[0];
+                    let pt_cx = executor::tuple_memory((self.x.econtext).cast());
+                    let old = executor::switch(pt_cx);
                     let vd = self.fetch_input0(v0_ptr, r)?;
-                    if vd[1] == 0 {
-                        let dt = s1_exec_q(3, vd[0], 0, 0, 0, 12)?;
-                        sptr = dt[0] as usize as *const u8;
-                        slen = dt[1] as u32;
+                    if !vd.1 {
+                        let dt = executor::packed_bytes(vd.0)?;
+                        sptr = (dt.0).cast();
+                        slen = dt.1 as u32;
                         rc = if slen <= 256 { 2 } else { 1 };
                     } else {
                         rc = 1;
                     }
-                    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+                    let _ = executor::switch(old);
                 }
                 if rc != 2 {
                     return self.eval_one_and_store(r);
@@ -388,7 +374,7 @@ impl ExprEvalHost for CExprHost<'_> {
                 ikey = *v0.data.cast::<i64>().add(usize::from(r));
             } else {
                 let inp = self.x.inputs[0];
-                let d = self.fetch_input0(v0_ptr, r)?[0];
+                let d = self.fetch_input0(v0_ptr, r)?.0;
                 ikey = match inp.typid {
                     21 => d as i16 as i64,
                     23 | 1082 => d as i32 as i64,
@@ -463,19 +449,13 @@ impl ExprEvalHost for CExprHost<'_> {
         heads_mask: &mut [u64; VEC_WORDS],
         head_of: &mut [u16; VEC_LEN],
     ) -> Result<u16, SiftError> {
-        Ok(s1_exec_6(
-            5,
-            [
-                (&mut self.x.step as *mut CSiftAggStep) as usize as u64,
-                self.inputs[0] as usize as u64,
-                self.bs as usize as u64,
-                heads_mask.as_mut_ptr() as usize as u64,
-                head_of.as_mut_ptr() as usize as u64,
-                0,
-            ],
-            5,
-            0,
-        )?[0] as u16)
+        Ok(executor::step_runs(
+            (&mut self.x.step as *mut CSiftAggStep).cast::<c_void>(),
+            self.inputs[0].cast_mut().cast::<c_void>(),
+            self.bs.cast_mut().cast::<c_void>(),
+            heads_mask.as_mut_ptr().cast::<c_void>(),
+            head_of.as_mut_ptr().cast::<c_void>(),
+        )? as u16)
     }
     fn copy_eval_from_head(&mut self, dst: u16, src: u16) {
         let d = usize::from(dst);
@@ -516,116 +496,103 @@ fn read_coal_args(x: &CSiftAggPgExpr) -> Vec<CoalArgSpec> {
     }
     v
 }
-pub unsafe fn expr_eval_dispatch(
-    mode: c_int,
+struct Coalesce {
+    active: bool,
+    all_simple: bool,
+    args: Vec<CoalArgSpec>,
+}
+unsafe fn expr_host<'a>(
     x: *mut CSiftAggPgExpr,
     inputs: *const *const CSiftVec,
     bs: *const CSiftBatchSel,
     out: *mut CSiftVxOut,
-    mask_override: *const u64,
-    row_or_nw: u16,
-    all_valid_io: *mut bool,
     res_vec_type: u32,
-) -> Result<(), SiftError> {
+) -> Result<(CExprHost<'a>, Coalesce), SiftError> {
     unsafe {
-        let x_ref = x
+        let x = x
             .as_mut()
             .ok_or_else(|| SiftError::invalid("null SiftAggPgExpr"))?;
-        let nin = (x_ref.nin.max(0) as usize).min(MAX_COLS);
-        let in_slice = crate::guard::opt_slice(inputs, nin);
-        let detoast_fb = if !x_ref.val_cache.is_null() && !in_slice.is_empty() {
-            {
-                (*x_ref.val_cache).is_text
-                    && (*in_slice[0]).r#type != SVEC_STRVIEW
-                    && (*in_slice[0]).r#type != SVEC_DICT32
-            }
-        } else {
-            false
+        let inputs = crate::guard::opt_slice(inputs, (x.nin.max(0) as usize).min(MAX_COLS));
+        let detoast_fb = !x.val_cache.is_null()
+            && !inputs.is_empty()
+            && (*x.val_cache).is_text
+            && !matches!((*inputs[0]).r#type, SVEC_STRVIEW | SVEC_DICT32);
+        let coalesce = Coalesce {
+            active: x.coal.active,
+            all_simple: x.coal.all_simple,
+            args: if x.coal.active {
+                read_coal_args(x)
+            } else {
+                Vec::new()
+            },
         };
-        let (coal_active, coal_all_simple) = (x_ref.coal.active, x_ref.coal.all_simple);
-        let coal_args = if coal_active {
-            read_coal_args(x_ref)
-        } else {
-            Vec::new()
-        };
-        let mut host = CExprHost {
-            x: x_ref,
-            inputs: in_slice,
-            bs,
-            out,
-            res_vec_type,
-            detoast_fb,
-        };
-        let batch = || &*bs;
-        match mode {
-            1 => run_coal_eval(
-                &mut host,
-                &coal_args,
-                coal_all_simple,
-                &batch().mask,
-                batch().n_raw,
-            )?,
-            2 => run_eval_rows(
-                &mut host,
-                coal_active,
-                coal_all_simple,
-                &coal_args,
-                &batch().mask,
-                batch().n_raw,
-            )?,
-            3 => run_pgexpr_eval(
-                &mut host,
-                coal_active,
-                coal_all_simple,
-                &coal_args,
-                &batch().mask,
-                batch().n_raw,
-            )?,
-            4 => {
-                let b = batch();
-                run_coal_derive(
-                    &mut host,
-                    coal_all_simple,
-                    &coal_args,
-                    &b.mask,
-                    b.n_raw,
-                    b.all_active,
-                )?;
-            }
-            5 => {
-                let av = all_valid_io
-                    .as_mut()
-                    .ok_or_else(|| SiftError::invalid("null all_valid"))?;
-                run_derive_row(
-                    &mut host,
-                    coal_active,
-                    coal_all_simple,
-                    &coal_args,
-                    row_or_nw,
-                    av,
-                )?;
-            }
-            6 => {
-                let b = batch();
-                run_pgexpr_derive(
-                    &mut host,
-                    coal_active,
-                    coal_all_simple,
-                    &coal_args,
-                    &b.mask,
-                    b.n_raw,
-                    b.all_active,
-                )?;
-            }
-            7 => {
-                let m = crate::guard::opt_slice(mask_override, usize::from(row_or_nw));
-                let av = all_valid_io
-                    .as_mut()
-                    .ok_or_else(|| SiftError::invalid("null all_valid"))?;
-                host.derive_put_mask(m, usize::from(row_or_nw), av)?;
-            }
-            _ => {}
-        }
-        Ok(())
+        Ok((
+            CExprHost {
+                x,
+                inputs,
+                bs,
+                out,
+                res_vec_type,
+                detoast_fb,
+            },
+            coalesce,
+        ))
     }
+}
+pub unsafe fn expr_evaluate(
+    x: *mut CSiftAggPgExpr,
+    inputs: *const *const CSiftVec,
+    bs: *const CSiftBatchSel,
+    res_vec_type: u32,
+) -> Result<(), SiftError> {
+    let (mut host, coal) = unsafe { expr_host(x, inputs, bs, ptr::null_mut(), res_vec_type)? };
+    let b = unsafe { &*bs };
+    run_pgexpr_eval(
+        &mut host,
+        coal.active,
+        coal.all_simple,
+        &coal.args,
+        &b.mask,
+        b.n_raw,
+    )?;
+    Ok(())
+}
+pub unsafe fn expr_derive(
+    x: *mut CSiftAggPgExpr,
+    inputs: *const *const CSiftVec,
+    bs: *const CSiftBatchSel,
+    out: *mut CSiftVxOut,
+    res_vec_type: u32,
+) -> Result<(), SiftError> {
+    let (mut host, coal) = unsafe { expr_host(x, inputs, bs, out, res_vec_type)? };
+    let b = unsafe { &*bs };
+    run_pgexpr_derive(
+        &mut host,
+        coal.active,
+        coal.all_simple,
+        &coal.args,
+        &b.mask,
+        b.n_raw,
+        b.all_active,
+    )?;
+    Ok(())
+}
+pub unsafe fn expr_derive_row(
+    x: *mut CSiftAggPgExpr,
+    inputs: *const *const CSiftVec,
+    row: u16,
+    out: *mut CSiftVxOut,
+    all_valid: &mut bool,
+    res_vec_type: u32,
+) -> Result<(), SiftError> {
+    let (mut host, coal) = unsafe { expr_host(x, inputs, ptr::null(), out, res_vec_type)? };
+    run_derive_row(
+        &mut host,
+        coal.active,
+        coal.all_simple,
+        &coal.args,
+        row,
+        all_valid,
+    )?;
+    Ok(())
 }

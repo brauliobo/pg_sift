@@ -1,14 +1,20 @@
-use crate::plan::fuse::safety::{CFuseIo, sift_rs_fuse_run};
+use crate::plan::common::write_opt;
+use crate::plan::fuse::safety::{CFuseIo, PgFuseHost};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, PgExecutorState, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_ht::fuse_safety::{
+    fuse_cursor_exec_check, fuse_run_arm_ok, fuse_run_const_params, fuse_run_plan_paths,
+    fuse_run_probe_spec_may_raise, fuse_run_spec_may_raise,
+};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::sift_gpu_pg_cursor;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 #[repr(C)]
 #[derive(Debug)]
-struct CFuseCtx {
-    spec: *const CSiftAggSpec,
+pub(super) struct CFuseCtx {
+    pub(super) spec: *const CSiftAggSpec,
     sources: *const c_void,
     fact: *const c_void,
     arm: *mut c_void,
@@ -89,238 +95,118 @@ unsafe extern "C" {
     fn sift_fuse_flags(cx: *const CFuseCtx, b: *mut bool) -> SiftStatus;
     fn sift_fuse_item(p: *mut *const c_void, i: *mut i64) -> SiftStatus;
 }
-unsafe fn fuse_cb_shim(
-    op: c_int,
-    vctx: *const c_void,
-    io: *mut CFuseIo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (p, i, b) = (
-            (*io).p.as_mut_ptr(),
-            (*io).i.as_mut_ptr(),
-            (*io).b.as_mut_ptr(),
-        );
-        let u = (*io).u.as_mut_ptr();
-        match op {
-            0 => sift_fuse_raises(p, i, b, err),
-            1 => sift_fuse_ordering(p, i, b, u, err),
-            2 => sift_fuse_arm(vctx.cast(), b, u, err),
-            3 => sift_fuse_derived(vctx.cast(), p, i, err),
-            4 => sift_fuse_paths(vctx.cast(), p, i, b, err),
-            5 => sift_fuse_unconditional(vctx.cast(), b, u, err),
-            6 => sift_fuse_compatible(vctx.cast(), b, err),
-            7 => sift_fuse_exact(vctx.cast(), p, i, b, err),
-            8 => sift_fuse_root(vctx.cast(), p),
-            9 => sift_fuse_children(p, i),
-            10 => sift_fuse_params(p, i, b),
-            11 if (*io).b[0] => sift_fuse_subplan(vctx.cast(), p, i, b),
-            11 => sift_fuse_item(p, i),
-            12 => sift_fuse_source(p),
-            13 => sift_fuse_flags(vctx.cast(), b),
-            _ => unreachable!(),
+macro_rules! fuse_steps {
+    ($($name:ident($($arg:ident),*) = $host:ident;)*) => {$(
+        pub(super) unsafe fn $name(cx: *const CFuseCtx, io: &mut CFuseIo, err: *mut SiftErrBuf) -> SiftStatus {
+            let _ = (cx, err);
+            unsafe { $host($(fuse_steps!(@$arg cx, io, err)),*) }
         }
-    }
+    )*};
+    (@cx $cx:ident, $io:ident, $err:ident) => { $cx };
+    (@err $cx:ident, $io:ident, $err:ident) => { $err };
+    (@p $cx:ident, $io:ident, $err:ident) => { $io.p.as_mut_ptr() };
+    (@i $cx:ident, $io:ident, $err:ident) => { $io.i.as_mut_ptr() };
+    (@b $cx:ident, $io:ident, $err:ident) => { $io.b.as_mut_ptr() };
+    (@u $cx:ident, $io:ident, $err:ident) => { $io.u.as_mut_ptr() };
 }
-unsafe fn run_fuse_entry(
-    mode: u8,
-    arg0: u32,
-    arg1: c_int,
-    b0: bool,
-    b1: bool,
-    spec: *const CSiftAggSpec,
-    root: *const HostPlannerInfo,
-    fact_spec: *const CSiftAggSpec,
+fuse_steps! {
+    fuse_raises(p, i, b, err) = sift_fuse_raises;
+    fuse_ordering(p, i, b, u, err) = sift_fuse_ordering;
+    fuse_arm(cx, b, u, err) = sift_fuse_arm;
+    fuse_derived(cx, p, i, err) = sift_fuse_derived;
+    fuse_paths(cx, p, i, b, err) = sift_fuse_paths;
+    fuse_unconditional(cx, b, u, err) = sift_fuse_unconditional;
+    fuse_compatible(cx, b, err) = sift_fuse_compatible;
+    fuse_exact(cx, p, i, b, err) = sift_fuse_exact;
+    fuse_root(cx, p) = sift_fuse_root;
+    fuse_children(p, i) = sift_fuse_children;
+    fuse_params(p, i, b) = sift_fuse_params;
+    fuse_subplan(cx, p, i, b) = sift_fuse_subplan;
+    fuse_item(p, i) = sift_fuse_item;
+    fuse_source(p) = sift_fuse_source;
+    fuse_flags(cx, b) = sift_fuse_flags;
+}
+unsafe fn fuse_check<T>(
     cx: &CFuseCtx,
-    bool_out: *mut bool,
-    bool2_out: *mut bool,
-    u8_out: *mut u8,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+    mut result: T,
+    check: impl FnOnce(&mut PgFuseHost<'_>) -> Result<T, SiftError>,
+) -> T {
     unsafe {
-        crate::guard::run_ffi(eb, || {
-            sift_rs_fuse_run(
-                mode,
-                arg0,
-                arg1,
-                b0,
-                b1,
-                spec,
-                root,
-                fact_spec,
-                Some(fuse_cb_shim),
-                core::ptr::from_ref(cx).cast(),
-                bool_out,
-                bool2_out,
-                u8_out,
-            )
-        })
+        tgv_pg_rs_call(ptr::null_mut(), |eb| {
+            crate::guard::run_ffi(eb, || {
+                result = check(&mut PgFuseHost::new(cx))?;
+                Ok(())
+            })
+        });
     }
+    result
 }
 pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
     root: *mut HostPlannerInfo,
     spec: *const CSiftAggSpec,
     date_range_raises: *mut bool,
 ) -> bool {
-    let (mut ok, mut dr) = (false, false);
+    let cx = CFuseCtx {
+        spec,
+        ..CFuseCtx::default()
+    };
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx {
-                spec,
-                ..CFuseCtx::default()
-            };
-            run_fuse_entry(
-                6,
-                0,
-                0,
-                false,
-                false,
-                spec,
-                root.cast_const(),
-                ptr::null(),
-                &cx,
-                &mut ok,
-                &mut dr,
-                ptr::null_mut(),
-                eb,
-            )
-        });
-        if let Some(o) = date_range_raises.as_mut() {
-            *o = dr;
-        }
+        let (ok, raises) = fuse_check(&cx, (false, false), |host| host.plan_ok(root));
+        write_opt(date_range_raises, raises);
+        ok
     }
-    ok
 }
 pub unsafe extern "C" fn sift_agg_group_order_may_raise(spec: *const CSiftAggSpec) -> bool {
-    let mut raises = true;
-    unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx {
-                spec,
-                ..CFuseCtx::default()
-            };
-            run_fuse_entry(
-                7,
-                0,
-                0,
-                false,
-                false,
-                spec,
-                ptr::null(),
-                ptr::null(),
-                &cx,
-                &mut raises,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
-        });
-    }
-    raises
+    let cx = CFuseCtx {
+        spec,
+        ..CFuseCtx::default()
+    };
+    unsafe { fuse_check(&cx, true, |host| host.group_order_raises()) }
 }
 pub unsafe extern "C" fn sift_agg_fuse_spec_may_raise(
     spec: *const CSiftAggSpec,
     target_raise_mask: u8,
     skip_kids: *mut bool,
 ) -> bool {
-    let (mut raises, mut sk) = (true, false);
+    let cx = CFuseCtx {
+        spec,
+        ..CFuseCtx::default()
+    };
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx {
-                spec,
-                ..CFuseCtx::default()
-            };
-            run_fuse_entry(
-                0,
-                u32::from(target_raise_mask),
-                0,
-                false,
-                false,
-                spec,
-                ptr::null(),
-                ptr::null(),
-                &cx,
-                &mut raises,
-                &mut sk,
-                ptr::null_mut(),
-                eb,
-            )
+        let (raises, skip) = fuse_check(&cx, (true, false), |host| {
+            fuse_run_spec_may_raise(host, target_raise_mask, false)
         });
-        if let Some(o) = skip_kids.as_mut() {
-            *o = sk;
-        }
+        write_opt(skip_kids, skip);
+        raises
     }
-    raises
 }
 pub unsafe extern "C" fn sift_agg_fuse_probe_spec_may_raise(
     spec: *const CSiftAggSpec,
     fact: *const c_void,
 ) -> bool {
-    let mut raises = true;
+    let cx = CFuseCtx {
+        spec,
+        fact,
+        ..CFuseCtx::default()
+    };
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx {
-                spec,
-                fact,
-                ..CFuseCtx::default()
-            };
-            let mut fspec: *const CSiftAggSpec = ptr::null();
+        fuse_check(&cx, true, |host| {
             if !fact.is_null() {
-                let mut fio = CFuseIo::default();
-                fio.p[0] = fact;
-                sift_pg_base::try_status!(fuse_cb_shim(
-                    12,
-                    (&raw const cx).cast(),
-                    (&raw mut fio),
-                    eb
-                ));
-                fspec = fio.p[0].cast::<CSiftAggSpec>();
+                let mut io = CFuseIo::default();
+                io.p[0] = fact;
+                host.call(fuse_source, &mut io)?;
+                host.fact_spec = io.p[0].cast();
             }
-            run_fuse_entry(
-                1,
-                0,
-                0,
-                !fact.is_null(),
-                false,
-                spec,
-                ptr::null(),
-                fspec,
-                &cx,
-                &mut raises,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
-        });
+            fuse_run_probe_spec_may_raise(host, !fact.is_null())
+        })
     }
-    raises
 }
 pub unsafe extern "C" fn sift_agg_fuse_plan_paths(spec: *mut CSiftAggSpec) {
-    let mut flags = 0u8;
-    unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx {
-                spec: spec.cast_const(),
-                ..CFuseCtx::default()
-            };
-            run_fuse_entry(
-                2,
-                0,
-                0,
-                false,
-                false,
-                spec.cast_const(),
-                ptr::null(),
-                ptr::null(),
-                &cx,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut flags,
-                eb,
-            )
-        });
-        (*spec).fuse_paths_flags = flags;
-    }
+    let cx = CFuseCtx {
+        spec,
+        ..CFuseCtx::default()
+    };
+    unsafe { (*spec).fuse_paths_flags = fuse_check(&cx, 0, |host| fuse_run_plan_paths(host)) }
 }
 pub unsafe extern "C" fn sift_agg_fuse_arm_ok(
     spec: *const CSiftAggSpec,
@@ -330,96 +216,49 @@ pub unsafe extern "C" fn sift_agg_fuse_arm_ok(
     eflags: c_int,
     raise_mask_out: *mut u8,
 ) -> bool {
-    let (mut ok, mut mask) = (false, 0u8);
+    let cx = CFuseCtx {
+        spec,
+        sources,
+        arm,
+        eflags,
+        ..CFuseCtx::default()
+    };
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx {
-                spec,
-                sources,
-                arm,
-                eflags,
-                ..CFuseCtx::default()
-            };
-            run_fuse_entry(
-                3,
-                0,
-                nsources,
-                false,
-                false,
-                spec,
-                ptr::null(),
-                ptr::null(),
-                &cx,
-                &mut ok,
-                ptr::null_mut(),
-                &mut mask,
-                eb,
-            )
-        });
-        if let Some(o) = raise_mask_out.as_mut() {
-            *o = mask;
-        }
+        let (ok, mask) = fuse_check(&cx, (false, 0), |host| fuse_run_arm_ok(host, nsources));
+        write_opt(raise_mask_out, mask);
+        ok
     }
-    ok
 }
 pub unsafe extern "C" fn sift_agg_fuse_const_params(
     estate: *mut PgExecutorState,
     arm_plan: *const c_void,
 ) -> bool {
-    let mut ok = false;
+    let cx = CFuseCtx {
+        estate,
+        arm_plan,
+        ..CFuseCtx::default()
+    };
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx {
-                estate,
-                arm_plan,
-                ..CFuseCtx::default()
-            };
-            let mut fio = CFuseIo::default();
-            sift_pg_base::try_status!(fuse_cb_shim(13, (&raw const cx).cast(), (&raw mut fio), eb));
-            run_fuse_entry(
-                4,
-                0,
-                0,
-                fio.b[0],
-                fio.b[1],
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
-                &cx,
-                &mut ok,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
-        });
+        fuse_check(&cx, false, |host| {
+            let mut io = CFuseIo::default();
+            host.call(fuse_flags, &mut io)?;
+            fuse_run_const_params(host, io.b[0], io.b[1])
+        })
     }
-    ok
 }
 pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(
     estate: *const PgExecutorState,
     eflags: c_int,
 ) -> bool {
-    let mut ans = false;
+    let mut flags = 0;
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_fuse_run(
-                    5,
-                    sift_gpu_pg_cursor(estate.cast(), eflags),
-                    0,
-                    false,
-                    false,
-                    ptr::null(),
-                    ptr::null(),
-                    ptr::null(),
-                    None,
-                    ptr::null(),
-                    &mut ans,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )
+                flags = sift_gpu_pg_cursor(estate.cast(), eflags);
+                Ok(())
             })
         });
     }
-    ans
+    let on = |bit: u32| flags & (1 << bit) != 0;
+    fuse_cursor_exec_check(on(0), on(1), on(2), on(3), on(4), on(5), on(6))
 }

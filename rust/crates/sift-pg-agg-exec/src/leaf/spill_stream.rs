@@ -1,18 +1,18 @@
 use crate::abi::vec::CSiftBatchSel;
 use crate::host::{sift_rs_group_merge_acc, sift_rs_group_update_set};
-use crate::leaf::{
-    LQ_GPU_MODE, LQ_GPU_MY_PID, LQ_GPU_MY_PROCNO, LQ_GPU_NOW_US, LQ_GPU_PID_ALIVE, LQ_GPU_PID_GONE,
-    LQ_GPU_SET_LATCH, LQ_GROUP_ACC_OP, LQ_INSTALL_OWN_CBS, LQ_SPEC_NVEC, LQ_SPILL_ARENA_LIMIT,
-    LQ_TARENA_RESET, LQ_VET_IS_MVCC, LQ_VET_PREFETCH_DIST, SiftAggLeafArgs, leaf_op, leaf_q,
-};
 use crate::leaf::{LeafOp, leaf_take};
+use crate::leaf::{
+    SiftAggLeafArgs, gpu_mode, gpu_my_pid, gpu_my_procno, gpu_now_us, gpu_pid_alive, gpu_pid_gone,
+    gpu_set_latch, group_acc_op, install_own_cbs, leaf_op, spec_nvec, spill_arena_limit,
+    tarena_reset, vet_is_mvcc, vet_prefetch_dist,
+};
 use crate::pipe::stream_step::{CSiftStreamBatch, CSiftStreamGroup, CSiftStreamRow};
 use crate::scan::vet::CSiftAggVet;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_r3_sp_arena_limit() -> u64 {
-    unsafe { leaf_q(LQ_SPILL_ARENA_LIMIT, ptr::null(), ptr::null(), 0) }
+    unsafe { spill_arena_limit() }
 }
 pub unsafe fn sift_r3_sp_hbytes_init_cur(hb: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { super::leaf_void(LeafOp::HbytesOp as u32, &[hb], &[0], &[], err) }
@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
     }
 }
 pub(crate) unsafe fn sift_r3_sp_tarena_reset(tx: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { leaf_q(LQ_TARENA_RESET, tx, ptr::null(), 0) };
+    unsafe { tarena_reset(tx) };
     Ok(())
 }
 pub(crate) unsafe fn sift_r3_sp_tarena_resize(
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_r3_sp_mem_check(
     }
 }
 pub unsafe fn sift_r3_sp_install_own_cbs(set: *mut c_void) {
-    unsafe { leaf_q(LQ_INSTALL_OWN_CBS, set, ptr::null(), 0) };
+    unsafe { install_own_cbs(set) };
 }
 pub(crate) unsafe fn sift_r3_sp_tlht_promote(
     g: *mut crate::group::abi::CSiftAggGroup,
@@ -386,13 +386,13 @@ pub unsafe fn sift_r3_sp_datum_size(
     }
 }
 pub unsafe fn sift_r3_rw_gpu_mode() -> c_int {
-    unsafe { leaf_q(LQ_GPU_MODE, ptr::null(), ptr::null(), 0) as c_int }
+    unsafe { gpu_mode() as c_int }
 }
 pub unsafe fn sift_r3_rw_spec_nvec(spec: *const c_void) -> c_int {
-    unsafe { leaf_q(LQ_SPEC_NVEC, spec, ptr::null(), 0) as c_int }
+    unsafe { spec_nvec(spec) as c_int }
 }
 pub unsafe fn sift_r3_rw_acc_op(call: *const c_void) -> c_int {
-    unsafe { leaf_q(LQ_GROUP_ACC_OP, call, ptr::null(), 0) as c_int }
+    unsafe { group_acc_op(call) as c_int }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_rw_alloc_rows(
@@ -727,7 +727,7 @@ pub unsafe fn sift_r3_stream_call_emit_row(
     }
 }
 pub unsafe fn sift_r3_vet_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
-    unsafe { leaf_q(LQ_VET_IS_MVCC, snap.cast(), ptr::null(), 0) != 0 }
+    unsafe { vet_is_mvcc(snap.cast()) != 0 }
 }
 pub unsafe fn sift_r3_vet_vm_all_visible(
     v: *mut CSiftAggVet,
@@ -754,14 +754,7 @@ pub unsafe fn sift_r3_vet_vm_trusted(
     unsafe { super::direct::pg_out(err, || u64::from(fn_ptr(arg)), |ok| *ok_out = ok != 0) }
 }
 pub unsafe fn sift_r3_vet_prefetch_dist(heap: *mut HostRel, max_dist: i32) -> i32 {
-    unsafe {
-        leaf_q(
-            LQ_VET_PREFETCH_DIST,
-            heap.cast(),
-            ptr::null(),
-            i64::from(max_dist),
-        ) as i32
-    }
+    unsafe { vet_prefetch_dist(heap.cast(), i64::from(max_dist)) as i32 }
 }
 pub unsafe fn sift_r3_vet_prefetch_block(
     heap: *mut HostRel,
@@ -806,29 +799,22 @@ pub unsafe fn sift_r3_vet_fetch_ctid(
     st
 }
 pub unsafe fn sift_r3_gpu_pid_alive(pid: i32) -> bool {
-    unsafe { leaf_q(LQ_GPU_PID_ALIVE, ptr::null(), ptr::null(), i64::from(pid)) != 0 }
+    unsafe { gpu_pid_alive(i64::from(pid)) != 0 }
 }
 pub unsafe fn sift_r3_gpu_pid_gone(pid: i32) -> bool {
-    unsafe { leaf_q(LQ_GPU_PID_GONE, ptr::null(), ptr::null(), i64::from(pid)) != 0 }
+    unsafe { gpu_pid_gone(i64::from(pid)) != 0 }
 }
 pub unsafe fn sift_r3_gpu_now_us() -> u64 {
-    unsafe { leaf_q(LQ_GPU_NOW_US, ptr::null(), ptr::null(), 0) }
+    unsafe { gpu_now_us() }
 }
 pub unsafe fn sift_r3_gpu_my_proc(pid_out: &mut i32, procno_out: &mut i32) {
     unsafe {
-        *pid_out = leaf_q(LQ_GPU_MY_PID, ptr::null(), ptr::null(), 0) as i32;
-        *procno_out = leaf_q(LQ_GPU_MY_PROCNO, ptr::null(), ptr::null(), 0) as i32;
+        *pid_out = gpu_my_pid() as i32;
+        *procno_out = gpu_my_procno() as i32;
     }
 }
 pub unsafe fn sift_r3_gpu_set_latch(procno: i32) {
-    unsafe {
-        leaf_q(
-            LQ_GPU_SET_LATCH,
-            ptr::null(),
-            ptr::null(),
-            i64::from(procno),
-        )
-    };
+    unsafe { gpu_set_latch(i64::from(procno)) };
 }
 pub unsafe fn sift_r3_gpu_wait_slice(
     ms: i32,

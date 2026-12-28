@@ -2,8 +2,10 @@ use crate::consts::{F_LOWER_TEXT, NOT_EXPR, SAGG_STAGE_UNCAST_WHERE, SAGG_STAGE_
 use crate::scan::fill::CAggScan;
 use crate::scan::fill::pg_scan::CF2ZoneClauseInfo;
 use core::ffi::{c_int, c_void};
+use core::mem;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_pg_f2_scope::scope::unnest::run::abi;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 use sift_pg_f2_storage::storage::leaf::{A_NODE_UNPACK, A_TYPE_OP, F2AggLeafArgs, call_b, call_c};
@@ -103,7 +105,7 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
             } else if op == 4 {
                 a.p[1] = c0;
                 a.p[2] = d0;
-                a.u[0] = e0 as usize as u64;
+                a.u[0] = (e0) as usize as u64;
             }
             if unsafe { call_b(108, &mut a, err) } != SiftStatus::Ok {
                 return ptr::null_mut();
@@ -155,7 +157,7 @@ pub(crate) unsafe fn sift_pg_scan_exec_op(
         a.p[3] = d0;
         a.p[4] = e0;
         if op == 16 {
-            a.u[0] = c0 as usize as u64;
+            a.u[0] = (c0) as usize as u64;
         }
         call_b(108, &mut a, err);
     }
@@ -179,7 +181,7 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
 ) -> *mut c_void {
     unsafe {
         if which == 7 {
-            let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun = core::mem::zeroed();
+            let mut run: abi::CUnRun = mem::zeroed();
             let _ = sift_pg_f2_scope::scope::unnest::run::sift_rs_agg_unnest_scan_rows(
                 (&raw mut run).cast(),
                 spec,

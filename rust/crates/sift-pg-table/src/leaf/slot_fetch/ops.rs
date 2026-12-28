@@ -1,11 +1,14 @@
+use crate::common;
+use crate::guard;
 use crate::host::pg_drop_owned_slot;
 use crate::leaf::slot_fetch::*;
+use crate::types;
 use sift_pg_base::pg::mcxt::pg_own_box;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
     let Ok(si) = slot_info(s) else { return };
     unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || {
+        common::tbl_pg_void(ptr::null_mut(), || {
             let mut state = SlotStateRs::default();
             state.rowcx = crate::leaf::alloc_mcxt(si.p3.cast(), c"sift f2 slot row")?.cast();
             let (st, owner) = pg_own_box(si.p3.cast(), state)?;
@@ -79,7 +82,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut c_void, n: c_int) {
         let Ok(si) = slot_info(s) else { return };
         let lim = n.min(si.a as c_int);
         let ss = &mut *si.p2.cast::<SlotStateRs>();
-        crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, si.b as c_int + 1, lim));
+        common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, si.b as c_int + 1, lim));
         let _ = d2_op(
             2,
             &mut CSiftF2PgIo {
@@ -314,7 +317,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
         let g = &*gb.cast::<CSiftF2GranuleBuf>();
         let mut tids = ptr::null();
         let mut eb = SiftErrBuf::default();
-        let _ = crate::guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb, &mut tids));
+        let _ = guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb, &mut tids));
         *po = g.pin.cast();
         *go = g.granule_id;
         *to = if tids.is_null() {
@@ -328,7 +331,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
 pub unsafe fn sl_store_source_try(
     s: *mut c_void,
     rel: *mut sift_abi::HostRel,
-    store: *mut crate::types::CSiftF2Store,
+    store: *mut types::CSiftF2Store,
     pin: *mut c_void,
     gid: u32,
     rw: u16,
@@ -464,7 +467,7 @@ pub unsafe fn ft_materialize_slot_try(
 fn try_store_delta_point(
     f: &mut FetchStateRs,
     rel: *mut sift_abi::HostRel,
-    store: *mut crate::types::CSiftF2Store,
+    store: *mut types::CSiftF2Store,
     loc: &CSiftF2Loc,
     sl: *mut sift_abi::HostSlot,
     cur_cx: *mut sift_abi::HostMemCtx,
@@ -499,7 +502,7 @@ fn try_store_delta_point(
 pub unsafe fn ft_store_locked_step_try(
     f_sh: *mut c_void,
     rel: *mut sift_abi::HostRel,
-    store: *mut crate::types::CSiftF2Store,
+    store: *mut types::CSiftF2Store,
     loc_p: *mut c_void,
     sl: *mut sift_abi::HostSlot,
     locked: bool,

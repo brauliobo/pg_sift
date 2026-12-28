@@ -45,6 +45,7 @@ use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_gran_map, sift_rs_col_delta_part_map_free,
 };
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
+use sift_pg_f2_storage::storage::abi::base;
 use sift_pg_f2_storage::storage::compact::exec::CSiftDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
@@ -193,8 +194,8 @@ pub(super) unsafe fn prior_cd_for_offer(
                         applied[2],
                         pl.manifest_version,
                         desc.part_gen,
-                        or.snap as usize as u64,
-                        pl.partitions.add(k) as usize as u64,
+                        (or.snap) as usize as u64,
+                        (pl.partitions.add(k).cast::<c_void>()) as usize as u64,
                     ];
                     let u1 = (u64::from(desc.ngranules) << 32) | u64::from(or.g);
                     sift_pg_pp_call_c(
@@ -203,7 +204,7 @@ pub(super) unsafe fn prior_cd_for_offer(
                         or.rel.cast(),
                         ptr::addr_of!((*pa).stored).cast_mut().cast(),
                         dg.as_ptr().cast_mut().cast(),
-                        tail as usize as u64,
+                        (tail.cast_mut().cast::<c_void>()) as usize as u64,
                         u1,
                         err,
                     );
@@ -255,12 +256,12 @@ unsafe fn adjust_part(
         o.part = part.cast();
         o.desc = p.desc.cast();
         o.px = p.pending.cast();
-        let mut reader = [0u64; 3]; // SiftDeltaReader: snapshot@0, source@8
-        reader[0] = o.snap as usize as u64;
+        let mut reader = [ptr::null_mut::<c_void>(); 3]; // SiftDeltaReader: snapshot@0, source@8
+        reader[0] = (o.snap).cast();
         let mut xc = [0u8; 536];
         if (*p.tail).has_col_delta {
             (crate::host().sift_xid_cache_init)(xc.as_mut_ptr().cast(), o.snap);
-            reader[1] = xc.as_mut_ptr() as usize as u64;
+            reader[1] = xc.as_mut_ptr().cast();
             sift_pg_pp_call_c(
                 32,
                 reader.as_mut_ptr().cast(),
@@ -268,7 +269,7 @@ unsafe fn adjust_part(
                 p.entry.cast_mut(),
                 p.tail.cast_mut().cast(),
                 p.version,
-                part as usize as u64,
+                (part.cast_mut()) as usize as u64,
                 err,
             );
         }
@@ -356,8 +357,8 @@ unsafe fn adjust_part(
                             applied[2],
                             p.version,
                             desc.part_gen,
-                            o.snap as usize as u64,
-                            p.entry as usize as u64,
+                            (o.snap) as usize as u64,
+                            (p.entry.cast_mut()) as usize as u64,
                         ];
                         let u1 = (u64::from(desc.ngranules) << 32) | u64::from(g);
                         sift_pg_pp_call_c(
@@ -366,7 +367,7 @@ unsafe fn adjust_part(
                             o.rel.cast(),
                             ptr::addr_of_mut!((*pa).stored).cast(),
                             dg.as_ptr().cast_mut().cast(),
-                            p.tail as usize as u64,
+                            (p.tail.cast_mut().cast::<c_void>()) as usize as u64,
                             u1,
                             err,
                         );
@@ -489,11 +490,7 @@ pub(super) unsafe fn prepare_live(
                 let cd = if pb.bound
                     && pb.derived
                     && !pb.part.is_null()
-                    && (*pb
-                        .part
-                        .cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>())
-                    .part_gen
-                        == rr.link.derived_gen
+                    && (*pb.part.cast::<base::CPartHeaderData>()).part_gen == rr.link.derived_gen
                 {
                     pb.cd
                 } else {
@@ -649,9 +646,7 @@ pub(super) unsafe fn fold_derived(
             if pb.part.is_null() {
                 (0, 0)
             } else {
-                let h = &*pb
-                    .part
-                    .cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
+                let h = &*pb.part.cast::<base::CPartHeaderData>();
                 (h.part_gen, h.ngranules)
             }
         };

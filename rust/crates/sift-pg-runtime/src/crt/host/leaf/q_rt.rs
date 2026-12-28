@@ -10,6 +10,8 @@ use crate::crt::host::cb_sql::{
     hor_subxact_cb, hor_xact_cb, index_retire_begin, par_members_exit_cb, syscache_cb,
     worker_exit_cb,
 };
+use crate::crt::host::leaf::queries;
+use crate::crt::host::memory_transactions;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     BarrierAttach, BarrierDetach, BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback,
@@ -25,11 +27,15 @@ use crate::crt::host::pg_syms::{
     pg_prng_uint64_range, sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset,
     sift_maint_standby_info, smgrGetPendingDeletes,
 };
+use crate::crt::host::shm_budget;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
+use core::slice;
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
+use sift_pg_base::guard;
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {
     claim: [const { AtomicU64::new(0) }; SIFT_MAINT_MAX_WORKERS],
 };
@@ -105,7 +111,7 @@ unsafe fn walk_sift_ctxs(
 #[inline]
 unsafe extern "C" fn maint_errctx_cb(arg: *mut c_void) {
     unsafe {
-        let name = crate::crt::host::memory_transactions::sift_errctx_name(arg as usize as u32);
+        let name = memory_transactions::sift_errctx_name(arg as usize as u32);
         pg::sift_crt_pg_worker_context(name.cast());
         crate::crt::host::pg_syms::pfree(name.cast());
     }
@@ -160,7 +166,7 @@ pub(crate) unsafe fn census_sample(p0: *const c_void, i0: i64) -> u64 {
             db: *const c_char,
         }
         let out = &mut *p0.cast_mut().cast::<CSample>();
-        let mut ru = core::mem::MaybeUninit::<crate::crt::host::pg_syms::CRusage>::zeroed();
+        let mut ru = mem::MaybeUninit::<crate::crt::host::pg_syms::CRusage>::zeroed();
         out.hwm = if getrusage(0, ru.as_mut_ptr()) == 0 {
             ru.assume_init().ru_maxrss
         } else {
@@ -494,7 +500,7 @@ pub(crate) unsafe fn subxact_must_rethrow(p0: *const sift_abi::PgErrorData) -> u
         )
     }
 }
-pub(crate) fn wrk_slots() -> u64 {
+pub(crate) fn wrk_slots() -> *mut c_void {
     unsafe {
         worker_table(
             &WORKER_SLOTS_PTR,
@@ -505,7 +511,7 @@ pub(crate) fn wrk_slots() -> u64 {
         )
     }
 }
-pub(crate) fn wrk_refused() -> u64 {
+pub(crate) fn wrk_refused() -> *mut c_void {
     unsafe {
         worker_table(
             &WORKER_REFUSED_PTR,
@@ -528,7 +534,7 @@ pub(crate) fn wrk_lease_ms() -> u64 {
 }
 pub(crate) fn wrk_reg_held_exit() -> u64 {
     unsafe {
-        crate::crt::host::shm_budget::sift_shm_register_before_exit(worker_exit_cb, 0);
+        shm_budget::sift_shm_register_before_exit(worker_exit_cb, 0);
         0
     }
 }
@@ -539,7 +545,7 @@ pub(crate) fn wrk_queue_enter_io() -> u64 {
 }
 pub(crate) fn par_reg_exit() -> u64 {
     unsafe {
-        crate::crt::host::shm_budget::sift_shm_register_before_exit(par_members_exit_cb, 0);
+        shm_budget::sift_shm_register_before_exit(par_members_exit_cb, 0);
         0
     }
 }
@@ -647,9 +653,9 @@ pub(crate) unsafe fn rel_is_plain_slow(p0: *const c_void, i0: i64) -> u64 {
                 && la_ret > 0
                 && !la_p0.is_null()
             {
-                let oids = core::slice::from_raw_parts(la_p0.cast::<u32>(), la_ret as usize);
+                let oids = slice::from_raw_parts(la_p0.cast::<u32>(), la_ret as usize);
                 for &id in oids {
-                    let am = crate::crt::host::leaf::queries::relid_relam(id);
+                    let am = queries::relid_relam(id);
                     if am == cat.am
                         || am == cat.col_am
                         || crate::crt::host::pg_syms::sift_am_oid_is_derived(am)
@@ -682,7 +688,7 @@ pub(crate) unsafe fn ops_in_pend_del(p0: *const c_void) -> u64 {
         let n = smgrGetPendingDeletes(false, &mut files);
         let mut found = false;
         if n > 0 && !files.is_null() {
-            for f in sift_pg_base::guard::opt_slice(files, n as usize) {
+            for f in guard::opt_slice(files, n as usize) {
                 if f.spc_oid == target.spc_oid
                     && f.db_oid == target.db_oid
                     && f.rel_number == target.rel_number
@@ -728,7 +734,7 @@ pub(crate) fn rel_kind_and_name(i0: i64) -> u64 {
         if mode == 0 {
             get_rel_relkind(relid) as u8 as u64
         } else {
-            get_rel_name(relid) as usize as u64
+            (get_rel_name(relid).cast::<c_void>()) as usize as u64
         }
     }
 }
@@ -760,13 +766,13 @@ unsafe fn worker_table(
     bytes: usize,
     init: crate::crt::host::pg_syms::SiftDsmInitFn,
     fallback: *mut c_void,
-) -> u64 {
+) -> *mut c_void {
     let cur = cache.with(Cell::get);
     if !cur.is_null() {
-        return cur as usize as u64;
+        return cur;
     }
     let ptr = unsafe { sift_dsm_try(name, bytes, init) };
     let table = if ptr.is_null() { fallback } else { ptr };
     cache.with(|c| c.set(table));
-    table as usize as u64
+    table
 }

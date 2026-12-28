@@ -4,7 +4,9 @@
 
 use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::invoke;
+use crate::plan::host::rewrite::throwing;
 use core::ffi::{CStr, c_char, c_void};
+use sift_abi::PgList;
 
 use sift_host::SiftError;
 use sift_planner::analytical_plan::is_pg_count_agg;
@@ -27,12 +29,10 @@ use crate::plan::bridge::pg::{
     list_make1_oid, list_nth, list_to_vec, make_arg_list, make_from_expr, make_null_const,
     make_rtr, rt_fetch, rte_kids, run_pg, tag_of,
 };
-use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing::pg_try;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
 pub fn base_type_oid(oid: u32) -> Result<u32, SiftError> {
@@ -47,7 +47,7 @@ pub fn coll_det(coll: u32) -> Result<bool, SiftError> {
     if coll == 0 || coll == 100 || coll == 950 {
         return Ok(true);
     }
-    Ok(pg_try(78, &[0, 0, 0, u64::from(coll), 1])?[2] != 0)
+    Ok(crate::plan::host::rewrite::catalog::deterministic(u64::from(coll))? != 0)
 }
 
 pub fn make_simple_agg(
@@ -57,17 +57,21 @@ pub fn make_simple_agg(
     filter: u64,
     star: bool,
 ) -> Result<u64, SiftError> {
-    let a = crate::plan::host::pg::make_or_copy(20, core::ptr::null_mut())? as u64;
-    let rettype = pg_try(69, &[u64::from(fnoid)])?[2] as u32;
-    let tr_out = pg_try(84, &[0, u64::from(fnoid)])?;
-    let transtype = if tr_out[0] != 0 { tr_out[1] as u32 } else { 0 };
+    let a = crate::plan::host::pg::make_or_copy(20, core::ptr::null_mut())?;
+    let rettype = crate::plan::host::rewrite::catalog::function_info(u64::from(fnoid))?.2 as u32;
+    let tr_out = crate::plan::host::rewrite::catalog::lookup_aggregate(u64::from(fnoid))?;
+    let transtype = if tr_out.0 != 0 { tr_out.1 as u32 } else { 0 };
     let inputcollid = if arg != 0 {
-        expr_type_mod_coll(arg)?.2
+        expr_type_mod_coll(arg as usize as *mut core::ffi::c_void)?.2
     } else {
         0
     };
     let argtypes = if star { 0 } else { list_make1_oid(argtype)? };
-    let args = if star { 0 } else { make_arg_list(arg)? };
+    let args = if star {
+        core::ptr::null_mut::<c_void>()
+    } else {
+        make_arg_list(arg)?
+    };
     set::agg_function(a, u64::from(fnoid), u64::from(rettype));
     set::agg_transition(a, u64::from(transtype), u64::from(star));
     set::agg_collations(a, 0, u64::from(inputcollid));
@@ -76,14 +80,14 @@ pub fn make_simple_agg(
     set::agg_filter(a, filter);
     set::agg_location(a, 0, (-1i64) as u64);
     set::agg_numbers(a, (-1i64) as u64, (-1i64) as u64);
-    Ok(a)
+    Ok(a as usize as u64)
 }
 
-pub fn case_when_impl(cond: u64, e: u64) -> Result<u64, SiftError> {
+pub fn case_when_impl(cond: u64, e: *mut core::ffi::c_void) -> Result<u64, SiftError> {
     let (typ, tm, coll) = expr_type_mod_coll(e)?;
     crate::plan::bridge::pg::make_case_when_node(
         cond,
-        e,
+        e as usize as u64,
         make_null_const(typ, tm, coll)?,
         typ,
         coll,
@@ -91,13 +95,13 @@ pub fn case_when_impl(cond: u64, e: u64) -> Result<u64, SiftError> {
 }
 
 pub fn make_query_impl(
-    rtable: u64,
+    rtable: *mut c_void,
     perminfos: u64,
-    from: u64,
+    from: *mut c_void,
     quals: u64,
-    tlist: u64,
-) -> Result<u64, SiftError> {
-    let q = crate::plan::host::pg::make_or_copy(1, core::ptr::null_mut())? as u64;
+    tlist: *mut c_void,
+) -> Result<*mut core::ffi::c_void, SiftError> {
+    let q = crate::plan::host::pg::make_or_copy(1, core::ptr::null_mut())?;
     // CMD_SELECT = 1, QSRC_ORIGINAL = 0
     set::source(q, 0);
     set::can_set_tag(q, 1);
@@ -112,46 +116,41 @@ pub fn make_query_impl(
 }
 
 pub fn single_rel_query_impl(
-    rte: u64,
-    perminfos: u64,
+    rte: *mut core::ffi::c_void,
+    perminfos: *mut c_void,
     quals: u64,
-    tlist: u64,
-) -> Result<u64, SiftError> {
+    tlist: *mut c_void,
+) -> Result<*mut core::ffi::c_void, SiftError> {
     make_query_impl(
         list_make1(rte)?,
-        perminfos,
-        list_make1(make_rtr(1)?)?,
+        (perminfos) as usize as u64,
+        list_make1(make_rtr(1)? as usize as *mut core::ffi::c_void)?,
         quals,
         tlist,
     )
 }
 
-pub fn sort_clause_impl(q: u64, tle: u64) -> Result<u64, SiftError> {
-    let expr = read::tle_expr(tle);
+pub fn sort_clause_impl(
+    q: *mut c_void,
+    tle: *mut c_void,
+) -> Result<*mut core::ffi::c_void, SiftError> {
+    let expr = read::tle_expr(tle).cast::<c_void>();
     let typ = expr_type_mod_coll(expr)?.0;
-    let tc1 = pg_try(
-        83,
-        &[
-            u64::from(typ),
-            (TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC) as u64,
-            1,
-        ],
+    let tc1 = crate::plan::host::rewrite::catalog::type_cache(
+        u64::from(typ),
+        (TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC) as u64,
     )?;
-    let tc2 = pg_try(
-        83,
-        &[
-            u64::from(typ),
-            (TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC) as u64,
-            0,
-        ],
+    let tc2 = crate::plan::host::rewrite::catalog::pg_try_cat_type_cache(
+        u64::from(typ),
+        (TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC) as u64,
     )?;
-    let (eq_opr, lt_opr, hash_proc) = (tc1[0] as u32, tc1[1] as u32, tc2[0] as u32);
+    let (eq_opr, lt_opr, hash_proc) = (tc1.0 as u32, tc1.1 as u32, tc2.0 as u32);
     if lt_opr == 0 || eq_opr == 0 {
-        return Ok(0);
+        return Ok(core::ptr::null_mut());
     }
-    let sgc = crate::plan::host::pg::make_or_copy(7, core::ptr::null_mut())? as u64;
-    let tl = read::query_target_list(q);
-    let sref = pg_try(57, &[tle, tl, 0, 2])?[0] as u32;
+    let sgc = crate::plan::host::pg::make_or_copy(7, core::ptr::null_mut())?;
+    let tl = read::query_target_list(q).cast::<c_void>();
+    let sref = throwing::assign_group_ref(tle, tl)? as u32;
     set::sort_operators(
         sgc,
         u64::from(sref),
@@ -161,46 +160,59 @@ pub fn sort_clause_impl(q: u64, tle: u64) -> Result<u64, SiftError> {
     Ok(sgc)
 }
 
-pub fn add_sort_clause_impl(tle: u64, tlist: u64, need_lt: bool) -> Result<u64, SiftError> {
-    let expr = read::tle_expr(tle);
+pub fn add_sort_clause_impl(
+    tle: *mut c_void,
+    tlist: *mut c_void,
+    need_lt: bool,
+) -> Result<u64, SiftError> {
+    let expr = read::tle_expr(tle).cast::<c_void>();
     let typ = expr_type_mod_coll(expr)?.0;
-    let ops = pg_try(59, &[u64::from(typ), u64::from(need_lt), 1])?;
-    let sref = pg_try(57, &[tle, tlist, 0, 2])?[0] as u32;
+    let ops =
+        crate::plan::host::rewrite::catalog::sort_operators(u64::from(typ), u64::from(need_lt))?;
+    let sref = throwing::assign_group_ref(tle, tlist)? as u32;
     crate::plan::bridge::pg::make_sgc_node(sref, ops)
 }
 
-pub fn plain_var_impl(mut n: u64) -> u64 {
-    while n != 0 {
+pub fn plain_var_impl(mut n: *mut core::ffi::c_void) -> *mut c_void {
+    while !n.is_null() {
         let t = tag_of(n);
         if t == TAG_RELABEL {
-            n = nodes::relabel(n)[0];
+            n = nodes::relabel(n)[0] as usize as *mut core::ffi::c_void;
         } else if t == TAG_PHV && bms_is_empty(nodes::placeholder(n)[2]) {
-            n = nodes::placeholder(n)[0];
+            n = nodes::placeholder(n)[0] as usize as *mut core::ffi::c_void;
         } else {
             break;
         }
     }
-    if n != 0 && tag_of(n) == TAG_VAR && (nodes::var(n)[2] as u32) == 0 {
+    if !n.is_null() && tag_of(n) == TAG_VAR && (nodes::var(n)[2] as u32) == 0 {
         n
     } else {
-        0
+        core::ptr::null_mut::<c_void>()
     }
 }
 
-pub fn has_outer_vars_impl(n: u64, allowed: i32) -> Result<bool, SiftError> {
+pub fn has_outer_vars_impl(n: *mut c_void, allowed: i32) -> Result<bool, SiftError> {
     struct OuterVarsVisitor {
         depth: i32,
     }
     impl crate::plan::cte::tree_walk::WalkVisitor for OuterVarsVisitor {
         #[inline(always)]
         fn visit(&mut self, node: u64) -> Result<WalkCtrl, SiftError> {
-            let found = match tag_of(node) {
-                TAG_VAR => crate::plan::host::client::read::var_levelsup(node) as i32 > self.depth,
-                TAG_AGGREF => {
-                    crate::plan::host::client::read::agg_levelsup(node) as i32 > self.depth
+            let found = match tag_of(node as usize as *mut c_void) {
+                TAG_VAR => {
+                    crate::plan::host::client::read::var_levelsup(node as usize as *const c_void)
+                        as i32
+                        > self.depth
                 }
-                TAG_GROUPING_FUNC => nodes::grouping_function(node)[1] as i32 > self.depth,
-                TAG_PHV => nodes::placeholder(node)[3] as i32 > self.depth,
+                TAG_AGGREF => {
+                    crate::plan::host::client::read::agg_levelsup(node as usize as *const c_void)
+                        as i32
+                        > self.depth
+                }
+                TAG_GROUPING_FUNC => {
+                    nodes::grouping_function(node as usize as *mut c_void)[1] as i32 > self.depth
+                }
+                TAG_PHV => nodes::placeholder(node as usize as *mut c_void)[3] as i32 > self.depth,
                 TAG_QUERY => {
                     return Ok(if walk(node, self.depth + 1, true)? {
                         WalkCtrl::Stop
@@ -221,11 +233,11 @@ pub fn has_outer_vars_impl(n: u64, allowed: i32) -> Result<bool, SiftError> {
         let flags = query.then_some(QTW_IGNORE_JOINALIASES);
         crate::plan::cte::tree_walk::deep_walk_with(n, flags, 0, true, OuterVarsVisitor { depth })
     }
-    walk(n, allowed, tag_of(n) == TAG_QUERY)
+    walk(n as usize as u64, allowed, tag_of(n) == TAG_QUERY)
 }
 
-pub fn query_is_simple_arm_impl(q: u64, expect_aggs: bool, allow_sublinks: bool) -> bool {
-    if q == 0 {
+pub fn query_is_simple_arm_impl(q: *mut c_void, expect_aggs: bool, allow_sublinks: bool) -> bool {
+    if q.is_null() {
         return false;
     }
     let f = nodes::query(q)[0];
@@ -248,7 +260,7 @@ pub fn query_is_simple_arm_impl(q: u64, expect_aggs: bool, allow_sublinks: bool)
         && !b(7)
 }
 
-pub fn is_pg_count_agg_impl(a: u64) -> Result<bool, SiftError> {
+pub fn is_pg_count_agg_impl(a: *mut core::ffi::c_void) -> Result<bool, SiftError> {
     let a0 = nodes::aggregate(a);
     let a1 = nodes::aggregate_options(a);
     let fnoid = a0[0] as u32;
@@ -256,14 +268,14 @@ pub fn is_pg_count_agg_impl(a: u64) -> Result<bool, SiftError> {
     let is_norm = ((a1[3] >> 16) & 1) == 0;
     let variadic = ((a1[3] >> 25) & 1) != 0;
     let has_direct = ((a1[3] >> 26) & 1) != 0;
-    let fi = pg_try(69, &[u64::from(fnoid)])?;
-    let name_ptr = fi[0];
-    let ns = fi[1] as u32;
-    let name = if name_ptr == 0 {
+    let fi = crate::plan::host::rewrite::catalog::function_info(u64::from(fnoid))?;
+    let name_ptr = fi.0 as usize as *mut c_void;
+    let ns = fi.1 as u32;
+    let name = if name_ptr.is_null() {
         None
     } else {
         // SAFETY: `get_func_name` returns a valid C string.
-        unsafe { CStr::from_ptr(u2p::<c_char>(name_ptr)) }
+        unsafe { CStr::from_ptr(name_ptr.cast::<c_char>()) }
             .to_str()
             .ok()
     };
@@ -273,14 +285,14 @@ pub fn is_pg_count_agg_impl(a: u64) -> Result<bool, SiftError> {
 }
 
 pub fn collect_union_arms_impl(
-    sq: u64,
-    node: u64,
+    sq: *mut c_void,
+    node: *mut c_void,
     want_all: bool,
     rej_sb: bool,
     max_arms: i32,
-    arm_ok_fn: u64,
-    arm_ok_arg: u64,
-    refs: &mut u64,
+    arm_ok_fn: *mut c_void,
+    arm_ok_arg: *mut c_void,
+    refs: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     sift_pg_base::pg::error::check_interrupts()?;
     let t = tag_of(node);
@@ -289,18 +301,18 @@ pub fn collect_union_arms_impl(
             return Ok(false);
         }
         let rti = read::range_index(node) as u32;
-        let rte = rt_fetch(rti, read::query_rtable(sq))?;
+        let rte = rt_fetch(rti, read::query_rtable(sq).cast())?.cast::<core::ffi::c_void>();
         let r0 = nodes::rte(rte)[0];
         let rkind = r0 & 0xFF;
         let sb = ((r0 >> 18) & 1) != 0;
-        let sub = nodes::rte_source(rte)[0];
+        let sub = nodes::rte_source(rte)[0] as usize as *mut c_void;
         if rkind != 2 || (rej_sb && sb) {
             return Ok(false);
         }
-        if arm_ok_fn != 0 && invoke::bool_ptr_ptr_ptr(u2p(arm_ok_fn), rte, sub, arm_ok_arg)? == 0 {
+        if !arm_ok_fn.is_null() && invoke::bool_ptr_ptr_ptr(arm_ok_fn, rte, sub, arm_ok_arg)? == 0 {
             return Ok(false);
         }
-        *refs = lappend(*refs, node)?;
+        *refs = lappend(*refs, (node) as usize as u64)?;
         return Ok(true);
     }
     if t != TAG_SETOP {
@@ -312,56 +324,84 @@ pub fn collect_union_arms_impl(
     Ok(is_union
         && is_all == want_all
         && collect_union_arms_impl(
-            sq, so[1], want_all, rej_sb, max_arms, arm_ok_fn, arm_ok_arg, refs,
+            sq,
+            so[1] as usize as *mut c_void,
+            want_all,
+            rej_sb,
+            max_arms,
+            arm_ok_fn,
+            arm_ok_arg,
+            refs,
         )?
         && collect_union_arms_impl(
-            sq, so[2], want_all, rej_sb, max_arms, arm_ok_fn, arm_ok_arg, refs,
+            sq,
+            so[2] as usize as *mut c_void,
+            want_all,
+            rej_sb,
+            max_arms,
+            arm_ok_fn,
+            arm_ok_arg,
+            refs,
         )?)
 }
 
-pub fn ungroup_expr_impl(q: u64, n: u64) -> Result<u64, SiftError> {
-    if q == 0 || ((nodes::query(q)[0] >> 23) & 1) == 0 {
-        return Ok(n);
+pub fn ungroup_expr_impl(
+    q: *mut core::ffi::c_void,
+    n: *mut core::ffi::c_void,
+) -> Result<u64, SiftError> {
+    if q.is_null() || ((nodes::query(q)[0] >> 23) & 1) == 0 {
+        return Ok(n as usize as u64);
     }
-    let rtable = read::query_rtable(q);
+    let rtable = read::query_rtable(q).cast::<c_void>();
     let mut rti = 0u32;
-    let mut exprs = 0u64;
-    for rte in list_to_vec(rtable)? {
+    let mut exprs = core::ptr::null_mut::<core::ffi::c_void>();
+    for rte in list_to_vec(rtable.cast())? {
         rti += 1;
-        if (nodes::rte(rte)[0] & 0xFF) == 7 {
-            exprs = nodes::rte_join(rte)[2];
+        if (nodes::rte(rte as usize as *mut core::ffi::c_void)[0] & 0xFF) == 7 {
+            exprs = nodes::rte_join(rte as usize as *mut core::ffi::c_void)[2] as usize
+                as *mut core::ffi::c_void;
             break;
         }
     }
-    if exprs == 0 {
-        return Ok(n);
+    if exprs.is_null() {
+        return Ok(n as usize as u64);
     }
     let mut depth = 0i32;
     mut_tree_with_depth(n, &mut depth, &|nd, d| {
-        let v = nodes::var(nd);
+        let v = nodes::var(nd as usize as *mut core::ffi::c_void);
         if (v[2] as u32 as i32) == d && (v[0] as u32) == rti {
             let att = v[1] as i64 as i32;
-            let r = copy_object(list_nth(exprs, att - 1)?)?;
-            let _ = pg_try(47, &[r, d as i64 as u64, 0, 0, 0])?;
+            let r = copy_object(list_nth(exprs, att - 1)?.cast())?;
+            let _ = throwing::increment_levels(r, d as i64 as u64, 0)?;
             return Ok(Some(r));
         }
         Ok(None)
     })
 }
 
-pub fn mut_tree_with_depth<F>(n: u64, depth: &mut i32, on_var: &F) -> Result<u64, SiftError>
+pub fn mut_tree_with_depth<F>(
+    n: *mut core::ffi::c_void,
+    depth: &mut i32,
+    on_var: &F,
+) -> Result<u64, SiftError>
 where
-    F: Fn(u64, i32) -> Result<Option<u64>, SiftError>,
+    F: Fn(*mut core::ffi::c_void, i32) -> Result<Option<u64>, SiftError>,
 {
-    if n == 0 {
+    if n.is_null() {
         return Ok(0);
     }
-    crate::plan::cte::tree::mutate_expr(n, &mut |x| mut_var_or_query_step(x, depth, on_var))
+    crate::plan::cte::tree::mutate_expr(n, &mut |x| {
+        mut_var_or_query_step(x as usize as *mut core::ffi::c_void, depth, on_var)
+    })
 }
 
-fn mut_var_or_query_step<F>(x: u64, depth: &mut i32, on_var: &F) -> Result<Option<u64>, SiftError>
+fn mut_var_or_query_step<F>(
+    x: *mut core::ffi::c_void,
+    depth: &mut i32,
+    on_var: &F,
+) -> Result<Option<u64>, SiftError>
 where
-    F: Fn(u64, i32) -> Result<Option<u64>, SiftError>,
+    F: Fn(*mut core::ffi::c_void, i32) -> Result<Option<u64>, SiftError>,
 {
     let t = tag_of(x);
     if t == TAG_VAR {
@@ -370,7 +410,7 @@ where
     if t == TAG_QUERY {
         *depth += 1;
         let res = crate::plan::cte::tree::mutate_query(x, 0, &mut |c| {
-            mut_var_or_query_step(c, depth, on_var)
+            mut_var_or_query_step(c as usize as *mut core::ffi::c_void, depth, on_var)
         });
         *depth -= 1;
         return Ok(Some(res?));
@@ -378,11 +418,11 @@ where
     Ok(None)
 }
 
-pub fn tree_any<F>(n: u64, qtw_flags: i32, pred: &F) -> Result<bool, SiftError>
+pub fn tree_any<F>(n: *mut core::ffi::c_void, qtw_flags: i32, pred: &F) -> Result<bool, SiftError>
 where
-    F: Fn(u64, u64) -> bool,
+    F: Fn(*mut core::ffi::c_void, u64) -> bool,
 {
-    if n == 0 {
+    if n.is_null() {
         return Ok(false);
     }
     let t = tag_of(n);
@@ -390,12 +430,12 @@ where
         return Ok(true);
     }
     let mut visit = |x: u64| -> Result<crate::plan::cte::tree::WalkCtrl, SiftError> {
-        let xt = tag_of(x);
-        if pred(x, xt) {
+        let xt = tag_of(x as usize as *mut core::ffi::c_void);
+        if pred(x as usize as *mut core::ffi::c_void, xt) {
             return Ok(crate::plan::cte::tree::WalkCtrl::Stop);
         }
-        if xt == TAG_QUERY && x != n {
-            if tree_any(x, qtw_flags, pred)? {
+        if xt == TAG_QUERY && x as usize as *mut core::ffi::c_void != n {
+            if tree_any(x as usize as *mut core::ffi::c_void, qtw_flags, pred)? {
                 return Ok(crate::plan::cte::tree::WalkCtrl::Stop);
             }
             return Ok(crate::plan::cte::tree::WalkCtrl::Skip);
@@ -405,7 +445,7 @@ where
     if t == TAG_QUERY {
         crate::plan::cte::tree::walk_query(n, qtw_flags as u64, false, &mut visit)
     } else {
-        crate::plan::cte::tree::walk_expr(n, false, &mut visit)
+        crate::plan::cte::tree::walk_expr(n as usize as u64, false, &mut visit)
     }
 }
 pub unsafe fn group_exprs_ptr(q: *const sift_pg_sys::Query) -> *mut *mut sift_pg_sys::List {
@@ -427,20 +467,24 @@ pub unsafe fn group_exprs_ptr(q: *const sift_pg_sys::Query) -> *mut *mut sift_pg
     core::ptr::null_mut()
 }
 
-pub fn add_nulling_relids_impl(q: u64, target_rti: u32, added: u64) -> Result<(), SiftError> {
+pub fn add_nulling_relids_impl(
+    q: *mut c_void,
+    target_rti: u32,
+    added: *mut c_void,
+) -> Result<(), SiftError> {
     let mut depth = 0i32;
-    let on_var = |n: u64, d: i32| -> Result<Option<u64>, SiftError> {
+    let on_var = |n: *mut core::ffi::c_void, d: i32| -> Result<Option<u64>, SiftError> {
         let v = copy_object(n)?;
-        let v0 = nodes::var(v);
+        let v0 = nodes::var(v as usize as *mut core::ffi::c_void);
         if (v0[2] as u32 as i32) == d && (v0[0] as u32) == target_rti {
-            let nr = read::var_nulling(v);
+            let nr = read::var_nulling(v as usize as *mut c_void);
             set::var_nulling(v, bms_union(nr, added)?);
         }
         Ok(Some(v))
     };
     let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_CTE_SUBQUERIES;
     let _ = crate::plan::cte::tree::mutate_query(q, flags as u64, &mut |x| {
-        mut_var_or_query_step(x, &mut depth, &on_var)
+        mut_var_or_query_step(x as usize as *mut core::ffi::c_void, &mut depth, &on_var)
     })?;
     Ok(())
 }
@@ -465,12 +509,11 @@ pub fn col_only_elem_slot0_impl(
         return col_only_elem_slot0_impl(spec, &raw const d.src, reject_empty);
     }
     let mut it: CSiftAggPgItem = unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
-    let _ = invoke::call!(
-        sift_agg_pgexpr_item,
-        void_ptr_ptr_ptr,
-        p2u(spec),
-        p2u(d),
-        p2u(&raw mut it)
+    let _ = invoke::void_ptr_ptr_ptr(
+        sift_agg_pgexpr_item as *mut c_void,
+        spec.cast_mut().cast(),
+        core::ptr::from_ref(d).cast_mut().cast(),
+        (&raw mut it).cast(),
     )?;
     if reject_empty && it.nin == 0 {
         return Ok(false);
@@ -495,10 +538,9 @@ pub fn mapped_distinct_cells_impl(p: *const CAggPlan) -> Result<bool, SiftError>
                         if (x.elem.r#fn == SAGG_E_EACH || x.elem.r#fn == SAGG_E_EACH_TEXT)
                             && x.dim[d].mode == SAGG_J_LEFT_EQUI
                         {
-                            return Ok(invoke::call!(
-                                sift_agg_preagg_has_elem_distinct,
-                                bool_ptr,
-                                p2u(ap.rel)
+                            return Ok(invoke::bool_ptr(
+                                sift_agg_preagg_has_elem_distinct as *mut c_void,
+                                ap.rel,
                             )? != 0);
                         }
                         return Ok(true);
@@ -512,66 +554,96 @@ pub fn mapped_distinct_cells_impl(p: *const CAggPlan) -> Result<bool, SiftError>
                 return Ok(false);
             }
         }
-        Ok(invoke::call!(sift_agg_preagg_has_elem_distinct, bool_ptr, p2u(ap.rel))? != 0)
+        Ok(invoke::bool_ptr(sift_agg_preagg_has_elem_distinct as *mut c_void, ap.rel)? != 0)
     }
 }
 
 fn stmt_walk_plan(
-    p: u64,
+    p: *mut core::ffi::c_void,
     in_nl_inner: bool,
-    visit_fn: u64,
-    arg: u64,
+    visit_fn: *mut c_void,
+    arg: *mut c_void,
     is_pred: bool,
 ) -> Result<bool, SiftError> {
-    if p == 0 {
+    if p.is_null() {
         return Ok(false);
     }
     sift_pg_base::pg::error::check_interrupts()?;
     let act = if is_pred {
-        if invoke::bool_ptr_ptr(u2p(visit_fn), p, arg)? != 0 {
+        if invoke::bool_ptr_ptr(visit_fn, p, arg)? != 0 {
             2
         } else {
             0
         }
     } else {
-        invoke::u32_ptr_bool_ptr(u2p(visit_fn), p, u64::from(in_nl_inner), arg)?
+        invoke::u32_ptr_bool_ptr(visit_fn, p, u64::from(in_nl_inner), arg)?
     };
     if act != 0 {
         return Ok(act == 2);
     }
-    let p1 = nodes::scan(p as *const _);
+    let p1 = nodes::scan(p.cast());
     for &c in crate::plan::host::client::ptr_list_slice(p1[1] as usize as *const _) {
-        if stmt_walk_plan(c, in_nl_inner, visit_fn, arg, is_pred)? {
-            return Ok(true);
-        }
-    }
-    if tag_of(p) == TAG_SUBQUERY_SCAN && stmt_walk_plan(p1[2], in_nl_inner, visit_fn, arg, is_pred)?
-    {
-        return Ok(true);
-    }
-    let p0 = nodes::plan(p as *const _);
-    Ok(stmt_walk_plan(p0[0], in_nl_inner, visit_fn, arg, is_pred)?
-        || stmt_walk_plan(
-            p0[1],
-            in_nl_inner || tag_of(p) == TAG_NESTLOOP,
+        if stmt_walk_plan(
+            c as usize as *mut core::ffi::c_void,
+            in_nl_inner,
             visit_fn,
             arg,
             is_pred,
-        )?)
+        )? {
+            return Ok(true);
+        }
+    }
+    if tag_of(p) == TAG_SUBQUERY_SCAN
+        && stmt_walk_plan(
+            p1[2] as usize as *mut core::ffi::c_void,
+            in_nl_inner,
+            visit_fn,
+            arg,
+            is_pred,
+        )?
+    {
+        return Ok(true);
+    }
+    let p0 = nodes::plan(p.cast());
+    Ok(stmt_walk_plan(
+        p0[0] as usize as *mut core::ffi::c_void,
+        in_nl_inner,
+        visit_fn,
+        arg,
+        is_pred,
+    )? || stmt_walk_plan(
+        p0[1] as usize as *mut core::ffi::c_void,
+        in_nl_inner || tag_of(p) == TAG_NESTLOOP,
+        visit_fn,
+        arg,
+        is_pred,
+    )?)
 }
 
 pub fn stmt_walk_impl(
-    stmt: u64,
-    visit_fn: u64,
+    stmt: *mut c_void,
+    visit_fn: *mut c_void,
     arg: u64,
     is_pred: bool,
 ) -> Result<bool, SiftError> {
     let s = nodes::planned_statement(stmt);
-    if stmt_walk_plan(s[0], false, visit_fn, arg, is_pred)? {
+    if stmt_walk_plan(
+        s[0].cast(),
+        false,
+        visit_fn,
+        arg as usize as *mut c_void,
+        is_pred,
+    )? {
         return Ok(true);
     }
-    for &sp in crate::plan::host::client::ptr_list_slice(s[1] as usize as *const _) {
-        if stmt_walk_plan(sp, false, visit_fn, arg, is_pred)? {
+    for &sp in crate::plan::host::client::ptr_list_slice(s[1].cast_const()) {
+        if stmt_walk_plan(
+            sp as usize as *mut core::ffi::c_void,
+            false,
+            visit_fn,
+            arg as usize as *mut c_void,
+            is_pred,
+        )? {
             return Ok(true);
         }
     }
@@ -579,19 +651,19 @@ pub fn stmt_walk_impl(
 }
 
 pub(super) fn collect_node_tag(
-    n: u64,
+    n: *mut core::ffi::c_void,
     target: u64,
     query_flags: Option<i32>,
-    out: &mut u64,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     struct TagCollector<'a> {
         target: u64,
-        out: &'a mut u64,
+        out: &'a mut *mut c_void,
     }
     impl crate::plan::cte::tree_walk::WalkVisitor for TagCollector<'_> {
         #[inline(always)]
         fn visit(&mut self, node: u64) -> Result<WalkCtrl, SiftError> {
-            let tag = tag_of(node);
+            let tag = tag_of(node as usize as *mut c_void);
             if tag == self.target {
                 *self.out = lappend(*self.out, node)?;
                 return Ok(WalkCtrl::Skip);
@@ -604,7 +676,7 @@ pub(super) fn collect_node_tag(
         }
     }
     crate::plan::cte::tree_walk::deep_walk_with(
-        n,
+        n as usize as u64,
         query_flags,
         target,
         true,
@@ -614,61 +686,67 @@ pub(super) fn collect_node_tag(
 }
 
 pub unsafe extern "C" fn sift_agg_plain_var(n: *const c_void) -> *const c_void {
-    u2p(plain_var_impl(p2u(n)))
+    plain_var_impl(n.cast_mut())
 }
 
 pub unsafe extern "C" fn sift_agg_case_when(cond: *mut c_void, e: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(0u64, || case_when_impl(p2u(cond), p2u(e))) })
+    unsafe { run_pg(0u64, || case_when_impl((cond) as usize as u64, e)) as usize as *mut c_void }
 }
 
 pub unsafe extern "C" fn sift_agg_make_query(
-    rtable: *mut sift_abi::PgList,
+    rtable: *mut PgList,
     perminfos: *mut c_void,
     from: *mut c_void,
     quals: *mut c_void,
-    tlist: *mut sift_abi::PgList,
+    tlist: *mut PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
+    unsafe {
+        run_pg(core::ptr::null_mut::<core::ffi::c_void>(), || {
             make_query_impl(
-                p2u(rtable),
-                p2u(perminfos),
-                p2u(from),
-                p2u(quals),
-                p2u(tlist),
+                rtable.cast(),
+                (perminfos) as usize as u64,
+                from,
+                (quals) as usize as u64,
+                tlist.cast(),
             )
         })
-    })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_single_rel_query(
     rte: *mut c_void,
     perminfos: *mut c_void,
     quals: *mut c_void,
-    tlist: *mut sift_abi::PgList,
+    tlist: *mut PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
-            single_rel_query_impl(p2u(rte), p2u(perminfos), p2u(quals), p2u(tlist))
+    unsafe {
+        run_pg(core::ptr::null_mut::<core::ffi::c_void>(), || {
+            single_rel_query_impl(rte, perminfos, (quals) as usize as u64, tlist.cast())
         })
-    })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_sort_clause(q: *mut c_void, tle: *mut c_void) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(0u64, || sort_clause_impl(p2u(q), p2u(tle))) })
+    unsafe {
+        run_pg(core::ptr::null_mut::<core::ffi::c_void>(), || {
+            sort_clause_impl(q, tle)
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_add_sort_clause(
     tle: *mut c_void,
-    tlist: *mut sift_abi::PgList,
+    tlist: *mut PgList,
     need_lt: bool,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(0u64, || add_sort_clause_impl(p2u(tle), p2u(tlist), need_lt)) })
+    unsafe {
+        run_pg(0u64, || add_sort_clause_impl(tle, tlist.cast(), need_lt)) as usize as *mut c_void
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_collect_queries_walker(
@@ -678,22 +756,27 @@ pub unsafe extern "C" fn sift_agg_collect_queries_walker(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let mut l = p2u(*out);
-            collect_node_tag(p2u(n), TAG_QUERY, None, &mut l)?;
-            *out = u2p(l);
+            let mut l = *out;
+            collect_node_tag(n, TAG_QUERY, None, &mut l)?;
+            *out = l;
             Ok(false)
         })
     }
 }
 
-pub fn collect_sublinks_impl(n: u64, mode: i32) -> Result<u64, SiftError> {
-    let mut out = 0u64;
+pub fn collect_sublinks_impl(n: *mut c_void, mode: i32) -> Result<*mut c_void, SiftError> {
+    let mut out = core::ptr::null_mut::<c_void>();
     if mode == 1 {
         let flags = QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES;
         collect_node_tag(n, TAG_SUBLINK, Some(flags), &mut out)?;
     } else if mode == 2 {
         for k in rte_kids(n, QTW_IGNORE_RT_SUBQUERIES)? {
-            collect_node_tag(k, TAG_SUBLINK, None, &mut out)?;
+            collect_node_tag(
+                k as usize as *mut core::ffi::c_void,
+                TAG_SUBLINK,
+                None,
+                &mut out,
+            )?;
         }
     } else {
         collect_node_tag(n, TAG_SUBLINK, None, &mut out)?;
@@ -708,7 +791,7 @@ pub unsafe fn sift_agg_query_has_or(q: *const c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            tree_any(p2u(q), 0, &|n, t| {
+            tree_any(q.cast_mut(), 0, &|n, t| {
                 t == TAG_BOOL_EXPR && nodes::boolean(n)[0] == 1
             })
         })

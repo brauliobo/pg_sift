@@ -1,4 +1,5 @@
 use crate::abi::bridges::{CSiftTwoGranCov, sift_rs_two_remap_cov_masks};
+use crate::abi::pg_leaves::u64_p;
 use crate::abi::pg_leaves::{c_try, list_len, list_nth_ptr, mcxt_alloc0};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggScanStats;
@@ -116,11 +117,9 @@ unsafe fn run_multi(
             s0.keys
         };
         let mut es_info = [0u64; 2];
-        let _ = crate::abi::pg_leaves::fast(
-            24,
-            crate::abi::pg_leaves::p_u64(estate),
-            crate::abi::pg_leaves::p_u64(es_info.as_mut_ptr()),
-            0,
+        let _ = crate::abi::pg_leaves::fast_estate(
+            u64_p(crate::abi::pg_leaves::p_u64(estate)),
+            u64_p(crate::abi::pg_leaves::p_u64(es_info.as_mut_ptr())),
         );
         let f: unsafe extern "C" fn(
             *mut c_void,
@@ -246,11 +245,9 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
                     );
                 if c_try(|| f(st.star, plan))? {
                     let mut info = [0u64; 9];
-                    let _ = crate::abi::pg_leaves::fast(
-                        18,
-                        crate::abi::pg_leaves::p_u64(ist),
-                        crate::abi::pg_leaves::p_u64(info.as_mut_ptr()),
-                        0,
+                    let _ = crate::abi::pg_leaves::fast_scan(
+                        u64_p(crate::abi::pg_leaves::p_u64(ist)),
+                        u64_p(crate::abi::pg_leaves::p_u64(info.as_mut_ptr())),
                     );
                     c_try(|| {
                         crate::host::sift_agg_scope_route_bind_star(
@@ -530,13 +527,11 @@ unsafe fn run_one_cohort(
             }
             if can && list_len(cohort_arms) == ncohort as c_int {
                 cohort_stream_ok = true;
-                {
-                    let tail = state_tail(ctx.st);
-                    cov = mcxt_alloc0(tail.gcx, size_of::<CSiftTwoCoverage>())?;
-                    let coverage = &mut *cov.cast::<CSiftTwoCoverage>();
-                    coverage.cx = tail.gcx.cast();
-                    coverage.date_leaf = -1;
-                }
+                let tail = state_tail(ctx.st);
+                cov = mcxt_alloc0(tail.gcx, size_of::<CSiftTwoCoverage>())?;
+                let coverage = &mut *cov.cast::<CSiftTwoCoverage>();
+                coverage.cx = tail.gcx.cast();
+                coverage.date_leaf = -1;
             }
             if !cohort_stream_ok {
                 list_free_ptr(cohort_arms.cast())?;

@@ -5,12 +5,14 @@ use super::ops_api::{sift_f2s_exclude_absorbed, sift_f2s_maps_decode, sift_f2s_m
 #[cfg(feature = "testing")]
 use super::pair_pages_rt::CPairProbe;
 use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
+#[cfg(feature = "testing")]
+use super::slot_abi::count_nonmember_decode;
 use super::slot_abi::{
     CGranViewWrap, CScopeExcl, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_BATCH_SLOT,
     OFF_PARTS_DEC_SLOT, OFF_PARTS_HAS_MEM_GIDX, OFF_PARTS_MEM_GIDX, OFF_PARTS_MEM_NULLS,
-    OFF_PARTS_MEM_VALS, OFF_PARTS_XCACHE, parts_field, sift_pg_w5a_col_map_info,
-    sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints, sift_pg_w5a_latest_snap,
-    sift_pg_w5a_note_decoded, sift_pg_w5a_proj_em_inc, slot_part_open,
+    OFF_PARTS_MEM_VALS, OFF_PARTS_XCACHE, count_member_first_skip, parts_field,
+    sift_pg_w5a_col_map_info, sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints,
+    sift_pg_w5a_latest_snap, sift_pg_w5a_note_decoded, slot_part_open,
 };
 use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::slot_rt::{
@@ -515,7 +517,7 @@ pub(crate) unsafe fn decode_sel(
                 r.member = decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null);
             }
             if !sift_f2s_members_any_owned(&*p_ptr, r.member, r.member_null, sel.n, r_ptr) {
-                sift_pg_w5a_proj_em_inc(1);
+                count_member_first_skip();
                 sift_pg_w5a_note_decoded(s.part_id, r.n);
                 return;
             }
@@ -536,7 +538,7 @@ pub(crate) unsafe fn decode_sel(
                 sift_f2s_members_any_owned(&*p_ptr, r.member, r.member_null, sel.n, ptr::null_mut())
             })
         {
-            sift_pg_w5a_proj_em_inc(2);
+            count_nonmember_decode();
         }
         if ph.time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME) != 0 {
             r.time = scaled_ints(&gv.v, ph.time_leaf, sel, ph.time_unit, &mut r.time_null);

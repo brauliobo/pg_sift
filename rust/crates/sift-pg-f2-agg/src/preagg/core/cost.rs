@@ -344,8 +344,8 @@ unsafe fn prepare_and_match(
                     base,
                     def.cast_mut().cast(),
                     ptr::null_mut(),
-                    matched_cube as usize as u64,
-                    map_cov as usize as u64,
+                    (matched_cube.cast::<c_void>()) as usize as u64,
+                    (map_cov.cast::<c_void>()) as usize as u64,
                     err,
                 )
             } else {
@@ -409,8 +409,8 @@ unsafe fn prepare_and_match(
                 base,
                 ptr::from_ref(def).cast_mut().cast(),
                 w.scaled.as_ptr().cast_mut().cast(),
-                matched_cube as usize as u64,
-                map_cov as usize as u64,
+                (matched_cube.cast::<c_void>()) as usize as u64,
+                (map_cov.cast::<c_void>()) as usize as u64,
                 err,
             )
         } else {

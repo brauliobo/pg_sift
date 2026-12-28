@@ -32,8 +32,9 @@ use crate::scope::store::cow::root::sift_rs_f2b_write_root_header;
 #[cfg(feature = "testing")]
 use crate::scope::store::pg::sift_pg_fast_flip_verify_crc;
 use crate::scope::store::pg::{
-    sift_pg_fast_flip_xlog_patch, sift_pg_refreshes_inc, sift_pg_v3_build_one,
-    sift_pg_v3_prebuilt_open, sift_pg_v3_refresh_write, sift_pg_v3_spec_for_flip,
+    count_flipped_refresh, count_patched_refresh, count_rebuilt_refresh,
+    sift_pg_fast_flip_xlog_patch, sift_pg_v3_build_one, sift_pg_v3_prebuilt_open,
+    sift_pg_v3_refresh_write, sift_pg_v3_spec_for_flip,
 };
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::{CSecInput, sift_pg_rel_locator_copy};
@@ -549,7 +550,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         let rs = sift_pg_v3_prebuilt_open(rel, cfg.ord, (&raw mut old).cast(), &mut found, err);
         sift_pg_base::try_status!(rs);
         if !found {
-            sift_pg_refreshes_inc(3);
+            count_rebuilt_refresh();
             return sift_pg_v3_build_one(heap, rel, store, base_ptr, mr, snap, ref_out, err);
         }
         let mut then_pm = ptr::null_mut();
@@ -573,7 +574,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             if !then_pm.is_null() {
                 let _ = sift_rs_f2a_spm_free(then_pm, err);
             }
-            sift_pg_refreshes_inc(3);
+            count_rebuilt_refresh();
             return sift_pg_v3_build_one(heap, rel, store, base_ptr, mr, snap, ref_out, err);
         }
         let mut mem_p = ptr::null_mut();
@@ -664,7 +665,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                     err,
                 ) {
                     Ok(true) => {
-                        sift_pg_refreshes_inc(1);
+                        count_flipped_refresh();
                         #[cfg(feature = "testing")]
                         {
                             use crate::pg::externs::sift_f2_scope_note;
@@ -697,12 +698,12 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             );
             if rs == SiftStatus::Ok {
                 if !rw_ok {
-                    sift_pg_refreshes_inc(3);
+                    count_rebuilt_refresh();
                     rs = sift_pg_v3_build_one(heap, rel, store, base_ptr, mr, snap, &mut sref, err);
                 } else if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 {
-                    sift_pg_refreshes_inc(1);
+                    count_flipped_refresh();
                 } else {
-                    sift_pg_refreshes_inc(2);
+                    count_patched_refresh();
                 }
             }
         }

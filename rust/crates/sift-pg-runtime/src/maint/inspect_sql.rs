@@ -23,6 +23,7 @@ use crate::shm::maint::snapshot::{
 use crate::shm::maint::types::{CMaintRow, CMaintStatus};
 use crate::table::am::wal::sift_tbl_rmgr_active;
 use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
@@ -350,7 +351,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
             number2: 28,
         };
         ia.execute()?;
-        let mut rows: Vec<CMaintRow> = vec![core::mem::zeroed(); SIFT_MAINT_SLOTS];
+        let mut rows: Vec<CMaintRow> = vec![mem::zeroed(); SIFT_MAINT_SLOTS];
         let mut status = CMaintStatus::default();
         let n = queue_copy(rows.as_mut_ptr(), &mut status);
         let my_db = my_db_id();

@@ -6,13 +6,16 @@ use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE, TAG_CONST,
     TAG_PARAM, TAG_SUBPLAN, list_append, list_len, list_nth, node_tag, nodes_equal, pg_alloc_in,
-    ptr_u64, tree_mutate, u64_ptr,
+    tree_mutate, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::consts::{IS_TRUE_WORD as IS_TRUE, NOT_EXPR_WORD as NOT_EXPR};
+use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
+use core::mem;
 use core::ptr;
+use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, ex_run_main_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;
@@ -31,17 +34,20 @@ pub fn exists_test_subplan_impl(
     let fact = unsafe { (*sh).fact };
     let mut q = native::checked_ptr(
         1,
-        ptr_u64(root),
+        root.cast(),
         fact as *mut _,
-        ptr_u64(ri),
-        core::ptr::null_mut(),
+        ri.cast_mut(),
+        ptr::null_mut(),
     )?;
-    let outer_relids = native::restriction_raw(ri as *mut _)?[4];
+    let outer_relids = native::restriction_raw(ri as *mut _)?[4] as usize as *mut c_void;
     if !q.is_null() && native::expression_bool(outer_relids, 8, 0)? {
         if node_tag(q)? == TAG_BOOL_TEST
-            && native::make_raw(14, ptr_u64(q), 0, 0, 0, 0, 0, 0, 0)?[0] == IS_TRUE
+            && native::make_raw(14, q, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0]
+                == IS_TRUE
         {
-            q = u64_ptr(native::make_raw(14, ptr_u64(q), 0, 0, 0, 0, 0, 0, 0)?[1]);
+            q = u64_ptr(
+                native::make_raw(14, q, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[1],
+            );
         }
         if node_tag(q)? == TAG_BOOLEXPR && native_ast::bool_kind(q.cast()) == NOT_EXPR {
             q = list_nth(u64_ptr(native_ast::bool_args(q.cast())), 0)?;
@@ -99,7 +105,7 @@ pub unsafe extern "C" fn sift_agg_exists_test_dim(
     })
 }
 pub unsafe extern "C" fn sift_agg_exists_test_dim_of(
-    test_dims: *const sift_abi::PgList,
+    test_dims: *const PgList,
     r#where: *const c_void,
 ) -> *const CSiftAggExistsTestDim {
     ile_pg_entry!(ptr::null(), {
@@ -113,7 +119,7 @@ pub unsafe extern "C" fn sift_agg_exists_test_dim_of(
     })
 }
 fn test_dim_of_sp_impl(
-    test_dims: *const sift_abi::PgList,
+    test_dims: *const PgList,
     sp: *const c_void,
 ) -> Result<*const CSiftAggExistsTestDim, SiftError> {
     for i in 0..list_len(test_dims.cast())? {
@@ -125,7 +131,7 @@ fn test_dim_of_sp_impl(
     Ok(ptr::null())
 }
 pub unsafe extern "C" fn sift_agg_exists_test_dim_of_sp(
-    test_dims: *const sift_abi::PgList,
+    test_dims: *const PgList,
     sp: *const c_void,
 ) -> *const CSiftAggExistsTestDim {
     ile_pg_entry!(ptr::null(), { test_dim_of_sp_impl(test_dims, sp) })
@@ -137,7 +143,7 @@ fn exists_subplan_walk(n: *const c_void) -> Result<bool, SiftError> {
     if !exists_subplan_impl(n)?.is_null() {
         return Ok(true);
     }
-    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(u64_p(n.cast_mut()), 0, 0, false)? {
         if exists_subplan_walk(u64_ptr(ch))? {
             return Ok(true);
         }
@@ -152,9 +158,7 @@ pub unsafe extern "C" fn sift_agg_exists_in_stmt(
     ile_pg_entry!(false, {
         let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
         for i in 0..list_len(br)? {
-            let cl = u64_ptr::<c_void>(
-                native::restriction_raw((ptr_u64(list_nth(br, i)?)) as *mut _)?[0],
-            );
+            let cl = u64_ptr::<c_void>(native::restriction_raw(list_nth(br, i)?)?[0]);
             if !exists_subplan_impl(cl)?.is_null() {
                 return Ok(true);
             }
@@ -183,7 +187,7 @@ fn collect_clause_filter_dims(
     let conjs = u64_ptr::<c_void>(native_ast::implicit(clause.cast())?);
     for i in 0..list_len(conjs)? {
         let mut c = list_nth(conjs, i)?;
-        if native::operand_bool(15, ptr_u64(c), 0, 0, core::ptr::null_mut())? {
+        if native::operand_bool(15, c, 0, 0, ptr::null_mut())? {
             let args = u64_ptr::<c_void>(native_ast::bool_args(c.cast()));
             for j in 0..list_len(args)? {
                 collect_clause_filter_dims(root, sh, mode, list_nth(args, j)?)?;
@@ -191,9 +195,12 @@ fn collect_clause_filter_dims(
             continue;
         }
         if node_tag(c)? == TAG_BOOL_TEST
-            && native::make_raw(14, ptr_u64(c), 0, 0, 0, 0, 0, 0, 0)?[0] == IS_TRUE
+            && native::make_raw(14, c, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0]
+                == IS_TRUE
         {
-            c = u64_ptr(native::make_raw(14, ptr_u64(c), 0, 0, 0, 0, 0, 0, 0)?[1]);
+            c = u64_ptr(
+                native::make_raw(14, c, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[1],
+            );
         }
         if node_tag(c)? == TAG_BOOLEXPR && native_ast::bool_kind(c.cast()) == NOT_EXPR {
             c = list_nth(u64_ptr(native_ast::bool_args(c.cast())), 0)?;
@@ -217,12 +224,12 @@ fn filter_dim_walk(
     }
     match node_tag(n)? {
         TAG_AGGREF => {
-            let flt = u64_ptr::<c_void>(pg_fields::agg_filter(n.cast()));
+            let flt = pg_fields::agg_filter(n.cast());
             if !flt.is_null() {
                 collect_clause_filter_dims(root, sh, SAGG_TEST_AGG_FILTER, flt)?;
             }
             let args = pg_fields::agg_args(n.cast());
-            for ch in pg_children_iter(args, 0, 0, false)? {
+            for ch in pg_children_iter(u64_p(args), 0, 0, false)? {
                 filter_dim_walk(root, sh, u64_ptr(ch))?;
             }
             return Ok(());
@@ -237,7 +244,7 @@ fn filter_dim_walk(
         }
         _ => {}
     }
-    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
         filter_dim_walk(root, sh, u64_ptr(ch))?;
     }
     Ok(())
@@ -307,7 +314,7 @@ fn split_walk(
             let mut dummy_ok = true;
             let e = subst_subplan(n, sp, &[], 0, &mut dummy_ok)?;
             let evnos = native::varnos_ptr(root as *mut _, e as *mut _)?;
-            if consts && !native::expression_bool(ptr_u64(evnos), 7, fact_relids)? {
+            if consts && !native::expression_bool(evnos, 7, fact_relids)? {
                 *ok &= (inner.is_null() || nodes_equal(*inner, n)?) && unsafe { agg_node_quiet(e) };
                 *inner = n;
                 return Ok(());
@@ -320,11 +327,11 @@ fn split_walk(
             let mut dummy_ok = true;
             let e = subst_subplan(n, sp, &[], 0, &mut dummy_ok)?;
             let evnos = native::varnos_ptr(root as *mut _, e as *mut _)?;
-            *ok &= native::expression_bool(ptr_u64(evnos), 7, fact_relids)?;
+            *ok &= native::expression_bool(evnos, 7, fact_relids)?;
         }
         _ => {}
     }
-    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
         split_walk(root, fact_relids, sp, u64_ptr(ch), inner, ok)?;
     }
     Ok(())
@@ -338,11 +345,11 @@ pub unsafe extern "C" fn sift_agg_exists_split(
         ile_pg_entry!(false, {
             let riw = native::restriction_raw(ri as *mut _)?;
             let sp = u64_ptr::<c_void>(riw[0]);
-            let spw = fields::subplan(ptr_u64(sp));
+            let spw = fields::subplan((sp).cast());
             let s = &mut *sh;
             if (riw[6] & 4) == 0
                 || (riw[6] & 8) != 0
-                || !native::expression_bool(riw[4], 8, 0)?
+                || !native::expression_bool(riw[4] as usize as *mut c_void, 8, 0)?
                 || s.semi
                 || spw[3] != 0
                 || spw[4] != 0
@@ -356,13 +363,13 @@ pub unsafe extern "C" fn sift_agg_exists_split(
                     return Ok(false);
                 }
             }
-            let glob = fields::planner(ptr_u64(root))[2];
-            let subroots = u64_ptr::<c_void>(fields::global(glob)[0]);
+            let glob = fields::planner((root).cast())[2];
+            let subroots = u64_ptr::<c_void>(fields::global(glob as usize as *const c_void)[0]);
             let sub = list_nth(subroots, (spw[0] as i32) - 1)?;
-            let srw = fields::planner(ptr_u64(sub));
+            let srw = fields::planner((sub).cast());
             let arr = u64_ptr::<*mut c_void>(srw[6]);
             let arr_sz = srw[7] as usize;
-            let fact_relids = native::join_path_raw(0, ptr_u64(s.fact), 0, 0, 0, 0, 0, 0, 0)?[7];
+            let fact_relids = native::join_path_raw(0, s.fact, 0, 0, 0, 0, 0, 0, 0)?[7];
             let (mut inner, mut ok) = (ptr::null(), true);
             for r in 1..arr_sz {
                 let rel = *arr.add(r);
@@ -371,9 +378,7 @@ pub unsafe extern "C" fn sift_agg_exists_split(
                 }
                 let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
                 for j in 0..list_len(br)? {
-                    let q = u64_ptr::<c_void>(
-                        native::restriction_raw((ptr_u64(list_nth(br, j)?)) as *mut _)?[0],
-                    );
+                    let q = u64_ptr::<c_void>(native::restriction_raw(list_nth(br, j)?)?[0]);
                     split_walk(root, fact_relids, sp, q, &mut inner, &mut ok)?;
                 }
             }
@@ -384,7 +389,7 @@ pub unsafe extern "C" fn sift_agg_exists_split(
             let cx = subst_subplan(inner.cast_mut(), sp, &[], 0, &mut dok)?;
             let sx = pg_alloc_in(
                 ptr::null_mut(),
-                core::mem::size_of::<CSiftAggExistsSplit>(),
+                mem::size_of::<CSiftAggExistsSplit>(),
                 false,
             )?
             .cast::<CSiftAggExistsSplit>();
@@ -406,7 +411,7 @@ fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const c_void, SiftError>
         tc & 0xffff_ffff,
         -1i32 as i64 as u64,
         tc >> 32,
-        core::ptr::null_mut(),
+        ptr::null_mut(),
     )?
     .cast_const())
 }
@@ -424,10 +429,10 @@ pub unsafe extern "C" fn sift_agg_exists_split_values(
         let mut out: *mut c_void = ptr::null_mut();
         for i in 0..list_len(whens)? {
             let res = native_ast::when_result((list_nth(whens, i)?) as *const _);
-            out = native::operand_ptr(8, ptr_u64(out), res, 0, core::ptr::null_mut())?;
+            out = native::operand_ptr(8, out, res, 0, ptr::null_mut())?;
         }
         let el = split_else_impl(unsafe { &*(sx) })?;
-        native::operand_ptr(8, ptr_u64(out), ptr_u64(el), 0, core::ptr::null_mut())
+        native::operand_ptr(8, out, el.cast_mut(), 0, ptr::null_mut())
     })
 }
 fn no_subplans(n: *mut c_void) -> Result<*mut c_void, SiftError> {
@@ -441,7 +446,7 @@ fn no_subplans(n: *mut c_void) -> Result<*mut c_void, SiftError> {
                 0,
                 0,
                 0,
-                core::ptr::null_mut(),
+                ptr::null_mut(),
             )?));
         }
         Ok(MutAction::Recurse)
@@ -451,12 +456,10 @@ fn raises_beside_exists(n: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    if node_tag(n)? == TAG_AGGREF
-        || !native::operand_bool(3, ptr_u64(n), 0, 0, core::ptr::null_mut())?
-    {
+    if node_tag(n)? == TAG_AGGREF || !native::operand_bool(3, n, 0, 0, ptr::null_mut())? {
         return node_may_raise_impl(no_subplans(n)?);
     }
-    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
         if raises_beside_exists(u64_ptr(ch))? {
             return Ok(true);
         }
@@ -470,7 +473,7 @@ fn case_subplans(n: *const c_void) -> Result<bool, SiftError> {
     if matches!(node_tag(n)?, TAG_CASE_EXPR | TAG_COALESCE) {
         return Ok(native_ast::subplans(n.cast())? != 0);
     }
-    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(u64_p(n.cast_mut()), 0, 0, false)? {
         if case_subplans(u64_ptr(ch))? {
             return Ok(true);
         }
@@ -482,22 +485,21 @@ fn case_late(n: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if node_tag(n)? != TAG_AGGREF {
-        for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
+        for ch in pg_children_iter(u64_p(n.cast_mut()), 0, 0, false)? {
             if case_late(u64_ptr(ch))? {
                 return Ok(true);
             }
         }
         return Ok(false);
     }
-    let args = pg_fields::agg_args(n.cast());
-    if pg_fields::agg_filter(n.cast()) != 0 {
-        return Ok(native_ast::subplans(args as *const _)? != 0);
+    let args = pg_fields::agg_args(n.cast()).cast::<sift_abi::PgNode>();
+    if !pg_fields::agg_filter(n.cast()).is_null() {
+        return Ok(native_ast::subplans(args.cast_const())? != 0);
     }
     let mut late = false;
-    for i in 0..list_len(u64_ptr(args))? {
-        let ex = u64_ptr::<c_void>(pg_fields::target_expr(
-            (list_nth(u64_ptr(args), i)?) as *const _,
-        ));
+    for i in 0..list_len(args.cast::<c_void>())? {
+        let ex = pg_fields::target_expr((list_nth(args.cast::<c_void>(), i)?) as *const _)
+            .cast::<c_void>();
         match node_tag(ex)? {
             TAG_CASE_EXPR => {
                 late |= native_ast::subplans((native_ast::case_arg(ex.cast())) as *const _)? != 0
@@ -528,7 +530,7 @@ fn case_late(n: *const c_void) -> Result<bool, SiftError> {
 }
 pub unsafe extern "C" fn sift_agg_exists_filters_late(
     filters: *const c_void,
-    exprs: *mut sift_abi::PgList,
+    exprs: *mut PgList,
 ) -> bool {
     ile_pg_entry!(true, {
         Ok(native_ast::subplans(filters.cast())? != 0
@@ -543,13 +545,7 @@ pub unsafe extern "C" fn sift_agg_exists_join(
     ile_pg_entry!(false, {
         let mut trial = unsafe { *sh };
         trial.resid = crate::ile::pg::list_copy(trial.resid)?;
-        let gq = native::checked_ptr(
-            1,
-            ptr_u64(root),
-            trial.fact as *mut _,
-            ptr_u64(ri),
-            core::ptr::null_mut(),
-        )?;
+        let gq = native::checked_ptr(1, root.cast(), trial.fact as *mut _, ri, ptr::null_mut())?;
         let sp = exists_subplan_impl(gq)?;
         let mut host = IleExHost {
             root,
@@ -564,7 +560,7 @@ pub unsafe extern "C" fn sift_agg_exists_join(
             ok: true,
         };
         let ok = ex_run_extend(&mut host, false)?;
-        let outer_relids = native::restriction_raw(ri as *mut _)?[4];
+        let outer_relids = native::restriction_raw(ri as *mut _)?[4] as usize as *mut c_void;
         let outer_empty = native::expression_bool(outer_relids, 8, 0)?;
         if !ok || (!outer_empty && trial.nd != trial.nmain) {
             return Ok(false);
@@ -592,20 +588,30 @@ pub unsafe extern "C" fn sift_agg_exists_join_clause(
             .then(|| &s.dim[ci as usize]);
         let gq = native::checked_ptr(
             1,
-            ptr_u64(root),
+            root.cast(),
             s.fact as *mut _,
-            ptr_u64(ri),
-            core::ptr::null_mut(),
+            ri.cast_mut(),
+            ptr::null_mut(),
         )?;
         let has_sp = !exists_subplan_impl(gq)?.is_null();
         let riw = native::restriction_raw(ri as *mut _)?;
-        let ri2 = native::make_raw(13, ptr_u64(ri), 0, 0, 0, 0, 0, 0, 0)?;
+        let ri2 = native::make_raw(
+            13,
+            ri.cast_mut(),
+            0,
+            0,
+            0,
+            0,
+            ptr::null_mut(),
+            0,
+            ptr::null_mut(),
+        )?;
         let pushed = (riw[6] & 4) != 0;
         let is_clone = (riw[6] & 8) != 0;
-        let outer_empty = native::expression_bool(riw[4], 8, 0)?;
+        let outer_empty = native::expression_bool(riw[4] as usize as *mut c_void, 8, 0)?;
         let closing = if let Some(dim) = d {
-            native::change_bool(riw[4], 3, ptr_u64(dim.rels), 0)?
-                && native::expression_bool(ri2[1], 7, ptr_u64(dim.under))?
+            native::change_bool(riw[4], 3, dim.rels, 0)?
+                && native::expression_bool(ri2[1] as usize as *mut c_void, 7, dim.under)?
         } else {
             false
         };

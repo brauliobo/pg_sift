@@ -11,7 +11,7 @@ pub use sift_pg_agg_exec::distinct_key::{
 pub use sift_pg_agg_exec::expr_str::{sift_vx_out_init, sift_vx_strview};
 pub use sift_pg_agg_exec::filter_eval::{sift_clause_eval, sift_in_set_build};
 pub use sift_pg_agg_exec::gather::{sift_gather_width, sift_vec_gather};
-pub use sift_pg_agg_exec::gen_eval::dispatch as s1_gen_dispatch;
+pub use sift_pg_agg_exec::gen_eval::entries::renumber_vars_entry;
 pub use sift_pg_agg_exec::gen_exports::{
     agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound,
     sift_agg_gen_compile, sift_agg_gen_fits,

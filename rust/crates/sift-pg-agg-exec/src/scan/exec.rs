@@ -1,8 +1,13 @@
-use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
+use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::spec::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::group::cube_approx::sift_agg_path_avg_needs_check;
 use crate::host::sift_agg_text_close;
+use crate::scan::direct::{
+    advance_partition, enter_sources, finish_group, finish_star, open_star, open_text_search,
+    parallel_scan_step, prepare_group, probe_path_averages, run_state, scan_context_step,
+    scan_source, shutdown_run, source_info, sweep_distinct,
+};
 use crate::unnest::leaf::sift_agg_two_dim_deferred;
 use crate::unnest::plan::{
     sift_rs_exec_has_count_rows, sift_rs_exec_init_path_avg_probe, sift_rs_exec_path_avg_bounds_ok,
@@ -14,24 +19,6 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum ScanExecOp {
-    TextBegin = 10,
-    StarFinish = 12,
-    SourceScan = 13,
-    PathAvgBoundProbe = 14,
-    StateInfo = 16,
-    StarOpen = 19,
-    ExecPrepareGroup = 21,
-    TryDistSweep = 22,
-    GroupFinish = 23,
-    NextPartStep = 24,
-    EnterDetachShutdown = 25,
-    ParHook = 27,
-    SourceInfo = 29,
-    McxtOp = 30,
-}
 unsafe extern "C" {
     fn sift_scan_pg_fallback(state: *mut c_void) -> ();
     fn sift_scan_pg_detach(ps: *mut c_void) -> ();
@@ -45,7 +32,7 @@ pub unsafe extern "C" fn exec_text_begin(st: *const c_void) -> *mut c_void {
             p0: st.cast_mut(),
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::TextBegin as u32, &mut a)?;
+        open_text_search(&mut a)?;
         out = a.p1;
         Ok(())
     });
@@ -61,7 +48,7 @@ unsafe fn exec_star_finish_inner(st: *mut c_void) -> Result<(), SiftError> {
         p0: st,
         ..SiftCoreBArgs::default()
     };
-    cb_scan(ScanExecOp::StarFinish as u32, &mut a)
+    finish_star(&mut a)
 }
 pub unsafe extern "C" fn exec_star_finish(st: *mut c_void) {
     pg_run_void(|| unsafe { exec_star_finish_inner(st) });
@@ -96,7 +83,7 @@ unsafe fn agg_scan_source_inner(
             i0: i64::from(src_idx),
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::SourceInfo as u32, &mut si)?;
+        source_info(&mut si)?;
         let src_spec = si.p0.cast::<CSiftAggSpec>();
         let cpu_rows = si.p1;
         let ops = si.p2;
@@ -112,7 +99,7 @@ unsafe fn agg_scan_source_inner(
             b0: false,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::McxtOp as u32, &mut mc)?;
+        scan_context_step(&mut mc)?;
         let (cx, old) = (mc.p0, mc.p1);
         let scan_res: Result<(), SiftError> = (|| {
             let mut eff_spec = src_spec;
@@ -150,7 +137,7 @@ unsafe fn agg_scan_source_inner(
                     b0: unnest,
                     ..SiftCoreBArgs::default()
                 };
-                cb_scan(ScanExecOp::SourceScan as u32, &mut sa)
+                scan_source(&mut sa)
             }
         })();
         let mut rd = SiftCoreBArgs {
@@ -159,7 +146,7 @@ unsafe fn agg_scan_source_inner(
             b0: true,
             ..SiftCoreBArgs::default()
         };
-        let cleanup_res = cb_scan(ScanExecOp::McxtOp as u32, &mut rd);
+        let cleanup_res = scan_context_step(&mut rd);
         scan_res?;
         cleanup_res
     }
@@ -172,7 +159,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
         p0: st,
         ..SiftCoreBArgs::default()
     };
-    cb_scan(ScanExecOp::StateInfo as u32, &mut info)?;
+    run_state(&mut info)?;
     if info.b0 {
         return Ok(!info.b1);
     }
@@ -188,7 +175,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
             i0: i64::from(k),
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::SourceInfo as u32, &mut si)?;
+        source_info(&mut si)?;
         let src_spec = si.p0.cast::<CSiftAggSpec>();
         let sp = unsafe { &*src_spec };
         let mut leaf_ids: Vec<c_int> = Vec::new();
@@ -206,7 +193,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
             b0: false,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::PathAvgBoundProbe as u32, &mut ba)?;
+        probe_path_averages(&mut ba)?;
         if ba.b0 {
             continue;
         }
@@ -233,7 +220,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
             b0: true,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::PathAvgBoundProbe as u32, &mut pa)?;
+        probe_path_averages(&mut pa)?;
         safe = unsafe {
             sift_rs_exec_path_avg_bounds_ok(
                 n,
@@ -248,7 +235,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
         b1: !safe,
         ..SiftCoreBArgs::default()
     };
-    cb_scan(ScanExecOp::StateInfo as u32, &mut set_a)?;
+    run_state(&mut set_a)?;
     Ok(safe)
 }
 pub unsafe extern "C" fn exec_agg_path_avgs_ok(
@@ -271,7 +258,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
             p0: st,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::StateInfo as u32, &mut info)?;
+        run_state(&mut info)?;
         let orig_spec = info.p0.cast::<CSiftAggSpec>();
         let mut eff_spec = orig_spec;
         let has_star = !info.p1.is_null();
@@ -290,7 +277,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
                 b0: false,
                 ..SiftCoreBArgs::default()
             };
-            cb_scan(ScanExecOp::StarOpen as u32, &mut p0)?;
+            open_star(&mut p0)?;
             pass0 = p0.i0;
             if p0.b0 && sift_rs_exec_has_count_rows(orig_spec) {
                 eff_spec = rewrite_count_rows_spec(&*(orig_spec), gcx)?;
@@ -302,7 +289,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
             p2: snap.cast(),
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::ExecPrepareGroup as u32, &mut prep)?;
+        prepare_group(&mut prep)?;
         let gpu_partial = prep.b0;
         if !sp.ext.is_null() {
             let count_distinct = !ptr::eq(eff_spec, orig_spec);
@@ -325,7 +312,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
                         b0: true,
                         ..SiftCoreBArgs::default()
                     };
-                    cb_scan(ScanExecOp::StarOpen as u32, &mut nx)?;
+                    open_star(&mut nx)?;
                     open = nx.i0;
                     pass += 1;
                 }
@@ -339,7 +326,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
                     p1: snap.cast(),
                     ..SiftCoreBArgs::default()
                 };
-                cb_scan(ScanExecOp::TryDistSweep as u32, &mut sw)?;
+                sweep_distinct(&mut sw)?;
                 swept = sw.b0;
             }
             if !swept {
@@ -357,7 +344,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
             p0: st,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::GroupFinish as u32, &mut gf)
+        finish_group(&mut gf)
     });
 }
 pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
@@ -367,7 +354,7 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
             p0: st,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::NextPartStep as u32, &mut step)?;
+        advance_partition(&mut step)?;
         if !step.b0 {
             return Ok(());
         }
@@ -378,7 +365,7 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
             b0: true,
             ..SiftCoreBArgs::default()
         };
-        let fin_res = cb_scan(ScanExecOp::GroupFinish as u32, &mut fin);
+        let fin_res = finish_group(&mut fin);
         scan_res?;
         fin_res?;
         ok = true;
@@ -397,7 +384,7 @@ pub unsafe extern "C" fn exec_agg_enter_sources(
             u0: 1,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::EnterDetachShutdown as u32, &mut a)
+        enter_sources(&mut a)
     });
 }
 pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut c_void) {
@@ -422,7 +409,7 @@ unsafe fn exec_agg_par_dispatch(
                 u0: 4,
                 ..SiftCoreBArgs::default()
             };
-            cb_scan(ScanExecOp::ParHook as u32, &mut pre)?;
+            parallel_scan_step(&mut pre)?;
             if pre.b0 {
                 let ok = exec_agg_path_avgs_ok_inner(node, pre.p1.cast())?;
                 let mut set = SiftCoreBArgs {
@@ -431,7 +418,7 @@ unsafe fn exec_agg_par_dispatch(
                     b0: !ok,
                     ..SiftCoreBArgs::default()
                 };
-                cb_scan(ScanExecOp::ParHook as u32, &mut set)?;
+                parallel_scan_step(&mut set)?;
             }
         }
         let mut a = SiftCoreBArgs {
@@ -441,7 +428,7 @@ unsafe fn exec_agg_par_dispatch(
             u0: kind,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::ParHook as u32, &mut a)
+        parallel_scan_step(&mut a)
     });
 }
 pub unsafe extern "C" fn exec_agg_par_initialize(
@@ -472,7 +459,7 @@ pub unsafe extern "C" fn exec_agg_shutdown(node: *mut c_void) {
             u0: 3,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanExecOp::EnterDetachShutdown as u32, &mut a)
+        shutdown_run(&mut a)
     });
 }
 #[unsafe(no_mangle)]

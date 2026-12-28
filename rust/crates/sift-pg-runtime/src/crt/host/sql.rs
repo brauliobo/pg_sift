@@ -1,4 +1,10 @@
+use crate::crt::host::leaf::actions;
+use crate::crt::host::leaf::op_sql;
+use crate::crt::host::leaf::q;
+use crate::crt::host::leaf::q_sql;
 use crate::crt::host::pg;
+use crate::crt::host::pg_syms;
+use crate::crt::host::sql_inspect;
 use crate::crt::host::{
     ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_WRONG_OBJECT_TYPE, set_pg_err, sift_par_host_pfree,
     sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
@@ -98,14 +104,14 @@ pub(super) const STATUS_TYPES: [u32; ST_NCOLS + 1] = [
 #[inline]
 pub(crate) fn sift_sql_host_get_am_name(amoid: u32) -> *const c_char {
     unsafe {
-        ((crate::crt::host::pg_syms::get_am_name((i64::from(amoid)) as u32) as usize as u64)
-            as usize as *mut c_void)
+        pg_syms::get_am_name((i64::from(amoid)) as u32)
+            .cast::<c_void>()
             .cast()
     }
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_rel_am(rel: *mut HostRel) -> u32 {
-    unsafe { crate::crt::host::leaf::q_sql::sql_rel_am(rel.cast()) as u32 }
+    unsafe { q_sql::sql_rel_am(rel.cast()) as u32 }
 }
 #[inline]
 pub(crate) fn sift_sql_host_shrink_block_name(why: c_int) -> *const c_char {
@@ -134,9 +140,7 @@ pub(crate) unsafe fn sift_sql_host_inspect_space(
     sp: *mut CApiSpace,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::crt::host::leaf::op_sql::sql_inspect_space(r.cast_mut().cast(), sp.cast(), err)
-    }
+    unsafe { op_sql::sql_inspect_space(r.cast_mut().cast(), sp.cast(), err) }
 }
 pub(crate) unsafe fn sift_sql_host_api_open(
     relid: u32,
@@ -144,18 +148,11 @@ pub(crate) unsafe fn sift_sql_host_api_open(
     out: *mut CApiRel,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::crt::host::leaf::op_sql::sql_api_open(
-            out.cast(),
-            u64::from(relid),
-            i64::from(lock),
-            err,
-        )
-    }
+    unsafe { op_sql::sql_api_open(out.cast(), u64::from(relid), i64::from(lock), err) }
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_api_close(r: *mut CApiRel, lock: c_int) {
-    unsafe { crate::crt::host::leaf::q_sql::sql_api_close(r.cast(), i64::from(lock)) };
+    unsafe { q_sql::sql_api_close(r.cast(), i64::from(lock)) };
 }
 pub(crate) unsafe fn sift_sql_host_resolve_format(
     rel: *mut HostRel,
@@ -268,7 +265,7 @@ pub(crate) unsafe fn sift_sql_host_maintain_f2_probe(
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out_can_promote, |result| {
-            crate::crt::host::leaf::op_sql::sql_maint_f2_probe(u64::from(relid), result, err)
+            op_sql::sql_maint_f2_probe(u64::from(relid), result, err)
         })
     }
 }
@@ -284,14 +281,7 @@ pub(crate) unsafe fn sift_sql_host_inspect_maintain(
     force: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::crt::host::leaf::op_sql::sql_inspect_maint(
-            r.cast_mut().cast(),
-            res.cast(),
-            u64::from(force),
-            err,
-        )
-    }
+    unsafe { op_sql::sql_inspect_maint(r.cast_mut().cast(), res.cast(), u64::from(force), err) }
 }
 pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_enter(
     relid: u32,
@@ -300,7 +290,7 @@ pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_enter(
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out_paced, |result| {
-            crate::crt::host::leaf::op_sql::sql_fg_pace_enter(u64::from(relid), result, err)
+            op_sql::sql_fg_pace_enter(u64::from(relid), result, err)
         })
     }
 }
@@ -315,7 +305,7 @@ pub(crate) unsafe fn sift_sql_host_relid_is_derived(
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
-            crate::crt::host::leaf::op_sql::sql_relid_is_der(u64::from(relid), result, err)
+            op_sql::sql_relid_is_der(u64::from(relid), result, err)
         })
     }
 }
@@ -328,7 +318,7 @@ pub(crate) unsafe fn sift_sql_host_derived_maintain(
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_now_and_wal(now_out: *mut i64, wal_out: *mut u64) {
-    unsafe { crate::crt::host::leaf::q_sql::sql_now_and_wal(now_out.cast(), wal_out.cast()) };
+    unsafe { q_sql::sql_now_and_wal(now_out.cast(), wal_out.cast()) };
 }
 #[repr(C)]
 struct CNoteMaintObs {
@@ -355,14 +345,14 @@ pub(crate) fn sift_sql_host_note_maintain_obs(
         duration_ms,
         res,
     };
-    unsafe { crate::crt::host::leaf::q_sql::sql_note_maint_obs((&raw const args).cast()) };
+    unsafe { q_sql::sql_note_maint_obs((&raw const args).cast()) };
 }
 pub(crate) unsafe fn sift_sql_host_may_inspect(
     relid: u32,
     out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { crate::crt::host::sql_inspect::may_inspect_inner(relid, err) } {
+    match unsafe { sql_inspect::may_inspect_inner(relid, err) } {
         Ok(v) => {
             *out = v;
             SiftStatus::Ok
@@ -380,7 +370,7 @@ pub(crate) unsafe fn sift_sql_host_try_open_listed(
         *out_rel = ptr::null_mut();
         *out_busy = false;
         crate::crt::host::return_value(out_rel, |result| {
-            crate::crt::host::leaf::actions::inspect_try_open(
+            actions::inspect_try_open(
                 pg::sift_crt_pg_try_relation,
                 out_busy.cast(),
                 u64::from(relid),
@@ -393,7 +383,7 @@ pub(crate) unsafe fn sift_sql_host_try_open_listed(
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_relation_close_share(rel: *mut HostRel) {
-    unsafe { crate::crt::host::leaf::q_sql::sql_rel_close_share(rel.cast()) };
+    unsafe { q_sql::sql_rel_close_share(rel.cast()) };
 }
 pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
     r: *mut CApiRel,
@@ -406,7 +396,7 @@ pub(crate) unsafe fn sift_sql_host_status_peek_and_ops(
 ) -> SiftStatus {
     match unsafe {
         crate::crt::host::outputs(|(result_u0, result_u1, result_p1, result_p2, result_u2)| {
-            crate::crt::host::leaf::op_sql::sql_status_peek_ops(
+            op_sql::sql_status_peek_ops(
                 r.cast(),
                 result_p1,
                 result_p2,
@@ -456,12 +446,7 @@ pub(crate) unsafe fn sift_sql_host_inspect_status(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::crt::host::leaf::op_sql::sql_inspect_status(
-            row.cast(),
-            r.cast_mut().cast(),
-            sp.cast_mut().cast(),
-            err,
-        )
+        op_sql::sql_inspect_status(row.cast(), r.cast_mut().cast(), sp.cast_mut().cast(), err)
     }
 }
 pub(crate) unsafe fn sift_sql_host_status_collect_candidates(
@@ -473,7 +458,7 @@ pub(crate) unsafe fn sift_sql_host_status_collect_candidates(
 ) -> SiftStatus {
     match unsafe {
         crate::crt::host::outputs(|(result_p0, result_u0)| {
-            crate::crt::host::leaf::op_sql::sql_collect_cands(
+            op_sql::sql_collect_cands(
                 u64::from(has_relid),
                 u64::from(relid),
                 result_p0,
@@ -497,7 +482,7 @@ pub(crate) unsafe fn sift_sql_host_status_active_indexes(
 ) -> SiftStatus {
     match unsafe {
         crate::crt::host::outputs(|(result_p0, result_u0)| {
-            crate::crt::host::leaf::op_sql::sql_active_idxs(result_p0, result_u0, err)
+            op_sql::sql_active_idxs(result_p0, result_u0, err)
         })
     } {
         Ok((result_p0, result_u0)) => {
@@ -523,13 +508,7 @@ pub(crate) unsafe fn sift_sql_host_status_guarded(
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out_emit, |result| {
-            crate::crt::host::leaf::op_sql::sql_status_guarded(
-                cand.cast_mut().cast(),
-                row.cast(),
-                scratch,
-                result,
-                err,
-            )
+            op_sql::sql_status_guarded(cand.cast_mut().cast(), row.cast(), scratch, result, err)
         })
     }
 }
@@ -539,14 +518,7 @@ pub(crate) unsafe fn sift_sql_host_status_emit_row(
     with_health: bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::crt::host::leaf::op_sql::sql_status_emit(
-            rsi,
-            row.cast_mut().cast(),
-            u64::from(with_health),
-            err,
-        )
-    }
+    unsafe { op_sql::sql_status_emit(rsi, row.cast_mut().cast(), u64::from(with_health), err) }
 }
 pub(crate) unsafe fn sift_sql_host_scratch_create(
     name: *const c_char,
@@ -561,11 +533,11 @@ pub(crate) unsafe fn sift_sql_host_scratch_create(
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_scratch_reset(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::crt::host::leaf::q::mcxt_reset(cx) };
+    unsafe { q::mcxt_reset(cx) };
 }
 #[inline]
 pub(crate) unsafe fn sift_sql_host_scratch_delete(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::crt::host::leaf::q::mcxt_delete(cx) };
+    unsafe { q::mcxt_delete(cx) };
 }
 pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
     rel: *mut HostRel,
@@ -574,7 +546,7 @@ pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
-            crate::crt::host::leaf::op_sql::sql_tbl_opts_unapp(rel.cast(), result, err)
+            op_sql::sql_tbl_opts_unapp(rel.cast(), result, err)
         })
     }
 }
@@ -585,7 +557,7 @@ pub(crate) unsafe fn sift_sql_host_l0_backlog_due_rel(
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
-            crate::crt::host::leaf::op_sql::sql_l0_backlog_due(rel.cast(), result, err)
+            op_sql::sql_l0_backlog_due(rel.cast(), result, err)
         })
     }
 }
@@ -659,22 +631,13 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
     unsafe {
         pg_global::call_out(false, |out, eb| {
             crate::crt::host::return_value(out, |result| {
-                crate::crt::host::pg::sift_crt_pg_conflicts(
-                    tag.cast_mut(),
-                    i64::from(mode),
-                    result,
-                    eb,
-                )
+                pg::sift_crt_pg_conflicts(tag.cast_mut(), i64::from(mode), result, eb)
             })
         })
     }
 }
 pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut HostRel) {
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            crate::crt::host::leaf::op_sql::sql_maint_tbl_acl(rel.cast(), eb)
-        })
-    };
+    unsafe { pg_rs_call(rel, |eb| op_sql::sql_maint_tbl_acl(rel.cast(), eb)) };
 }
 pub unsafe extern "C" fn sift_maintain_f2(
     relid: u32,

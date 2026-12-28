@@ -151,7 +151,7 @@ pub fn join_for_clauses<H: JoinHost>(h: &H, root: u64, base_bms: u64) -> Result<
     Ok(true)
 }
 
-pub(crate) fn join_key_op<H: JoinHost>(
+pub fn join_key_op<H: JoinHost>(
     h: &H,
     ri: u64,
     want_null_safe: bool,
@@ -240,7 +240,7 @@ fn base_rel_readable<H: JoinHost>(
     Ok(!reads_volatile(h, root, rel, limited)?)
 }
 
-pub(crate) fn dim_rel_readable_lim<H: JoinHost>(
+pub fn dim_rel_readable_lim<H: JoinHost>(
     h: &H,
     root: u64,
     rel: u64,
@@ -308,7 +308,7 @@ fn resolve_dim_key_span<H: JoinHost>(
     Ok(None)
 }
 
-pub(crate) fn dim_dense_bytes<H: JoinHost>(
+pub fn dim_dense_bytes<H: JoinHost>(
     h: &H,
     root: u64,
     rel: u64,
@@ -398,12 +398,7 @@ pub(crate) fn dim_dense_bytes<H: JoinHost>(
     Ok((bytes, span, sparse))
 }
 
-pub(crate) fn dim_rel_ok<H: JoinHost>(
-    h: &H,
-    root: u64,
-    rel: u64,
-    ndims: i32,
-) -> Result<bool, H::Error> {
+pub fn dim_rel_ok<H: JoinHost>(h: &H, root: u64, rel: u64, ndims: i32) -> Result<bool, H::Error> {
     let budget = h.ext(CMN_EXT_STAR_BUDGET, 0, 0, ndims, &[], &[], &mut [])?[0];
     let mut limited = false;
     if !dim_rel_readable_lim(h, root, rel, &mut limited)? {
@@ -414,7 +409,7 @@ pub(crate) fn dim_rel_ok<H: JoinHost>(
     Ok(hb * (if limited { 2.0 } else { 1.0 }) <= budget as f64)
 }
 
-pub(crate) fn dim_rel_passes<H: JoinHost>(
+pub fn dim_rel_passes<H: JoinHost>(
     h: &H,
     root: u64,
     rel: u64,
@@ -433,7 +428,7 @@ pub(crate) fn dim_rel_passes<H: JoinHost>(
     )
 }
 
-pub(crate) fn in_target<H: JoinHost>(h: &H, rel: u64, v: u64) -> Result<bool, H::Error> {
+pub fn in_target<H: JoinHost>(h: &H, rel: u64, v: u64) -> Result<bool, H::Error> {
     let vi = h.pg(AggJoinOp::VarInfo as u32, v, 0, 0)?;
     let varno = (vi[0] & 0xffff_ffff) as u32;
     let varattno = (vi[0] >> 32) as i32;
@@ -450,7 +445,7 @@ pub(crate) fn in_target<H: JoinHost>(h: &H, rel: u64, v: u64) -> Result<bool, H:
     Ok(false)
 }
 
-pub(crate) fn charge_and_lift<H: JoinHost>(
+pub fn charge_and_lift<H: JoinHost>(
     h: &H,
     fact: u64,
     output_rel: u64,

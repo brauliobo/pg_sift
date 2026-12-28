@@ -11,8 +11,10 @@ use crate::plan::consts::{
     RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT,
 };
 use crate::plan::node::ca::{self, Request};
+use crate::plan::node::snapshot;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_agg_vexpr::explain::{
     ExplainOp, build_lookup_reads_ops, explain_join_tag, format_grouping_sets_text,
     format_rows_counted,
@@ -90,7 +92,7 @@ pub fn explain_uint(
 pub fn explain_list(
     es: *mut sift_abi::PgExplainState,
     prop: &str,
-    list: *mut sift_abi::PgList,
+    list: *mut PgList,
     nested: bool,
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
@@ -177,9 +179,9 @@ fn reads_json_type(node: *const c_void) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
-    let mut stack = vec![node as usize as u64];
+    let mut stack = vec![node.cast_mut()];
     while let Some(cur) = stack.pop() {
-        if cur == 0 {
+        if cur.is_null() {
             continue;
         }
         if pg_fields::tag(cur as *const _) == 1 {
@@ -190,8 +192,8 @@ fn reads_json_type(node: *const c_void) -> Result<bool, SiftError> {
             }
             continue;
         }
-        for ch in pg_children_iter(cur, 0, 0, false)? {
-            stack.push(ch);
+        for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
+            stack.push(ch as usize as *mut c_void);
         }
     }
     Ok(false)
@@ -238,7 +240,7 @@ fn deparse_expr(
     Ok(cstr_owned(a.arg3.cast::<c_char>()))
 }
 fn explain_computed_key(e: *mut c_void, dpctx: *mut c_void) -> Result<String, SiftError> {
-    let a = crate::plan::node::snapshot::calendar(e)?;
+    let a = snapshot::calendar(e)?;
     let first_var = a.var;
     let step_txt = if a.step > 0 && !a.label.is_null() {
         cstr_owned(a.label.cast::<c_char>())
@@ -383,7 +385,7 @@ fn dimension_names(
     es: *mut sift_abi::PgExplainState,
     mut names: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let wa = crate::plan::node::snapshot::walk_state(ps, 0)?;
+    let wa = snapshot::walk_state(ps, 0)?;
     let rels = wa.states;
     let tag = explain_join_tag(mode);
     let mut rti = -1i32;
@@ -437,7 +439,7 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
 ) {
     rs_void(|| {
         let ext = unsafe { &*ext_ptr };
-        let ca = crate::plan::node::snapshot::custom_scan(css)?;
+        let ca = snapshot::custom_scan(css)?;
         let custom_ps = ca.children;
         let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
         let (mut names, mut first_rows) = (ptr::null_mut(), 0i64);
@@ -456,7 +458,7 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
             let (mut read, mut loaded, mut index_scans, mut probes) = (0u64, 0u64, 0u64, 0u64);
             for (d, dim) in ext.dim.iter().take(ndims).enumerate() {
                 let child = pg_list_nth(custom_ps.cast(), d)?;
-                let ra = crate::plan::node::snapshot::lookup_reads(child)?;
+                let ra = snapshot::lookup_reads(child)?;
                 read += ra.read;
                 loaded += ra.loaded;
                 index_scans += ra.index_scans;
@@ -483,7 +485,7 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
 }
 fn explain_grouping_res(
     spec: &CSiftAggSpec,
-    keys: *mut sift_abi::PgList,
+    keys: *mut PgList,
     es: *mut sift_abi::PgExplainState,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -533,7 +535,7 @@ fn explain_grouping_res(
 }
 pub unsafe fn sift_agg_explain_grouping(
     spec: *const CSiftAggSpec,
-    keys: *mut sift_abi::PgList,
+    keys: *mut PgList,
     es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| explain_grouping_res(unsafe { &*spec }, keys, es));
@@ -548,7 +550,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
     unsafe {
         rs_void(|| {
             let spec = &*spec_ptr;
-            let ca = crate::plan::node::snapshot::custom_scan(css)?;
+            let ca = snapshot::custom_scan(css)?;
             let tlist = ca.targets;
             let dpctx = ca::Context {
                 flag0: true,
@@ -573,7 +575,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let mut keys = ptr::null_mut();
             for i in 0..nkeys {
                 let tle = pg_list_nth(tlist.cast(), i)?;
-                let e = pg_fields::target_expr(tle as *const _) as usize as *mut c_void;
+                let e = pg_fields::target_expr(tle as *const _).cast::<c_void>();
                 let col = &*spec.key.add(i);
                 let mut comp = col.derive > 0;
                 for bin in spec.bin.iter().take(spec.nbins.max(0) as usize) {
@@ -583,7 +585,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
                 }
                 let is_var = pg_fields::tag(e as *const _) == 1;
                 let has_vars = if comp && spec.ext.is_null() && !is_var {
-                    let va = crate::plan::node::snapshot::calendar(e)?;
+                    let va = snapshot::calendar(e)?;
                     !va.var.is_null()
                 } else {
                     false
@@ -654,7 +656,7 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
 }
 pub unsafe extern "C" fn sift_agg_explain_stream_keys(
     ints: *const c_void,
-    keys: *const sift_abi::PgList,
+    keys: *const PgList,
     es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
@@ -709,7 +711,7 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
         dp.arg2 = ancestors;
         dp.execute()?;
         let dpctx = dp.arg2;
-        let ca = crate::plan::node::snapshot::custom_scan(css)?;
+        let ca = snapshot::custom_scan(css)?;
         let (rewritten, mut aggs) = (ca.rewritten, Vec::new());
         collect_aggs_preorder(rewritten, &mut aggs)?;
         let mut labels = ptr::null_mut();

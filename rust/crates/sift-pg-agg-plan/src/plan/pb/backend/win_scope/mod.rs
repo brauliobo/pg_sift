@@ -3,16 +3,17 @@ pub mod range_win;
 #[cfg(feature = "host-pg")]
 pub mod scope_summary;
 use super::{bridge, p2u, u2p};
+use crate::guard;
 use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
-    node_tags, read,
+    SiftApArgs, arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::read_fields;
 use crate::plan::host::{invoke, pg};
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::join::sift_scope_read_indexes;
@@ -32,8 +33,9 @@ pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() || node_tags(n, false).1 != 10 {
         return Ok(false);
     }
-    let [args, fid] = fd_batch(n, [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCID]);
-    if list_length(u2p(args).cast()) != 4 {
+    let args = fd_ptr(n, FD_FUNCEXPR_ARGS);
+    let fid = fd_get(n, FD_FUNCEXPR_FUNCID);
+    if list_length(args.cast()) != 4 {
         return Ok(false);
     }
     let fa = pg::function_info(fid)?;
@@ -54,7 +56,7 @@ pub unsafe extern "C" fn holds_marker_walk(
             return false;
         }
         let mut hit = false;
-        let rc = crate::guard::run_ffi(err, || {
+        let rc = guard::run_ffi(err, || {
             if is_marker(n)? {
                 hit = true;
                 return Ok(());
@@ -70,42 +72,35 @@ pub unsafe extern "C" fn holds_marker_walk(
     }
 }
 pub fn scope_tbl_oid(sp: *mut c_void) -> Result<u64, SiftError> {
-    read_fields!(
-        sp,
-        rt = FD_SCOPEPLAN_ROOT,
-        lf = FD_SCOPEPLAN_LEAF,
-        fc = FD_SCOPEPLAN_FACT
-    );
-    let relid = fd_get(u2p(if lf != 0 { lf } else { fc }), FD_RELOPTINFO_RELID);
-    let ra = pg::planner_rte(u2p(rt), relid)?;
+    let rt = fd_ptr(sp, FD_SCOPEPLAN_ROOT);
+    let lf = fd_ptr(sp, FD_SCOPEPLAN_LEAF);
+    let fc = fd_ptr(sp, FD_SCOPEPLAN_FACT);
+    let relid = fd_get(if !lf.is_null() { lf } else { fc }, FD_RELOPTINFO_RELID);
+    let ra = pg::planner_rte(rt, relid)?;
     Ok(fd_get(ra, FD_RANGETBLENTRY_RELID))
 }
 pub fn collect_legs_buf(ix: *mut c_void, out: *mut u64, cnt: &mut i64) -> Result<bool, SiftError> {
-    let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p2u(ix))?);
+    let ss = invoke::ptr_ptr(sift_scope_specs as *mut c_void, ix)?;
     if ss.is_null() {
         return Ok(false);
     }
     let nsp = fd_get(ss, FD_SIFTSCOPESPECS_N) as i64;
     let mut leg_buf = [0u64; 32]; // 2 * SiftScopeLeg (each <= 128 bytes)
     for o in 0..nsp {
-        let n = invoke::call!(
-            sift_scope_legs,
-            int_ptr_u32_ptr,
-            p2u(ix),
+        let n = invoke::int_ptr_u32_ptr(
+            sift_scope_legs as *mut c_void,
+            ix,
             o as u64,
-            p2u(leg_buf.as_mut_ptr())
+            leg_buf.as_mut_ptr().cast(),
         )? as i64;
         for l in 0..n {
             if *cnt >= 64 {
                 break;
             }
             let lg = (p2u(leg_buf.as_ptr()) + (l as u64) * 48) as usize as *mut c_void;
-            read_fields!(
-                lg,
-                rel = FD_SIFTSCOPELEG_REL,
-                vrel = FD_SIFTSCOPELEG_VIA_REL,
-                key = FD_SIFTSCOPELEG_KEY
-            );
+            let rel = fd_get(lg, FD_SIFTSCOPELEG_REL);
+            let vrel = fd_get(lg, FD_SIFTSCOPELEG_VIA_REL);
+            let key = fd_get(lg, FD_SIFTSCOPELEG_KEY);
             let c = *cnt as usize;
             unsafe {
                 *out.add(c * 3) = rel;
@@ -127,36 +122,28 @@ impl ScopeClause {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        read_fields!(
-            sp,
-            me = FD_SCOPEPLAN_SPEC_MAP_EACH,
-            bqm = FD_SCOPEPLAN_BIN_QUAL_MEAS,
-            mask = FD_SCOPEPLAN_BIN_QUAL_MASK
-        );
+        let me = fd_get(sp, FD_SCOPEPLAN_SPEC_MAP_EACH);
+        let bqm = fd_get(sp, FD_SCOPEPLAN_BIN_QUAL_MEAS);
+        let mask = fd_get(sp, FD_SCOPEPLAN_BIN_QUAL_MASK);
         let (mut m, mut bm): (c_int, c_int) = (0, 0);
         if me != 0
-            || invoke::call!(
-                sift_agg_scope_bin_filter,
-                bool_ptr_ptr_ptr_ptr,
-                p2u(sp),
-                p2u(a.clause),
-                p2u(&raw mut m),
-                p2u(&raw mut bm)
+            || invoke::bool_ptr_ptr_ptr_ptr(
+                sift_agg_scope_bin_filter as *mut c_void,
+                sp,
+                a.clause,
+                (&raw mut m).cast(),
+                (&raw mut bm).cast(),
             )? == 0
             || ((bqm as i64) >= 0 && bqm as i64 != i64::from(m))
         {
             a.flags = 0;
             return Ok(());
         }
-        fd_set_batch(
+        fd_set(sp, FD_SCOPEPLAN_BIN_QUAL_MEAS, i64::from(m) as u64);
+        fd_set(
             sp,
-            [
-                (FD_SCOPEPLAN_BIN_QUAL_MEAS, i64::from(m) as u64),
-                (
-                    FD_SCOPEPLAN_BIN_QUAL_MASK,
-                    (mask as i64 & i64::from(bm)) as u64,
-                ),
-            ],
+            FD_SCOPEPLAN_BIN_QUAL_MASK,
+            (mask as i64 & i64::from(bm)) as u64,
         );
         a.flags = 1;
         Ok(())
@@ -175,23 +162,18 @@ impl BandExpr {
         let a = self;
         let sp = a.plan;
         let br = pg::ast_strip_relabel(a.group);
-        let [nbb, me] = fd_batch(
-            sp,
-            [FD_SCOPEPLAN_SPEC_NBIN_BANDS, FD_SCOPEPLAN_SPEC_MAP_EACH],
-        );
+        let nbb = fd_get(sp, FD_SCOPEPLAN_SPEC_NBIN_BANDS);
+        let me = fd_get(sp, FD_SCOPEPLAN_SPEC_MAP_EACH);
         if nbb == 0 && !br.is_null() && node_tags(br, false).1 == 30 {
-            read_fields!(
-                br,
-                arg = FD_CASEEXPR_ARG,
-                args = FD_CASEEXPR_ARGS,
-                def = FD_CASEEXPR_DEFRESULT,
-                ct = FD_CASEEXPR_CASETYPE,
-                cc = FD_CASEEXPR_CASECOLLID
-            );
-            if arg == 0 && args != 0 {
+            let arg = fd_get(br, FD_CASEEXPR_ARG);
+            let args = fd_ptr(br, FD_CASEEXPR_ARGS);
+            let def = fd_ptr(br, FD_CASEEXPR_DEFRESULT);
+            let ct = fd_get(br, FD_CASEEXPR_CASETYPE);
+            let cc = fd_get(br, FD_CASEEXPR_CASECOLLID);
+            if arg == 0 && !args.is_null() {
                 *a = Self {
-                    plan: u2p(args),
-                    group: u2p(def),
+                    plan: args,
+                    group: def,
                     found: 1 | (me << 1),
                     flags: ct,
                     value: cc,
@@ -213,12 +195,8 @@ impl BandEqual {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let l1 = pg::list1(a.left)?;
-        a.equal = invoke::call!(
-            sift_agg_scope_const_lists_equal,
-            bool_ptr_ptr,
-            p2u(l1),
-            p2u(a.right)
-        )?;
+        a.equal =
+            invoke::bool_ptr_ptr(sift_agg_scope_const_lists_equal as *mut c_void, l1, a.right)?;
         Ok(())
     }
 }
@@ -235,31 +213,30 @@ impl BandFilter {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        let [ex, res] = fd_batch(a.clause, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]);
+        let ex = fd_ptr(a.clause, FD_CASEWHEN_EXPR);
+        let res = fd_ptr(a.clause, FD_CASEWHEN_RESULT);
         let (mut pm, mut m): (c_int, c_int) = (0, -1);
-        let ok = res != 0
-            && node_tags(u2p(res), false).1 == 7
+        let ok = !res.is_null()
+            && node_tags(res, false).1 == 7
             && if a.mode != 0 {
-                invoke::call!(
-                    sift_agg_scope_map_bin_filter,
-                    bool_ptr_ptr_ptr,
-                    p2u(sp),
+                invoke::bool_ptr_ptr_ptr(
+                    sift_agg_scope_map_bin_filter as *mut c_void,
+                    sp,
                     ex,
-                    p2u(&raw mut pm)
+                    (&raw mut pm).cast(),
                 )? != 0
             } else {
-                invoke::call!(
-                    sift_agg_scope_bin_filter,
-                    bool_ptr_ptr_ptr_ptr,
-                    p2u(sp),
+                invoke::bool_ptr_ptr_ptr_ptr(
+                    sift_agg_scope_bin_filter as *mut c_void,
+                    sp,
                     ex,
-                    p2u(&raw mut m),
-                    p2u(&raw mut pm)
+                    (&raw mut m).cast(),
+                    (&raw mut pm).cast(),
                 )? != 0
             };
         *a = if ok {
             Self {
-                plan: u2p(res),
+                plan: res,
                 accepted: 1,
                 measure: i64::from(m),
                 position: i64::from(pm),
@@ -284,15 +261,14 @@ impl SetBands {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        fd_set_batch(
+        fd_set(sp, FD_SCOPEPLAN_SPEC_NBIN_BANDS, a.count as u64);
+        fd_set(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_MEAS, a.measure as u64);
+        fd_set_ptr(
             sp,
-            [
-                (FD_SCOPEPLAN_SPEC_NBIN_BANDS, a.count as u64),
-                (FD_SCOPEPLAN_SPEC_BIN_BAND_MEAS, a.measure as u64),
-                (FD_SCOPEPLAN_SPEC_BIN_BAND_VALS, p2u(a.values)),
-                (FD_SCOPEPLAN_BIN_BAND_EXPR, p2u(a.group)),
-            ],
+            FD_SCOPEPLAN_SPEC_BIN_BAND_VALS,
+            a.values.cast::<c_void>(),
         );
+        fd_set_ptr(sp, FD_SCOPEPLAN_BIN_BAND_EXPR, a.group);
         let dst = fd_addr(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_MASKS);
         unsafe {
             ptr::copy_nonoverlapping(a.masks.cast::<u8>(), dst.cast::<u8>(), a.count as usize)
@@ -319,11 +295,22 @@ impl BandDetails {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        let [na, nc, nbb, me, hdu, hda, mam, bqm] = fd_batch(sp, SCOPE_AGGS_FIELDS);
-        let [qm, bbm, nl, cols, aggs] = fd_batch(sp, SCOPE_MEASURES_FIELDS);
+        let na = fd_get(sp, FD_SCOPEPLAN_SPEC_NAGGS);
+        let nc = fd_get(sp, FD_SCOPEPLAN_SPEC_NCOLS);
+        let nbb = fd_get(sp, FD_SCOPEPLAN_SPEC_NBIN_BANDS);
+        let me = fd_get(sp, FD_SCOPEPLAN_SPEC_MAP_EACH);
+        let hdu = fd_get(sp, FD_SCOPEPLAN_SPEC_HAS_DIM_USAGE);
+        let hda = fd_get(sp, FD_SCOPEPLAN_HAS_DISTINCT_AGG);
+        let mam = fd_get(sp, FD_SCOPEPLAN_SPEC_MAP_AGG_MASK);
+        let bqm = fd_get(sp, FD_SCOPEPLAN_BIN_QUAL_MASK);
+        let qm = fd_get(sp, FD_SCOPEPLAN_BIN_QUAL_MEAS);
+        let bbm = fd_get(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_MEAS);
+        let nl = fd_get(sp, FD_SCOPEPLAN_SPEC_NLOOKUPS);
+        let cols = fd_ptr(sp, FD_SCOPEPLAN_SPEC_COL);
+        let aggs = fd_get(sp, FD_SCOPEPLAN_SPEC_AGG);
         let mut hk = false;
         for i in 0..nc as usize {
-            if arr_rw(u2p(cols), 4, i as u64, false, 1) as i64 == -3 {
+            if arr_rw(cols, 4, i as u64, false, 1) as i64 == -3 {
                 hk = true;
             }
         }
@@ -333,12 +320,9 @@ impl BandDetails {
         let as_ = pg::alloc((nau.max(1) * 4) as u64)?;
         for j in 0..nau {
             let ag = (aggs + (j as u64) * 424) as usize as *mut c_void;
-            read_fields!(
-                ag,
-                k = FD_SIFTAGGCALL_KIND,
-                f = FD_SIFTAGGCALL_FCLAUSE,
-                att = FD_SIFTAGGCALL_ARG_ATTNO
-            );
+            let k = fd_get(ag, FD_SIFTAGGCALL_KIND);
+            let f = fd_get(ag, FD_SIFTAGGCALL_FCLAUSE);
+            let att = fd_get(ag, FD_SIFTAGGCALL_ARG_ATTNO);
             arr_rw(ks, 4, j as u64, true, k);
             arr_rw(fs, 4, j as u64, true, f);
             arr_rw(as_, 4, j as u64, true, att);
@@ -370,8 +354,17 @@ impl SimpleScope {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        let [bm, bk, bmo, ngd, nkr, me, nl, gc] = fd_batch(sp, SCOPE_KEYS_FIELDS);
-        let [lf, rt, mc] = fd_batch(sp, SCOPE_INPUT_FIELDS);
+        let bm = fd_get(sp, FD_SCOPEPLAN_SPEC_BY_MEMBER);
+        let bk = fd_get(sp, FD_SCOPEPLAN_SPEC_BY_KEY);
+        let bmo = fd_get(sp, FD_SCOPEPLAN_SPEC_BY_MONTH);
+        let ngd = fd_get(sp, FD_SCOPEPLAN_SPEC_NGROUP_DIMS);
+        let nkr = fd_get(sp, FD_SCOPEPLAN_SPEC_NKEY_REL_GROUPS);
+        let me = fd_get(sp, FD_SCOPEPLAN_SPEC_MAP_EACH);
+        let nl = fd_get(sp, FD_SCOPEPLAN_SPEC_NLOOKUPS);
+        let gc = fd_get(sp, FD_SCOPEPLAN_SPEC_GROUPED_CONST);
+        let lf = fd_ptr(sp, FD_SCOPEPLAN_LEAF);
+        let rt = fd_ptr(sp, FD_SCOPEPLAN_ROOT);
+        let mc = fd_get(sp, FD_SCOPEPLAN_LAYOUT_MEMBER_COL);
         *a = if bm != 0
             && bk == 0
             && bmo == 0
@@ -380,10 +373,10 @@ impl SimpleScope {
             && me == 0
             && nl == 0
             && gc == 0
-            && lf == 0
+            && lf.is_null()
         {
             Self {
-                plan: u2p(rt),
+                plan: rt,
                 valid: 1,
                 count: mc as i64,
             }
@@ -401,44 +394,37 @@ impl ScopeRelation {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        read_fields!(
-            sp,
-            ix = FD_SCOPEPLAN_INDEX,
-            to = FD_SCOPEPLAN_TABLE_OPFAMILY,
-            six = FD_SCOPEPLAN_SUMMARY_INDEX,
-            ops = FD_SCOPEPLAN_OPS
-        );
-        let rid = if ix != 0 {
-            fd_get(u2p(ix), FD_INDEXOPTINFO_INDEXOID)
+        let ix = fd_ptr(sp, FD_SCOPEPLAN_INDEX);
+        let to = fd_ptr(sp, FD_SCOPEPLAN_TABLE_OPFAMILY);
+        let six = fd_ptr(sp, FD_SCOPEPLAN_SUMMARY_INDEX);
+        let ops = fd_ptr(sp, FD_SCOPEPLAN_OPS);
+        let rid = if !ix.is_null() {
+            fd_get(ix, FD_INDEXOPTINFO_INDEXOID)
         } else {
             scope_tbl_oid(sp)?
         };
-        if ix == 0 && to == 0 && ops != 0 {
-            let sfn = field_pointer(u2p(ops), FD_SIFTSTOREOPS_SCHEMA);
+        if ix.is_null() && to.is_null() && !ops.is_null() {
+            let sfn = field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA);
             let mut sch = [0u64; 32];
-            if !sfn.is_null() && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr()))? != 0
+            if !sfn.is_null()
+                && invoke::bool_u32_bool_ptr(sfn, rid, 1, sch.as_mut_ptr().cast())? != 0
             {
-                fd_set(
+                fd_set_ptr(
                     sp,
                     FD_SCOPEPLAN_TABLE_OPFAMILY,
-                    fd_get(sch.as_ptr().cast(), FD_SIFTSTORESCHEMA_ATT_OPFAMILY),
+                    fd_ptr(sch.as_ptr().cast(), FD_SIFTSTORESCHEMA_ATT_OPFAMILY),
                 );
             }
         }
         let ro = pg::relation_open(rid, 1, 0)?;
-        let sum = if six != 0 {
-            let io_a = pg::index_open(fd_get(u2p(six), FD_INDEXOPTINFO_INDEXOID), 1)?;
+        let sum = if !six.is_null() {
+            let io_a = pg::index_open(fd_get(six, FD_INDEXOPTINFO_INDEXOID), 1)?;
             io_a
         } else {
             ptr::null_mut()
         };
-        fd_set_batch(
-            sp,
-            [
-                (FD_SCOPEPLAN_IREL, p2u(ro)),
-                (FD_SCOPEPLAN_SUMMARY, p2u(sum)),
-            ],
-        );
+        fd_set_ptr(sp, FD_SCOPEPLAN_IREL, ro);
+        fd_set_ptr(sp, FD_SCOPEPLAN_SUMMARY, sum);
         Ok(())
     }
 }
@@ -473,15 +459,12 @@ impl ScopeIndex {
         let a = self;
         let sp = a.plan;
         let ix = a.index;
-        read_fields!(
-            ix.cast(),
-            pred = FD_INDEXOPTINFO_INDPRED,
-            pok = FD_INDEXOPTINFO_PREDOK,
-            hyp = FD_INDEXOPTINFO_HYPOTHETICAL,
-            am = FD_INDEXOPTINFO_RELAM,
-            ioid = FD_INDEXOPTINFO_INDEXOID
-        );
-        if (pred != 0 && pok == 0) || hyp != 0 || !sift_store_ops_may_own(am as u32, false) {
+        let pred = fd_ptr(ix.cast(), FD_INDEXOPTINFO_INDPRED);
+        let pok = fd_get(ix.cast(), FD_INDEXOPTINFO_PREDOK);
+        let hyp = fd_get(ix.cast(), FD_INDEXOPTINFO_HYPOTHETICAL);
+        let am = fd_get(ix.cast(), FD_INDEXOPTINFO_RELAM);
+        let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
+        if (!pred.is_null() && pok == 0) || hyp != 0 || !sift_store_ops_may_own(am as u32, false) {
             a.valid = 0;
             return Ok(());
         }
@@ -489,8 +472,8 @@ impl ScopeIndex {
             a.valid = 0;
             return Ok(());
         }
-        for i in 0..list_length(u2p(pred).cast()) as i64 {
-            let pr = list_node(u2p(pred).cast(), i).cast();
+        for i in 0..list_length(pred.cast()) as i64 {
+            let pr = list_node(pred.cast(), i).cast();
             if node_tags(pr, false).1 != 11
                 || fd_get(pr, FD_NULLTEST_NULLTESTTYPE) != 0
                 || fd_get(pr, FD_NULLTEST_ARGISROW) != 0
@@ -520,15 +503,12 @@ impl BindIndex {
         let sp = a.plan;
         let [rl, ix] = [a.relation, a.index.cast()];
         let to = scope_tbl_oid(sp)?;
-        fd_set(sp, FD_SCOPEPLAN_SUMMARY_INDEX, 0);
+        fd_set_ptr(sp, FD_SCOPEPLAN_SUMMARY_INDEX, ptr::null_mut::<c_void>());
         let sc_fl = bridge::tail::scope_flags(sp)?;
-        read_fields!(
-            ix,
-            pred = FD_INDEXOPTINFO_INDPRED,
-            pok = FD_INDEXOPTINFO_PREDOK,
-            hyp = FD_INDEXOPTINFO_HYPOTHETICAL,
-            ioid = FD_INDEXOPTINFO_INDEXOID
-        );
+        let pred = fd_get(ix, FD_INDEXOPTINFO_INDPRED);
+        let pok = fd_get(ix, FD_INDEXOPTINFO_PREDOK);
+        let hyp = fd_get(ix, FD_INDEXOPTINFO_HYPOTHETICAL);
+        let ioid = fd_get(ix, FD_INDEXOPTINFO_INDEXOID);
         if (sc_fl & 1) == 0 || hyp != 0 {
             a.status = 0;
             return Ok(());
@@ -538,7 +518,7 @@ impl BindIndex {
             return Ok(());
         }
         let ho = pg::table_open(to, 1)?;
-        let oid = invoke::call!(sift_derived_plan_base_oid, u32_ptr_int, p2u(ho), ioid)?;
+        let oid = invoke::u32_ptr_int(sift_derived_plan_base_oid as *mut c_void, ho, ioid)?;
         pg::table_close(ho, 0)?;
         if oid == 0 {
             a.status = 2;
@@ -549,12 +529,9 @@ impl BindIndex {
             let il = field_pointer(rl, FD_RELOPTINFO_INDEXLIST);
             for i in 0..list_length(il.cast()) as i64 {
                 let cd = list_node(il.cast(), i).cast();
-                read_fields!(
-                    cd,
-                    coid = FD_INDEXOPTINFO_INDEXOID,
-                    cpr = FD_INDEXOPTINFO_INDPRED,
-                    cpk = FD_INDEXOPTINFO_PREDOK
-                );
+                let coid = fd_get(cd, FD_INDEXOPTINFO_INDEXOID);
+                let cpr = fd_get(cd, FD_INDEXOPTINFO_INDPRED);
+                let cpk = fd_get(cd, FD_INDEXOPTINFO_PREDOK);
                 if coid == oid && (cpr == 0 || cpk != 0) {
                     bs = cd;
                     break;
@@ -601,54 +578,44 @@ impl FinishScope {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        read_fields!(
-            sp,
-            rt = FD_SCOPEPLAN_ROOT,
-            lf = FD_SCOPEPLAN_LEAF,
-            fc = FD_SCOPEPLAN_FACT
-        );
+        let rt = fd_ptr(sp, FD_SCOPEPLAN_ROOT);
+        let lf = fd_ptr(sp, FD_SCOPEPLAN_LEAF);
+        let fc = fd_ptr(sp, FD_SCOPEPLAN_FACT);
         let fid = read::relopt_relid(fc);
         let sum_ix = if !a.context.is_null() {
-            if lf != 0 {
-                invoke::call!(
-                    sift_agg_index_as_parent,
-                    ptr_ptr_ptr_u32_ptr,
+            if !lf.is_null() {
+                invoke::ptr_ptr_ptr_u32_ptr(
+                    sift_agg_index_as_parent as *mut c_void,
                     rt,
                     lf,
                     fid,
-                    p2u(a.context)
+                    a.context,
                 )?
             } else {
-                p2u(a.context)
+                a.context
             }
         } else {
-            0
+            ptr::null_mut::<c_void>()
         };
-        fd_set(sp, FD_SCOPEPLAN_SUMMARY_INDEX, sum_ix);
-        if !a.context.is_null() && sum_ix == 0 {
+        fd_set_ptr(sp, FD_SCOPEPLAN_SUMMARY_INDEX, sum_ix);
+        if !a.context.is_null() && sum_ix.is_null() {
             a.valid = 0;
             return Ok(());
         }
-        let ix = if !a.index.is_null() && lf != 0 {
-            invoke::call!(
-                sift_agg_index_as_parent,
-                ptr_ptr_ptr_u32_ptr,
+        let ix = if !a.index.is_null() && !lf.is_null() {
+            invoke::ptr_ptr_ptr_u32_ptr(
+                sift_agg_index_as_parent as *mut c_void,
                 rt,
                 lf,
                 fid,
-                p2u(a.index)
+                a.index.cast(),
             )?
         } else {
-            p2u(a.index)
+            a.index.cast::<c_void>()
         };
-        fd_set_batch(
-            sp,
-            [
-                (FD_SCOPEPLAN_LEAF_INDEX, p2u(a.index)),
-                (FD_SCOPEPLAN_INDEX, ix),
-            ],
-        );
-        a.valid = u64::from(a.index.is_null() || ix != 0);
+        fd_set_ptr(sp, FD_SCOPEPLAN_LEAF_INDEX, a.index.cast::<c_void>());
+        fd_set_ptr(sp, FD_SCOPEPLAN_INDEX, ix);
+        a.valid = u64::from(a.index.is_null() || !ix.is_null());
         Ok(())
     }
 }
@@ -661,25 +628,28 @@ pub(crate) struct UnionColumn {
 impl UnionColumn {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let [so, rtb] = fd_batch(a.query, [FD_QUERY_SETOPERATIONS, FD_QUERY_RTABLE]);
+        let so = fd_ptr(a.query, FD_QUERY_SETOPERATIONS);
+        let rtb = fd_ptr(a.query, FD_QUERY_RTABLE);
         let rti = fd_get(
-            field_pointer(u2p(so), FD_SETOPERATIONSTMT_LARG),
+            field_pointer(so, FD_SETOPERATIONSTMT_LARG),
             FD_RANGETBLREF_RTINDEX,
         );
         let aq = field_pointer(
-            list_node(u2p(rtb).cast(), rti as i64 - 1).cast(),
+            list_node(rtb.cast(), rti as i64 - 1).cast(),
             FD_RANGETBLENTRY_SUBQUERY,
         );
-        let [tl, art] = fd_batch(aq, [FD_QUERY_TARGETLIST, FD_QUERY_RTABLE]);
-        let [lrel, lkey] = fd_batch(a.group, [FD_SIFTSCOPELEG_REL, FD_SIFTSCOPELEG_KEY]);
+        let tl = fd_ptr(aq, FD_QUERY_TARGETLIST);
+        let art = fd_ptr(aq, FD_QUERY_RTABLE);
+        let lrel = fd_get(a.group, FD_SIFTSCOPELEG_REL);
+        let lkey = fd_get(a.group, FD_SIFTSCOPELEG_KEY);
         a.column = 0;
-        for i in 0..list_length(u2p(tl).cast()) as i64 {
-            let te = list_node(u2p(tl).cast(), i);
-            let ex = u2p(read::tle_expr(te as u64));
-            if node_tags(ex, false).1 == 6 && read::var_attno(ex as u64) == lkey {
-                let vr = list_node(u2p(art).cast(), read::var_no(ex as u64) as i64 - 1);
-                if read::rte_relid(vr as u64) == lrel {
-                    a.column = read::tle_resno(te as u64) as i64;
+        for i in 0..list_length(tl.cast()) as i64 {
+            let te = list_node(tl.cast(), i);
+            let ex = read::tle_expr(te).cast::<c_void>();
+            if node_tags(ex, false).1 == 6 && read::var_attno(ex) == lkey {
+                let vr = list_node(art.cast(), read::var_no(ex) as i64 - 1);
+                if read::rte_relid(vr) == lrel {
+                    a.column = read::tle_resno(te) as i64;
                     return Ok(());
                 }
             }
@@ -687,40 +657,8 @@ impl UnionColumn {
         Ok(())
     }
 }
-const SCOPE_AGGS_FIELDS: [u16; 8] = [
-    FD_SCOPEPLAN_SPEC_NAGGS,
-    FD_SCOPEPLAN_SPEC_NCOLS,
-    FD_SCOPEPLAN_SPEC_NBIN_BANDS,
-    FD_SCOPEPLAN_SPEC_MAP_EACH,
-    FD_SCOPEPLAN_SPEC_HAS_DIM_USAGE,
-    FD_SCOPEPLAN_HAS_DISTINCT_AGG,
-    FD_SCOPEPLAN_SPEC_MAP_AGG_MASK,
-    FD_SCOPEPLAN_BIN_QUAL_MASK,
-];
-const SCOPE_MEASURES_FIELDS: [u16; 5] = [
-    FD_SCOPEPLAN_BIN_QUAL_MEAS,
-    FD_SCOPEPLAN_SPEC_BIN_BAND_MEAS,
-    FD_SCOPEPLAN_SPEC_NLOOKUPS,
-    FD_SCOPEPLAN_SPEC_COL,
-    FD_SCOPEPLAN_SPEC_AGG,
-];
-const SCOPE_KEYS_FIELDS: [u16; 8] = [
-    FD_SCOPEPLAN_SPEC_BY_MEMBER,
-    FD_SCOPEPLAN_SPEC_BY_KEY,
-    FD_SCOPEPLAN_SPEC_BY_MONTH,
-    FD_SCOPEPLAN_SPEC_NGROUP_DIMS,
-    FD_SCOPEPLAN_SPEC_NKEY_REL_GROUPS,
-    FD_SCOPEPLAN_SPEC_MAP_EACH,
-    FD_SCOPEPLAN_SPEC_NLOOKUPS,
-    FD_SCOPEPLAN_SPEC_GROUPED_CONST,
-];
-const SCOPE_INPUT_FIELDS: [u16; 3] = [
-    FD_SCOPEPLAN_LEAF,
-    FD_SCOPEPLAN_ROOT,
-    FD_SCOPEPLAN_LAYOUT_MEMBER_COL,
-];
 fn bind_ops(sp: *mut c_void, oid: u64, table: u64) -> Result<bool, SiftError> {
-    let ops = invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, oid, table)?;
-    fd_set(sp, FD_SCOPEPLAN_OPS, ops);
-    Ok(ops != 0 && fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE) == fd_get(sp, FD_SCOPEPLAN_SCOPE))
+    let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut c_void, oid, table)?;
+    fd_set_ptr(sp, FD_SCOPEPLAN_OPS, ops);
+    Ok(!ops.is_null() && fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE) == fd_ptr(sp, FD_SCOPEPLAN_SCOPE))
 }

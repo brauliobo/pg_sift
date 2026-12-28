@@ -9,7 +9,7 @@ use crate::plan::scope::matching::{
 };
 use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{bms_next, cat, expr_eq, list_len, p2u, rel_at, u2p};
+use crate::plan::scope::pg_leaf::{bms_next, expr_eq, list_len, rel_at};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int, c_void};
@@ -66,7 +66,7 @@ impl ScopeMatchHost for DirectMatchHost {
             let raw_len = if pl.pairs_raw.is_null() {
                 0
             } else {
-                scope_pg::query_fields(p2u(pl.pairs_raw), 0)
+                scope_pg::query_shape(pl.pairs_raw)
                     .and_then(|r| list_len(r[3]))
                     .unwrap_or(0)
             };
@@ -106,7 +106,9 @@ impl ScopeMatchHost for DirectMatchHost {
             } else if code == 2 {
                 (*self.p).why = sift_rs_scope_match_why(5);
             } else if code == 3 {
-                (*self.p).why = u2p(cat(5, 0, 9, 3, &[]).map_or(0, |r| r[0]));
+                (*self.p).why = crate::plan::host::scope::summary::why_subselect()
+                    .map_or(core::ptr::null_mut::<c_void>(), |r| r)
+                    .cast();
             }
         }
     }
@@ -118,7 +120,9 @@ impl ScopeMatchHost for DirectMatchHost {
             } else {
                 pl.summary
             };
-            if cat(5, p2u(owner), 18, 4, &[ord as u64]).map_or(true, |r| r[0] != 0) {
+            if crate::plan::host::scope::summary::spec_pairs_multiset(owner, ord as u64)
+                .map_or(true, |r| r != 0)
+            {
                 return false;
             }
             let ops = &*pl.scope.cast::<CSiftScopeOpsPrefix>();
@@ -133,8 +137,11 @@ impl ScopeMatchHost for DirectMatchHost {
             }
             pl.spec.summary_gen = pl.layout.summary_gen;
             pl.leg = self.legs[0];
-            pl.spec.key_type = cat(3, u64::from(pl.leg.rel), 2, 1, &[pl.leg.key as u64])
-                .map_or(0, |r| r[0] as u32);
+            pl.spec.key_type = crate::plan::scope::pg::cat::tail::attribute_type(
+                u64::from(pl.leg.rel),
+                pl.leg.key as u64,
+            )
+            .map_or(0, |r| r[0] as u32);
             ops.key_codes
                 .is_some_and(|f| f(pl.spec.key_type, pl.spec.key_type))
         }
@@ -161,7 +168,7 @@ pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
 pub fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
-        ok = match_is_semi_or_written(p2u(root), rti)?;
+        ok = match_is_semi_or_written(root.cast(), rti)?;
         Ok(())
     })();
     ok
@@ -169,20 +176,20 @@ pub fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32
 pub fn sift_agg_scope_folded_semi(root: *mut sift_abi::HostPlannerInfo, rels: *mut c_void) -> u32 {
     let mut found = 0u32;
     let _: Result<(), sift_host::SiftError> = (|| {
-        let (semi, m) = match_folded_semi_target(p2u(root), p2u(rels))?;
-        if semi == 0 {
+        let (semi, m) = match_folded_semi_target(root, rels)?;
+        if semi.is_null() {
             return Ok(());
         }
-        let mut g = bms_next(p2u(rels), -1)?;
+        let mut g = bms_next((rels) as usize as u64, -1)?;
         while g >= 0 {
             if g != m {
-                let grel = rel_at(p2u(root), g)?;
-                if grel != 0 && match_covers(p2u(root), semi, grel)? {
+                let grel = rel_at(root.cast(), g)?;
+                if !grel.is_null() && match_covers(root.cast(), semi, grel)? {
                     found = m as u32;
                     break;
                 }
             }
-            g = bms_next(p2u(rels), g)?;
+            g = bms_next((rels) as usize as u64, g)?;
         }
         Ok(())
     })();
@@ -216,12 +223,12 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 *wslot = ptr::null();
             }
             let legs_arr = [*legs, *legs.add(1)];
-            if scope_pg::query_fields(p2u(q), 1)?[0] == 0 {
-                res = u2p(match_left_paths(p2u(q), &legs_arr)?);
+            if scope_pg::query_clauses(q.cast_mut())?.0.is_null() {
+                res = match_left_paths(q.cast_mut(), &legs_arr)?;
                 return Ok(());
             }
             let (ok_u, both_rt, no_ex, is_all, mut arm_ctx, pa, pb, af, bf, a2, b2) =
-                match_union_inspect(p2u(q), &legs_arr)?;
+                match_union_inspect(q.cast_mut(), &legs_arr)?;
             if let Some(w) = check_union_header_why(ok_u, both_rt, no_ex, is_all, once) {
                 if let Some(wslot) = why.as_mut() {
                     *wslot = match_why_cstr(w);
@@ -235,8 +242,14 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 }
                 return Ok(());
             }
-            let (mut ra, mut rb, mut ka, mut kb, mut bq, mut w_eval) =
-                (0u8, 0u8, 0u64, 0u64, 0u64, ptr::null());
+            let (mut ra, mut rb, mut ka, mut kb, mut bq, mut w_eval) = (
+                0u8,
+                0u8,
+                core::ptr::null_mut::<c_void>(),
+                core::ptr::null_mut::<c_void>(),
+                core::ptr::null_mut::<c_void>(),
+                ptr::null(),
+            );
             if !match_union_eval_arms(
                 &mut arm_ctx,
                 &legs_arr,
@@ -256,23 +269,23 @@ pub unsafe fn sift_agg_scope_match_two_paths(
             }
             if dec.nested {
                 let (mut kb_ptr, mut nw) = (ptr::null_mut(), ptr::null());
-                if !nested_arm(u2p(bq), &legs_arr[1], &mut kb_ptr, &mut nw)? {
+                if !nested_arm(bq, &legs_arr[1], &mut kb_ptr, &mut nw)? {
                     if let Some(wslot) = why.as_mut() {
                         *wslot = sift_rs_scope_match_why(2);
                     }
                     return Ok(());
                 }
-                kb = p2u(kb_ptr);
+                kb = kb_ptr;
                 rb = 1;
             }
-            let keq = ka != 0 && kb != 0 && expr_eq(ka, kb)?;
-            if let Some(w) = check_union_arms_why(ra, rb, ka != 0, kb != 0, keq) {
+            let keq = !ka.is_null() && !kb.is_null() && expr_eq(ka, kb)?;
+            if let Some(w) = check_union_arms_why(ra, rb, !ka.is_null(), !kb.is_null(), keq) {
                 if let Some(wslot) = why.as_mut() {
                     *wslot = match_why_cstr(w);
                 }
                 return Ok(());
             }
-            res = u2p(match_union_build_one_path(&arm_ctx, &legs_arr)?);
+            res = match_union_build_one_path(&arm_ctx, &legs_arr)?;
             Ok(())
         })();
         res
@@ -307,9 +320,9 @@ pub unsafe fn sift_agg_scope_pairs_ok(p: *mut CScopePlan) -> bool {
             ok = true;
             return Ok(());
         }
-        plan.pairs_query = u2p(pq);
-        plan.pairs_raw = u2p(pr);
-        ok = pq != 0 || pr != 0;
+        plan.pairs_query = pq;
+        plan.pairs_raw = pr;
+        ok = !pq.is_null() || !pr.is_null();
         Ok(())
     })();
     ok

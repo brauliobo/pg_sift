@@ -744,13 +744,13 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
 }
 #[repr(C)]
 #[derive(Debug)]
-pub struct SiftFnTbl19C([*const core::ffi::c_void; 5]);
+pub struct SiftFnTbl19C([*const c_void; 5]);
 unsafe impl Sync for SiftFnTbl19C {}
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_19_runtime_loops: SiftFnTbl19C = SiftFnTbl19C([
-    sift_rs_maint_worker_exit_cb as *const core::ffi::c_void,
-    sift_rs_maint_launcher_exit_cb as *const core::ffi::c_void,
-    sift_rs_maint_run_catch_cb as *const core::ffi::c_void,
-    sift_rs_maint_sched_worker_main as *const core::ffi::c_void,
-    sift_rs_maint_sched_launcher_main as *const core::ffi::c_void,
+    sift_rs_maint_worker_exit_cb as *const c_void,
+    sift_rs_maint_launcher_exit_cb as *const c_void,
+    sift_rs_maint_run_catch_cb as *const c_void,
+    sift_rs_maint_sched_worker_main as *const c_void,
+    sift_rs_maint_sched_launcher_main as *const c_void,
 ]);

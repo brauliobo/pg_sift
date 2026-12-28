@@ -1,5 +1,12 @@
 use super::*;
+use crate::guard;
+use crate::plan::host::client::read;
+use crate::plan::pb::cost;
 use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg::cat;
+use crate::plan::scope::pg::cat::tail;
+use crate::plan::scope::pg::nodes;
+use core::ffi::c_void;
 /* ---- plan_ext (`agg_plan_scope_plan_ext.c`) ---- */
 pub fn pext_match_json(
     p: *const CScopePlan,
@@ -11,48 +18,47 @@ pub fn pext_match_json(
     key_out: &mut *const c_char,
 ) -> Result<bool, SiftError> {
     *key_out = ptr::null();
-    let r = cat(5, p2u(p), p2u(arg), 1, &[1, 0, 0])?;
-    if r[0] != 0 {
-        *col_out = r[1] as u32 as i32;
-        *path_out = (r[1] >> 32) as u32 as i32;
-        *typid_out = r[2] as u32;
-        *store_out = (r[2] >> 32) as u32;
-        *key_out = u2p(r[3]);
-        return Ok(true);
+    let mut report = |found: (u64, u64, u64, u64), typid: u64| {
+        *col_out = found.1 as u32 as i32;
+        *path_out = (found.1 >> 32) as u32 as i32;
+        *typid_out = typid as u32;
+        *store_out = (found.2 >> 32) as u32;
+        *key_out = u2p(found.3);
+        true
+    };
+    let r = tail::json_measure_leaf(
+        p.cast_mut().cast(),
+        (arg.cast_mut()) as usize as u64,
+        1,
+        0,
+        0,
+    )?;
+    if r.0 != 0 {
+        return Ok(report(r, r.2));
     }
-    let (bt, bare) = strip_relabel(p2u(arg))?;
+    let (bt, bare) = strip_relabel((arg.cast_mut()) as usize as u64)?;
     if bt == 12 {
-        let ci = scope_pg::node_fields(bare, 0, 3)?;
-        if let Some((alt_ty, _)) = measure_json_retry_cast(true, ci[1] as u32, 0) {
-            let r2 = cat(5, p2u(p), bare, 1, &[2, u64::from(alt_ty), 0])?;
-            if r2[0] != 0 {
-                *col_out = r2[1] as u32 as i32;
-                *path_out = (r2[1] >> 32) as u32 as i32;
-                *typid_out = ci[1] as u32;
-                *store_out = (r2[2] >> 32) as u32;
-                *key_out = u2p(r2[3]);
-                return Ok(true);
+        let ci = nodes::coerce_via_io_fields(bare)?;
+        if let Some((alt_ty, _)) = measure_json_retry_cast(true, ci.1 as u32, 0) {
+            let r2 = tail::json_measure_leaf(p.cast_mut().cast(), bare, 2, u64::from(alt_ty), 0)?;
+            if r2.0 != 0 {
+                return Ok(report(r2, ci.1));
             }
         }
     } else if bt == 4 {
-        let fe = scope_pg::node_fields(bare, 0, 2)?;
-        if list_len(fe[0])? == 1
-            && let Some((alt_ty, alt_fn)) = measure_json_retry_cast(false, 0, fe[1] as u32)
+        let fe = nodes::func_expr_fields(bare)?;
+        if list_len(fe.0)? == 1
+            && let Some((alt_ty, alt_fn)) = measure_json_retry_cast(false, 0, fe.1 as u32)
         {
-            let r2 = cat(
-                5,
-                p2u(p),
+            let r2 = tail::json_measure_leaf(
+                p.cast_mut().cast(),
                 bare,
-                1,
-                &[3, u64::from(alt_ty), u64::from(alt_fn)],
+                3,
+                u64::from(alt_ty),
+                u64::from(alt_fn),
             )?;
-            if r2[0] != 0 {
-                *col_out = r2[1] as u32 as i32;
-                *path_out = (r2[1] >> 32) as u32 as i32;
-                *typid_out = fe[2] as u32;
-                *store_out = (r2[2] >> 32) as u32;
-                *key_out = u2p(r2[3]);
-                return Ok(true);
+            if r2.0 != 0 {
+                return Ok(report(r2, fe.2));
             }
         }
     }
@@ -60,33 +66,55 @@ pub fn pext_match_json(
 }
 pub fn strip_nullingrels(n: u64) -> Result<u64, SiftError> {
     let cp = copy_obj(n)?;
-    Ok(cat(2, cp, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 9])?[0])
+    Ok(cat::cat_ap_var_mut_cb(
+        cp,
+        0,
+        0,
+        0,
+        core::ptr::null_mut(),
+        0,
+        core::ptr::null_mut(),
+        core::ptr::null_mut(),
+        0,
+    )?
+    .0)
 }
-pub fn null_expr(_root: u64, relid: u32, e: u64) -> Result<u64, SiftError> {
-    let cp = copy_obj(e)?;
-    let out = cat(2, cp, 1, 0, &[u64::from(relid), 0, 0, 0, 0, 0, 0, 9])?[0];
-    let _ = scope_pg::expression(out, 0, 59)?;
+pub fn null_expr(_root: *mut c_void, relid: u32, e: *mut c_void) -> Result<u64, SiftError> {
+    let cp = copy_obj((e) as usize as u64)?;
+    let out = cat::cat_ap_var_mut_cb(
+        cp,
+        1,
+        u64::from(relid),
+        0,
+        core::ptr::null_mut(),
+        0,
+        core::ptr::null_mut(),
+        core::ptr::null_mut(),
+        0,
+    )?
+    .0;
+    let _ = nodes::fix_ops(out)?;
     Ok(out)
 }
-pub fn expr_hashable_det(g: u64) -> Result<bool, SiftError> {
-    let (bt, bare) = strip_relabel(g)?;
-    let (ty, _, coll) = expr_type_mod_coll(g)?;
-    if scope_pg::expression(u64::from(coll), 0, 13)?[0] == 0 {
+pub fn expr_hashable_det(g: *mut c_void) -> Result<bool, SiftError> {
+    let (bt, bare) = strip_relabel((g) as usize as u64)?;
+    let (ty, _, coll) = expr_type_mod_coll((g) as usize as u64)?;
+    if nodes::collation_deterministic(u64::from(coll))? == 0 {
         return Ok(false);
     }
-    if bt == 1 && scope_pg::expression(scope_pg::variable(bare, 1)?[2], 0, 13)?[0] == 0 {
+    if bt == 1 && nodes::collation_deterministic(scope_pg::variable(bare, 1)?[2])? == 0 {
         return Ok(false);
     }
-    let tc = cat(3, u64::from(ty), 13, 1, &[0x11])?;
-    let eq_opr = tc[1] as u32;
-    let hash_proc = (tc[1] >> 32) as u32;
+    let tc = tail::type_operators(u64::from(ty), 0x11)?;
+    let eq_opr = tc.1 as u32;
+    let hash_proc = (tc.1 >> 32) as u32;
     Ok(eq_opr != 0 && hash_proc != 0)
 }
 pub unsafe extern "C" fn sift_agg_scope_expr_hashable_det(g: *const c_void) -> bool {
-    unsafe { scope_pg_call(false, || expr_hashable_det(p2u(g))) }
+    unsafe { scope_pg_call(false, || expr_hashable_det(g.cast_mut())) }
 }
-pub fn expr_only_rel(root: u64, n: u64, relid: u32) -> Result<bool, SiftError> {
-    let vnos = scope_pg::expression(root, n, 55)?[0];
+pub fn expr_only_rel(root: *mut c_void, n: u64, relid: u32) -> Result<bool, SiftError> {
+    let vnos = nodes::base_expression_relids(root, n)?;
     let ok = bms_count(vnos)? == 1 && bms_is_member(relid as i32, vnos)?;
     bms_free(vnos)?;
     Ok(ok)
@@ -102,7 +130,7 @@ pub fn collect_rel_atts_bad(n: u64, relid: u32, grp_atts: u64) -> Result<bool, S
             v0[0] as u32 == relid && (v0[2] != 0 || att <= 0 || !bms_is_member(att, grp_atts)?)
         );
     }
-    let kids = cat(2, n, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
+    let kids = cat::walk_expr_children(n)?;
     for i in 0..list_len(kids)? {
         if collect_rel_atts_bad(list_nth(kids, i)?, relid, grp_atts)? {
             return Ok(true);
@@ -111,7 +139,7 @@ pub fn collect_rel_atts_bad(n: u64, relid: u32, grp_atts: u64) -> Result<bool, S
     Ok(false)
 }
 pub fn dim_out_walk(
-    root: u64,
+    root: *mut c_void,
     relid: u32,
     grp_exprs: u64,
     grp_atts: u64,
@@ -124,30 +152,32 @@ pub fn dim_out_walk(
     }
     let t = tag(n)?;
     if t == 21 {
-        let ar = scope_pg::node_fields(n, 0, 17)?;
-        if bms_is_member(relid as i32, scope_pg::expression(0, ar[0], 5)?[0])? {
+        let ar = nodes::aggref_args_fields(n as usize as *mut c_void)?;
+        if bms_is_member(relid as i32, nodes::varnos(core::ptr::null_mut(), ar.0)?)? {
             return Ok(true);
         }
-        if (ar[3] & 3) != 0 {
-            let kids = cat(2, n, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
+        if (ar.3 & 3) != 0 {
+            let kids = cat::walk_expr_children(n)?;
             for i in 0..list_len(kids)? {
                 let ch = list_nth(kids, i)?;
-                if ch != ar[1] && bms_is_member(relid as i32, scope_pg::expression(0, ch, 5)?[0])? {
+                if ch != ar.1
+                    && bms_is_member(relid as i32, nodes::varnos(core::ptr::null_mut(), ch)?)?
+                {
                     return Ok(true);
                 }
             }
         }
-        if ar[1] != 0
-            && bms_is_member(relid as i32, scope_pg::expression(0, ar[1], 5)?[0])?
-            && (!expr_only_rel(root, ar[1], relid)? || scope_pg::expression(ar[1], 0, 16)?[0] == 0)
+        if ar.1 != 0
+            && bms_is_member(relid as i32, nodes::varnos(core::ptr::null_mut(), ar.1)?)?
+            && (!expr_only_rel(root, ar.1, relid)? || nodes::node_quiet(ar.1)? == 0)
         {
             return Ok(true);
         }
         return Ok(false);
     }
     if expr_only_rel(root, n, relid)? && t != 28 && t != 29 && t != 49 {
-        if scope_pg::expression(n, 0, 16)?[0] == 0
-            || scope_pg::expression(u64::from(expr_type_mod_coll(n)?.2), 0, 13)?[0] == 0
+        if nodes::node_quiet(n)? == 0
+            || nodes::collation_deterministic(u64::from(expr_type_mod_coll(n)?.2))? == 0
         {
             return Ok(true);
         }
@@ -160,7 +190,7 @@ pub fn dim_out_walk(
     if t == 1 && scope_pg::variable(n, 0)?[0] as u32 == relid {
         return Ok(true);
     }
-    let kids = cat(2, n, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
+    let kids = cat::walk_expr_children(n)?;
     for i in 0..list_len(kids)? {
         if dim_out_walk(
             root,
@@ -177,30 +207,31 @@ pub fn dim_out_walk(
     Ok(false)
 }
 pub fn check_dim_output_usage(
-    root: u64,
+    root: *mut c_void,
     relid: u32,
-    out: u64,
-    extra: u64,
+    out: *mut c_void,
+    extra: *mut c_void,
     pk_att: i16,
     used_out: &mut bool,
 ) -> Result<bool, SiftError> {
     *used_out = false;
-    let r6 = scope_pg::relation(root, 6)?;
-    let tlist = scope_pg::query_fields(r6[0], 0)?[3];
-    let gc = r6[2];
+    let r6 = scope_pg::planner_query(root)?;
+    let tlist = scope_pg::query_shape(r6.0)?[3];
+    let gc = (r6.2) as usize as u64;
     let mut grp_exprs = 0u64;
     let mut grp_atts = 0u64;
     let mut pk_in_group = false;
     for i in 0..list_len(gc)? {
-        let g = cat(2, list_nth(gc, i)?, tlist, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0];
-        let vnos = scope_pg::expression(root, g, 55)?[0];
+        let g = cat::sort_expression(list_nth(gc, i)?, tlist)? as usize as u64;
+        let vnos = nodes::base_expression_relids(root, g)?;
         let is_mem = bms_is_member(relid as i32, vnos)?;
         let cnt = bms_count(vnos)?;
         bms_free(vnos)?;
         if !is_mem {
             continue;
         }
-        if cnt != 1 || scope_pg::expression(g, 0, 16)?[0] == 0 || !expr_hashable_det(g)? {
+        if cnt != 1 || nodes::node_quiet(g)? == 0 || !expr_hashable_det(g as usize as *mut c_void)?
+        {
             return Ok(false);
         }
         grp_exprs = lappend(grp_exprs, g)?;
@@ -219,7 +250,7 @@ pub fn check_dim_output_usage(
         }
     }
     let mut seen = false;
-    let out_exprs = scope_pg::plan_fields(scope_pg::relation(out, 5)?[0], 1, 9)?[0];
+    let out_exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(out)?.0)?;
     if dim_out_walk(
         root,
         relid,
@@ -231,8 +262,8 @@ pub fn check_dim_output_usage(
     )? {
         return Ok(false);
     }
-    let hv = if extra != 0 {
-        scope_pg::plan_fields(extra, 2, 9)?[0]
+    let hv = if !extra.is_null() {
+        nodes::grouppathextradata_havingqual(extra)?
     } else {
         0
     };
@@ -258,127 +289,132 @@ pub fn check_dim_output_usage(
     *used_out = true;
     Ok(grp_exprs != 0)
 }
-pub fn union_all_branch_ok(q: u64, n: u64) -> Result<bool, SiftError> {
+pub fn union_all_branch_ok(q: *mut c_void, n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
     let t = tag(n)?;
     if t == 48 {
-        let so = scope_pg::node_fields(n, 0, 23)?;
+        let so = nodes::setoperationstmt_op_fields(n as usize as *mut c_void)?;
         return Ok((so[0] & 3) == 3
             && union_all_branch_ok(q, so[1])?
             && union_all_branch_ok(q, so[2])?);
     }
     if t == 34 {
-        let rti = scope_pg::node_fields(n, 0, 14)?[0] as i32;
-        let rte = list_nth(scope_pg::query_fields(q, 0)?[1], rti - 1)?;
-        let r0 = scope_pg::range_table(rte, 0)?;
-        let sub = if (r0[0] & 0xF) == 2 { r0[1] } else { 0 };
-        if sub == 0 || (r0[0] & (256 | 32)) != 0 {
+        let rti = nodes::rangetblref_rtindex(n)? as i32;
+        let rte = list_nth(scope_pg::query_shape(q)?[1], rti - 1)? as usize as *mut c_void;
+        let r0 = scope_pg::range_entry(rte)?;
+        let sub = if (r0.0 & 0xF) == 2 {
+            r0.1 as usize as *mut c_void
+        } else {
+            core::ptr::null_mut::<c_void>()
+        };
+        if sub.is_null() || (r0.0 & (256 | 32)) != 0 {
             return Ok(false);
         }
-        let q0 = scope_pg::query_fields(sub, 0)?;
-        let q1 = scope_pg::query_fields(sub, 1)?;
-        let q2 = scope_pg::query_fields(sub, 2)?;
-        let q3 = scope_pg::query_fields(sub, 3)?;
+        let q0 = scope_pg::query_shape(sub)?;
+        let q1 = scope_pg::query_clauses(sub)?;
+        let q2 = scope_pg::query_features(sub)?;
+        let q3 = scope_pg::query_limits(sub)?;
         if (q0[0] & 1) == 0
-            || q3[3] != 0
-            || (q2[0] & 64) != 0
-            || scope_pg::expression(sub, 0, 38)?[0] != 0
-            || scope_pg::expression(sub, 0, 7)?[0] != 0
-            || scope_pg::expression(sub, 0, 9)?[0] != 0
+            || q3.3 != 0
+            || (q2.0 & 64) != 0
+            || nodes::query_reads_rls(sub)? != 0
+            || nodes::volatile(sub)? != 0
+            || nodes::vars_at_level(sub)? != 0
         {
             return Ok(false);
         }
-        return Ok(if q1[0] != 0 {
-            union_all_branch_ok(sub, q1[0])?
+        return Ok(if !q1.0.is_null() {
+            union_all_branch_ok(sub, q1.0 as usize as u64)?
         } else {
-            scope_pg::expression(sub, 0, 43)?[0] == 0
+            nodes::query_raises(sub)? == 0
         });
     }
     Ok(false)
 }
-pub fn union_all_query_ok(q: u64) -> Result<bool, SiftError> {
-    if q == 0 {
+pub fn union_all_query_ok(q: *mut c_void) -> Result<bool, SiftError> {
+    if q.is_null() {
         return Ok(false);
     }
-    let q0 = scope_pg::query_fields(q, 0)?;
-    let q1 = scope_pg::query_fields(q, 1)?;
-    let q2 = scope_pg::query_fields(q, 2)?;
-    let q3 = scope_pg::query_fields(q, 3)?;
+    let q0 = scope_pg::query_shape(q)?;
+    let q1 = scope_pg::query_clauses(q)?;
+    let q2 = scope_pg::query_features(q)?;
+    let q3 = scope_pg::query_limits(q)?;
     Ok((q0[0] & 1) != 0
-        && q3[3] == 0
-        && (q2[0] & (64 | 8 | 1 | 2 | 4)) == 0
-        && q1[0] != 0
-        && q1[3] == 0
-        && q3[0] == 0
-        && q3[1] == 0
-        && q2[3] == 0
-        && scope_pg::expression(q, 0, 38)?[0] == 0
-        && scope_pg::expression(q, 0, 7)?[0] == 0
-        && scope_pg::expression(q, 0, 9)?[0] == 0
-        && union_all_branch_ok(q, q1[0])?)
+        && q3.3 == 0
+        && (q2.0 & (64 | 8 | 1 | 2 | 4)) == 0
+        && !q1.0.is_null()
+        && q1.3.is_null()
+        && q3.0 == 0
+        && q3.1 == 0
+        && q2.3 == 0
+        && nodes::query_reads_rls(q)? == 0
+        && nodes::volatile(q)? == 0
+        && nodes::vars_at_level(q)? == 0
+        && union_all_branch_ok(q, q1.0 as usize as u64)?)
 }
 pub fn dim_rel_source_ok(
-    root: u64,
-    drel: u64,
+    root: *mut sift_abi::HostPlannerInfo,
+    drel: *mut c_void,
     is_union_all_out: &mut bool,
 ) -> Result<bool, SiftError> {
     *is_union_all_out = false;
-    let dr_id = scope_pg::relation(drel, 0)?[0] as u32;
-    let rte = rte_fetch(root, dr_id)?;
-    if plain_table(rte)? {
+    let dr_id = scope_pg::relation_base(drel)?.0 as u32;
+    let rte = rte_fetch(root.cast(), dr_id)?.cast::<sift_abi::PgNode>();
+    if plain_table(rte.cast())? {
         return Ok(true);
     }
-    let r0 = scope_pg::range_table(rte, 0)?;
-    let r2 = scope_pg::range_table(rte, 2)?;
-    if (r0[0] & 0xF) == 2 && r0[1] != 0 && (r0[0] & (256 | 32)) == 0 {
-        if !union_all_query_ok(r0[1])? {
+    let r0 = scope_pg::range_entry(rte.cast())?;
+    let r2 = scope_pg::range_details(rte.cast())?;
+    if (r0.0 & 0xF) == 2 && r0.1 != 0 && (r0.0 & (256 | 32)) == 0 {
+        if !union_all_query_ok(r0.1 as usize as *mut c_void)? {
             return Ok(false);
         }
-        let subroot = scope_pg::relation(drel, 4)?[3];
-        if subroot != 0 {
-            let subp = scope_pg::relation(subroot, 6)?[0];
-            if scope_pg::expression(subroot, 0, 41)?[0] != 0
-                || scope_pg::expression(subp, 0, 7)?[0] != 0
-            {
+        let subroot = scope_pg::relation_size(drel)?[3] as usize as *mut c_void;
+        if !subroot.is_null() {
+            let subp = scope_pg::planner_query(subroot)?.0;
+            if nodes::planned_query_may_raise(subroot)? != 0 || nodes::volatile(subp)? != 0 {
                 return Ok(false);
             }
-        } else if (r2[0] & 1) != 0 {
-            let r8 = scope_pg::relation(root, 8)?;
-            let arr_sz = (r8[0] >> 33) as u32;
-            let apps = r8[3];
+        } else if (r2.0 & 1) != 0 {
+            let r8 = scope_pg::planner_limits(root.cast())?;
+            let arr_sz = (r8.0 >> 33) as u32;
+            let apps = r8.3;
             for i in 0..list_len(apps)? {
-                let app = scope_pg::node_fields(list_nth(apps, i)?, 0, 26)?;
-                if app[0] as u32 != dr_id {
+                let app = nodes::appendrelinfo_parent_relid_fields(
+                    list_nth(apps, i)? as usize as *mut c_void
+                )?;
+                if app.0 as u32 != dr_id {
                     continue;
                 }
-                let child = if (app[1] as u32) < arr_sz {
-                    rel_at(root, app[1] as i32)?
+                let child = if (app.1 as u32) < arr_sz {
+                    rel_at(root.cast(), app.1 as i32)?
                 } else {
-                    0
+                    core::ptr::null_mut::<c_void>()
                 };
-                if child == 0 {
+                if child.is_null() {
                     continue;
                 }
-                let cbr = scope_pg::relation(child, 0)?[1];
-                let cex = scope_pg::plan_fields(scope_pg::relation(child, 5)?[0], 1, 9)?[0];
-                let csr = scope_pg::relation(child, 4)?[3];
-                if scope_pg::expression(root, child, 37)?[0] == 0
-                    || scope_pg::expression(root, cbr, 42)?[0] != 0
-                    || scope_pg::expression(cbr, 0, 7)?[0] != 0
-                    || scope_pg::expression(cbr, 0, 8)?[0] != 0
-                    || scope_pg::expression(cex, 0, 7)?[0] != 0
-                    || scope_pg::expression(cex, 0, 8)?[0] != 0
-                    || scope_pg::expression(root, cex, 40)?[0] != 0
+                let cbr = scope_pg::relation_base(child)?.1 as usize as *mut c_void;
+                let cex = nodes::pathtarget_exprs(scope_pg::relation_paths(child)?.0)? as usize
+                    as *mut c_void;
+                let csr = scope_pg::relation_size(child)?[3] as usize as *mut c_void;
+                if nodes::rel_security_ok(root.cast(), child)? == 0
+                    || nodes::planned_rinfos_may_raise(root.cast(), cbr)? != 0
+                    || nodes::volatile(cbr)? != 0
+                    || nodes::subplans(cbr)? != 0
+                    || nodes::volatile(cex)? != 0
+                    || nodes::subplans(cex)? != 0
+                    || nodes::planned_dim_may_raise(root.cast(), (cex) as usize as u64)? != 0
                 {
                     return Ok(false);
                 }
-                if csr != 0 {
-                    let csrp = scope_pg::relation(csr, 6)?[0];
-                    if scope_pg::expression(csr, 0, 41)?[0] != 0
-                        || scope_pg::expression(csrp, 0, 38)?[0] != 0
-                        || scope_pg::expression(csrp, 0, 7)?[0] != 0
+                if !csr.is_null() {
+                    let csrp = scope_pg::planner_query(csr)?.0;
+                    if nodes::planned_query_may_raise(csr)? != 0
+                        || nodes::query_reads_rls(csrp)? != 0
+                        || nodes::volatile(csrp)? != 0
                     {
                         return Ok(false);
                     }
@@ -390,31 +426,27 @@ pub fn dim_rel_source_ok(
         *is_union_all_out = true;
         return Ok(true);
     }
-    if (r0[0] & 0xF) == 3 && (r0[0] & 64) == 0 && r0[2] == 0 {
-        let body = crate::plan::pb::cost::cte_root_rs(root as *mut _, u2p(rte));
-        let rname = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(r2[2])) };
-        let ctes = scope_pg::query_fields(scope_pg::relation(root, 6)?[0], 1)?[1];
-        let mut cte_q = 0u64;
+    if (r0.0 & 0xF) == 3 && (r0.0 & 64) == 0 && r0.2 == 0 {
+        let body = cost::cte_root_rs(root, rte);
+        let rname = unsafe { guard::cstr_or_empty(u2p::<c_char>(r2.2)) };
+        let ctes =
+            scope_pg::query_clauses(scope_pg::planner_query(root.cast())?.0)?.1 as usize as u64;
+        let mut cte_q = core::ptr::null_mut::<c_void>();
         let mut cte_rec = false;
         for i in 0..list_len(ctes)? {
-            let ci = scope_pg::node_fields(list_nth(ctes, i)?, 0, 25)?;
-            let cname = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(ci[0])) };
+            let ci = nodes::commontableexpr_ctename_fields(list_nth(ctes, i)?)?;
+            let cname = unsafe { guard::cstr_or_empty(u2p::<c_char>(ci.0)) };
             if cname == rname {
-                cte_q = ci[2];
-                cte_rec = ci[1] != 0;
+                cte_q = ci.2 as usize as *mut c_void;
+                cte_rec = ci.1 != 0;
             }
         }
-        if cte_q == 0
+        if cte_q.is_null()
             || cte_rec
             || body.is_null()
             || !union_all_query_ok(cte_q)?
-            || scope_pg::expression(body as u64, 0, 41)?[0] != 0
-            || scope_pg::expression(
-                crate::plan::host::client::read::planner_parse(body as u64),
-                0,
-                7,
-            )?[0]
-                != 0
+            || nodes::planned_query_may_raise((body).cast())? != 0
+            || nodes::volatile(read::planner_parse(body).cast())? != 0
         {
             return Ok(false);
         }
@@ -424,47 +456,51 @@ pub fn dim_rel_source_ok(
     Ok(false)
 }
 pub fn has_enforced_fk(
-    root: u64,
-    fact: u64,
+    root: *mut c_void,
+    fact: *mut c_void,
     fk_att: i16,
-    drel: u64,
+    drel: *mut c_void,
     pk_att: i16,
 ) -> Result<bool, SiftError> {
-    let f_oid = scope_pg::range_table(rte_fetch(root, scope_pg::relation(fact, 0)?[0] as u32)?, 1)?
-        [0] as u32;
-    let d_oid = scope_pg::range_table(rte_fetch(root, scope_pg::relation(drel, 0)?[0] as u32)?, 1)?
-        [0] as u32;
-    let f_rel = cat(3, u64::from(f_oid), 0, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
-    let fks = cat(3, f_rel, 3, 2, &[])?[0];
+    let f_oid = scope_pg::range_relation(rte_fetch(root, scope_pg::relation_base(fact)?.0 as u32)?)?
+        .0 as u32;
+    let d_oid = scope_pg::range_relation(rte_fetch(root, scope_pg::relation_base(drel)?.0 as u32)?)?
+        .0 as u32;
+    let f_rel = cat::table_open(u64::from(f_oid))?;
+    let fks = tail::foreign_keys(f_rel)?;
     let mut found = false;
     for i in 0..list_len(fks)? {
-        let fk = cat(3, list_nth(fks, i)?, 4, 3, &[])?;
-        let nkeys = (fk[2] & 0xFFFF) as i32;
-        let ck0 = ((fk[2] >> 16) & 0xFFFF) as u16 as i16;
-        let fk0 = ((fk[2] >> 32) & 0xFFFF) as u16 as i16;
-        if fk[0] as u32 != f_oid
-            || fk[1] as u32 != d_oid
+        let fk = tail::foreign_key_info(list_nth(fks, i)? as usize as *mut c_void)?;
+        let nkeys = (fk.2 & 0xFFFF) as i32;
+        let ck0 = ((fk.2 >> 16) & 0xFFFF) as u16 as i16;
+        let fk0 = ((fk.2 >> 32) & 0xFFFF) as u16 as i16;
+        if fk.0 as u32 != f_oid
+            || fk.1 as u32 != d_oid
             || nkeys != 1
             || ck0 != fk_att
             || fk0 != pk_att
         {
             continue;
         }
-        if cat(3, fk[3], 1, 3, &[])?[0] != 0 {
+        if tail::foreign_key_enforced(fk.3)? != 0 {
             found = true;
             break;
         }
     }
-    let _ = cat(3, f_rel, 6, 0, &[PG_LOCK_NO_LOCK])?;
+    let _ = cat::table_close(f_rel, PG_LOCK_NO_LOCK)?;
     Ok(found)
 }
-pub fn scope_facts_joininfo_ok(root: u64, fact: u64, dim_relids: u64) -> Result<bool, SiftError> {
-    let (mut pool, sjs) = pack_special_joins(scope_pg::relation(root, 1)?[1])?;
-    let f_ji = scope_pg::relation(fact, 3)?[2];
+pub fn scope_facts_joininfo_ok(
+    root: *mut c_void,
+    fact: *mut c_void,
+    dim_relids: u64,
+) -> Result<bool, SiftError> {
+    let (mut pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
+    let f_ji = scope_pg::relation_shape(fact)?.2;
     let nji = list_len(f_ji)?;
     let mut jis = Vec::with_capacity(nji.max(0) as usize);
     for i in 0..nji {
-        let req = scope_pg::node_fields(list_nth(f_ji, i)?, 0, 12)?[2];
+        let req = nodes::restrict_info_fields(list_nth(f_ji, i)?)?.2;
         let off = pool.len() as u32;
         let mut r = bms_next(req, -1)?;
         while r >= 0 {
@@ -480,14 +516,14 @@ pub fn scope_facts_joininfo_ok(root: u64, fact: u64, dim_relids: u64) -> Result<
         .into_iter()
         .map(|x| x as u32)
         .collect();
-    let f_id = scope_pg::relation(fact, 0)?[0] as u32;
+    let f_id = scope_pg::relation_base(fact)?.0 as u32;
     Ok(facts_joininfo_ok(&pool, f_id, &dims, &jis, &sjs))
 }
 #[allow(clippy::too_many_arguments)]
 pub fn dim_join_edge(
-    root: u64,
-    fact: u64,
-    drel: u64,
+    root: *mut c_void,
+    fact: *mut c_void,
+    drel: *mut c_void,
     is_left_out: &mut bool,
     pk_att: &mut i16,
     fk_att: &mut i16,
@@ -498,11 +534,11 @@ pub fn dim_join_edge(
 ) -> Result<bool, SiftError> {
     *is_left_out = false;
     *pk_index_out = 0;
-    let d_id = scope_pg::relation(drel, 0)?[0] as u32;
-    let f_id = scope_pg::relation(fact, 0)?[0] as u32;
-    let r1 = scope_pg::relation(root, 1)?;
-    let (pool, sjs) = pack_special_joins(r1[1])?;
-    if scope_pg::expression(root, u64::from(d_id), 54)?[0] != 0 {
+    let d_id = scope_pg::relation_base(drel)?.0 as u32;
+    let f_id = scope_pg::relation_base(fact)?.0 as u32;
+    let r1 = scope_pg::planner_join_info(root)?;
+    let (pool, sjs) = pack_special_joins(r1.1)?;
+    if nodes::rel_has_placeholder(root, u64::from(d_id))? != 0 {
         return Ok(false);
     }
     let (is_left, ojrelid) = match classify_rel_left_join(&pool, d_id, f_id, false, &sjs) {
@@ -510,11 +546,11 @@ pub fn dim_join_edge(
         RelLeftJoin::Left(oj) => (true, oj),
         RelLeftJoin::Invalid => return Ok(false),
     };
-    let d_ji = scope_pg::relation(drel, 3)?[2];
+    let d_ji = scope_pg::relation_shape(drel)?.2;
     if is_left {
-        let all_base = scope_pg::relation(root, 6)?[1];
-        for i in 0..list_len(r1[0])? {
-            let ec = list_nth(r1[0], i)?;
+        let all_base = scope_pg::planner_query(root)?.1;
+        for i in 0..list_len(r1.0)? {
+            let ec = list_nth(r1.0, i)?;
             let e0 = scope_pg::equivalence(ec, 0)?;
             let e1 = scope_pg::equivalence(ec, 1)?;
             let ec_base = bms_intersect(e0[2], all_base)?;
@@ -527,14 +563,14 @@ pub fn dim_join_edge(
         if list_len(d_ji)? != 1 {
             return Ok(false);
         }
-        let ri = scope_pg::node_fields(list_nth(d_ji, 0)?, 0, 12)?;
-        if bms_is_member(ojrelid as i32, ri[2])?
-            || scope_pg::expression(ri[0], 0, 7)?[0] != 0
-            || tag(ri[0])? != 3
+        let ri = nodes::restrict_info_fields(list_nth(d_ji, 0)?)?;
+        if bms_is_member(ojrelid as i32, ri.2)?
+            || nodes::volatile(ri.0 as usize as *mut c_void)? != 0
+            || tag(ri.0)? != 3
         {
             return Ok(false);
         }
-        let Some((op, a, b, a0, b0)) = extract_plain_var_op2(ri[0])? else {
+        let Some((op, a, b, a0, b0)) = extract_plain_var_op2(ri.0)? else {
             return Ok(false);
         };
         let (dv, fv) = if a0[0] as u32 == d_id && b0[0] as u32 == f_id {
@@ -548,8 +584,8 @@ pub fn dim_join_edge(
         let f_ty = scope_pg::variable(fv, 1)?[0] as u32;
         if !is_int_type(d_ty)
             || !is_int_type(f_ty)
-            || scope_pg::expression(op[1], INTEGER_BTREE_FAM_OID, 23)?[0] != 3
-            || scope_pg::expression((op[3] >> 32) as u32 as u64, 0, 13)?[0] == 0
+            || nodes::operator_strategy(op[1], INTEGER_BTREE_FAM_OID)? != 3
+            || nodes::collation_deterministic((op[3] >> 32) as u32 as u64)? == 0
         {
             return Ok(false);
         }
@@ -568,8 +604,8 @@ pub fn dim_join_edge(
     }
     let mut ec_hits = 0i32;
     let mut hit = 0u64;
-    for i in 0..list_len(r1[0])? {
-        let ec = list_nth(r1[0], i)?;
+    for i in 0..list_len(r1.0)? {
+        let ec = list_nth(r1.0, i)?;
         let e0 = scope_pg::equivalence(ec, 0)?;
         if !bms_is_member(d_id as i32, e0[2])? || bms_count(e0[2])? == 1 {
             continue;
@@ -628,8 +664,8 @@ pub fn dim_join_edge(
         }
     }
     if need_fk {
-        let d_br = scope_pg::relation(drel, 0)?[1];
-        let f_nn = scope_pg::relation(fact, 5)?[2];
+        let d_br = scope_pg::relation_base(drel)?.1;
+        let f_nn = scope_pg::relation_paths(fact)?.2;
         if d_br != 0
             || !bms_is_member(i32::from(*fk_att), f_nn)?
             || !has_enforced_fk(root, fact, *fk_att, drel, *pk_att)?
@@ -650,30 +686,30 @@ pub fn register_dim_out_expr(
         let pl = &mut *p;
         for i in 0..pl.spec.ngroup_dims {
             let existing = (*pl.spec.dim_groups.add(i as usize)).expr;
-            if expr_eq(p2u(existing), p2u(e))? {
+            if expr_eq(existing, e)? {
                 return Ok(i);
             }
         }
         let (is_left, drel) = {
             let dr = &*pl.dim_rels.add(k as usize);
-            (dr.left, p2u(dr.rel))
+            (dr.left, dr.rel)
         };
         let nout_list = {
             let dj = &mut *pl.spec.dim_joins.add(k as usize);
-            let nl = lappend(p2u(dj.out_exprs), p2u(e))?;
+            let nl = lappend((dj.out_exprs) as usize as u64, (e) as usize as u64)?;
             dj.out_exprs = u2p(nl);
             list_len(nl)?
         };
         if is_left {
-            let dr_id = scope_pg::relation(drel, 0)?[0] as u32;
-            let ne = null_expr(p2u(pl.root), dr_id, p2u(e))?;
-            pl.dim_null_exprs = u2p(lappend(p2u(pl.dim_null_exprs), ne)?);
+            let dr_id = scope_pg::relation_base(drel)?.0 as u32;
+            let ne = null_expr(pl.root.cast(), dr_id, e)?;
+            pl.dim_null_exprs = u2p(lappend((pl.dim_null_exprs) as usize as u64, ne)?);
         }
         let slot = sift_agg_scope_add_dim_group(p);
         if is_group_key {
             pl.spec.ngroup_key_dims += 1;
         }
-        let (ty, _, coll) = expr_type_mod_coll(p2u(e))?;
+        let (ty, _, coll) = expr_type_mod_coll((e) as usize as u64)?;
         *pl.spec.dim_groups.add(slot as usize) = CScopeDimGroup {
             expr: e,
             dim: d,
@@ -706,13 +742,13 @@ pub fn pext_expr_single_rel(
     require_hashable: bool,
     rid_out: &mut u32,
 ) -> Result<bool, SiftError> {
-    if require_bool && expr_type_mod_coll(p2u(n))?.0 != OID_BOOL {
+    if require_bool && expr_type_mod_coll((n) as usize as u64)?.0 != OID_BOOL {
         return Ok(false);
     }
-    let vnos = scope_pg::expression(p2u(root), p2u(n), 55)?[0];
+    let vnos = nodes::base_expression_relids(root.cast(), (n) as usize as u64)?;
     let ok = bms_count(vnos)? == 1
-        && scope_pg::expression(p2u(n), 0, 16)?[0] != 0
-        && (!require_hashable || expr_hashable_det(p2u(n))?);
+        && nodes::node_quiet((n) as usize as u64)? != 0
+        && (!require_hashable || expr_hashable_det(n)?);
     if ok {
         *rid_out = bms_singleton_member(vnos)? as u32;
     }
@@ -726,20 +762,18 @@ pub fn pext_topk_dim_rel_ok(
     if drel.is_null() {
         return Ok(false);
     }
-    let d0 = scope_pg::relation(p2u(drel), 0)?;
-    let d3 = scope_pg::relation(p2u(drel), 3)?;
-    if (d3[0] & 1) == 0
-        || d0[2] != 0
-        || !plain_table(rte_fetch(p2u(root), d0[0] as u32)?)?
-        || scope_pg::expression(p2u(root), p2u(drel), 37)?[0] == 0
+    let d0 = scope_pg::relation_base(drel)?;
+    let d3 = scope_pg::relation_shape(drel)?;
+    if (d3.0 & 1) == 0
+        || d0.2 != 0
+        || !plain_table(rte_fetch(root.cast(), d0.0 as u32)?)?
+        || nodes::rel_security_ok(root.cast(), drel)? == 0
     {
         return Ok(false);
     }
-    for i in 0..list_len(d0[1])? {
-        let cl = scope_pg::node_fields(list_nth(d0[1], i)?, 0, 12)?[0];
-        if scope_pg::expression(cl, 0, 44)?[0] == 0
-            || scope_pg::expression(p2u(root), cl, 40)?[0] != 0
-        {
+    for i in 0..list_len(d0.1)? {
+        let cl = nodes::restrict_info_fields(list_nth(d0.1, i)?)?.0;
+        if nodes::node_alone(cl)? == 0 || nodes::planned_dim_may_raise(root.cast(), cl)? != 0 {
             return Ok(false);
         }
     }
@@ -752,22 +786,22 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
     let pl = unsafe { &*p };
     for i in 0..pl.spec.ngroup_dims {
         let existing = unsafe { (*pl.spec.dim_groups.add(i as usize)).expr };
-        if expr_eq(p2u(existing), n)? {
+        if expr_eq(existing, n as usize as *mut c_void)? {
             return Ok(());
         }
     }
-    let vnos = scope_pg::expression(p2u(pl.root), n, 55)?[0];
+    let vnos = nodes::base_expression_relids(pl.root.cast(), n)?;
     let t = tag(n)?;
     if bms_count(vnos)? == 1 && t != 28 && t != 29 && t != 49 {
         let rid = bms_singleton_member(vnos)? as u32;
         for k in 0..pl.ndim_rels {
-            let dr_id = scope_pg::relation(p2u(unsafe { (*pl.dim_rels.add(k as usize)).rel }), 0)?
-                [0] as u32;
+            let dr_id =
+                scope_pg::relation_base(unsafe { (*pl.dim_rels.add(k as usize)).rel })?.0 as u32;
             if dr_id == rid {
                 let d = dim_rel_layout_dim(p, k)?;
                 bms_free(vnos)?;
                 if d < 0
-                    || scope_pg::expression(n, 0, 16)?[0] == 0
+                    || nodes::node_quiet(n)? == 0
                     || register_dim_out_expr(p, k, d, u2p(n), false)? < 0
                 {
                     *ok = false;
@@ -777,7 +811,7 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
         }
     }
     bms_free(vnos)?;
-    let kids = cat(2, n, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?[0];
+    let kids = cat::walk_expr_children(n)?;
     for i in 0..list_len(kids)? {
         add_dim_out_walk(p, list_nth(kids, i)?, ok)?;
     }
@@ -789,14 +823,9 @@ pub fn pext_walk_dim_outs(
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
     let mut ok = true;
-    let out_exprs = scope_pg::plan_fields(scope_pg::relation(p2u(out), 5)?[0], 1, 9)?[0];
-    add_dim_out_walk(p, out_exprs, &mut ok)?;
-    if !extra.is_null() {
-        let hv = scope_pg::plan_fields(p2u(extra), 2, 9)?[0];
-        if hv != 0 {
-            add_dim_out_walk(p, hv, &mut ok)?;
-        }
-    }
+    crate::plan::scope::lookup_map::walk_output_expressions(out, extra, |expr| {
+        add_dim_out_walk(p, expr, &mut ok)
+    })?;
     Ok(ok)
 }
 pub fn topk_dim_expr(
@@ -808,42 +837,42 @@ pub fn topk_dim_expr(
     if pl.ndim_rels == 0 || e == 0 {
         return Ok(-1);
     }
-    let vnos = scope_pg::expression(p2u(pl.root), e, 55)?[0];
+    let vnos = nodes::base_expression_relids(pl.root.cast(), e)?;
     if bms_count(vnos)? != 1 {
         bms_free(vnos)?;
         return Ok(-1);
     }
     let rid = bms_singleton_member(vnos)? as u32;
     bms_free(vnos)?;
-    if scope_pg::expression(e, 0, 7)?[0] != 0
-        || scope_pg::expression(e, 0, 8)?[0] != 0
-        || scope_pg::expression(p2u(pl.root), e, 40)?[0] != 0
+    if nodes::volatile(e as usize as *mut c_void)? != 0
+        || nodes::subplans(e as usize as *mut c_void)? != 0
+        || nodes::planned_dim_may_raise(pl.root.cast(), e)? != 0
     {
         return Ok(-1);
     }
     for k in 0..pl.ndim_rels as usize {
-        let dr_id = scope_pg::relation(p2u(unsafe { (*pl.dim_rels.add(k)).rel }), 0)?[0] as u32;
+        let dr_id = scope_pg::relation_base(unsafe { (*pl.dim_rels.add(k)).rel })?.0 as u32;
         if dr_id == rid {
             let rew = strip_nullingrels(e)?;
-            let idx = list_len(p2u(pl.spec.topk_dim_exprs))?;
-            let _ = cat(2, rew, u64::from(rid), 0, &[1, 0, 0, 0, 0, 0, 0, 1])?;
-            let _ = scope_pg::expression(rew, 0, 59)?;
+            let idx = list_len((pl.spec.topk_dim_exprs) as usize as u64)?;
+            let _ = cat::change_vars(rew, u64::from(rid), 1)?;
+            let _ = nodes::fix_ops(rew)?;
             dim_needed[k] = true;
-            let pair = lappend(list_make1(cat(1, k as u64, 4, 0, &[])?[0])?, rew)?;
-            pl.spec.topk_dim_exprs = u2p(lappend(p2u(pl.spec.topk_dim_exprs), pair)?);
+            let pair = lappend(list_make1(cat::make_integer(k as u64)?)?, rew)?;
+            pl.spec.topk_dim_exprs = u2p(lappend((pl.spec.topk_dim_exprs) as usize as u64, pair)?);
             return Ok(-6 - 2 - idx * 8);
         }
     }
     Ok(-1)
 }
 pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftError> {
-    let dr = unsafe { p2u((*(*p).dim_rels.add(k as usize)).rel) };
-    let d0 = scope_pg::relation(dr, 0)?;
+    let dr = unsafe { (*(*p).dim_rels.add(k as usize)).rel };
+    let d0 = scope_pg::relation_base(dr)?;
     let mut quals = 0u64;
-    for i in 0..list_len(d0[1])? {
-        let q = copy_obj(scope_pg::node_fields(list_nth(d0[1], i)?, 0, 12)?[0])?;
-        let _ = cat(2, q, d0[0], 0, &[1, 0, 0, 0, 0, 0, 0, 1])?;
-        let _ = scope_pg::expression(q, 0, 59)?;
+    for i in 0..list_len(d0.1)? {
+        let q = copy_obj(nodes::restrict_info_fields(list_nth(d0.1, i)?)?.0)?;
+        let _ = cat::change_vars(q, d0.0, 1)?;
+        let _ = nodes::fix_ops(q)?;
         quals = lappend(quals, q)?;
     }
     unsafe {
@@ -866,8 +895,8 @@ pub struct CScopeTopkDim {
 #[inline]
 pub fn pext_ref_pair(ref_list: *const c_void) -> Result<(i32, i32), SiftError> {
     Ok((
-        list_nth_int(p2u(ref_list), 0)?,
-        list_nth_int(p2u(ref_list), 1)?,
+        list_nth_int((ref_list.cast_mut()) as usize as u64, 0)?,
+        list_nth_int((ref_list.cast_mut()) as usize as u64, 1)?,
     ))
 }
 #[inline]
@@ -877,13 +906,13 @@ pub fn pext_append_map_meas(
     path: i32,
     key: *const c_char,
 ) -> Result<(), SiftError> {
-    let t0 = cat(1, m as i64 as u64, 4, 0, &[])?[0];
-    let t1 = cat(1, path as i64 as u64, 4, 0, &[])?[0];
-    let t2 = cat(1, p2u(key), 3, 0, &[])?[0];
+    let t0 = cat::make_integer(m as i64 as u64)?;
+    let t1 = cat::make_integer(path as i64 as u64)?;
+    let t2 = cat::make_string(key.cast_mut().cast())?;
     let triple = lappend(lappend(list_make1(t0)?, t1)?, t2)?;
     unsafe {
         let pl = &mut *p;
-        pl.spec.map_meas = u2p(lappend(p2u(pl.spec.map_meas), triple)?);
+        pl.spec.map_meas = u2p(lappend((pl.spec.map_meas) as usize as u64, triple)?);
     }
     Ok(())
 }

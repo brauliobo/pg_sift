@@ -1,5 +1,6 @@
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::consts::AGG_REFUSE_SCOPE;
+use crate::plan::pb::refuse;
 use crate::plan::scope::keys_cube::keys::{
     key_bound, key_filter, pairs_col, route_find, route_match_query,
 };
@@ -7,7 +8,7 @@ use crate::plan::scope::match_driver::{sift_agg_scope_matches, sift_agg_scope_pa
 use crate::plan::scope::periods::cover::semi_ok;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    cat, list_len, list_nth, p2u, pg_alloc_typed, pg_free, rel_at, scope_pg_call, u2p,
+    list_len, list_nth, pg_alloc_typed, pg_free, rel_at, scope_pg_call,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{
@@ -26,8 +27,8 @@ struct DirectTopkHost {
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
     rtis: Vec<i32>,
-    brels: u64,
-    target: u64,
+    brels: *mut c_void,
+    target: *mut c_void,
     plan: *mut CScopePlan,
     why: *const c_char,
 }
@@ -55,24 +56,24 @@ impl ScopeTopkHost for DirectTopkHost {
             unsafe { ptr::write_bytes(self.plan, 0, 1) };
             self.plan
         };
-        let Ok(fact) = rel_at(p2u(self.root), self.rtis[fi as usize]) else {
+        let Ok(fact) = rel_at(self.root.cast(), self.rtis[fi as usize]) else {
             return false;
         };
-        let Ok(pairs) = rel_at(p2u(self.root), self.rtis[pi as usize]) else {
+        let Ok(pairs) = rel_at(self.root.cast(), self.rtis[pi as usize]) else {
             return false;
         };
         unsafe {
             let pl = &mut *p;
             pl.scope = self.scope;
             pl.root = self.root;
-            pl.fact = u2p(fact);
-            pl.pairs = u2p(pairs);
+            pl.fact = fact;
+            pl.pairs = pairs;
         }
         plan_topk_pair_ok(p, self.brels, self.target, nr).unwrap_or(false)
     }
     fn n_fact_indexes(&self) -> i32 {
         let fact = unsafe { (*self.plan).fact };
-        scope_pg::relation(p2u(fact), 4)
+        scope_pg::relation_size(fact)
             .and_then(|r| list_len(r[2]))
             .unwrap_or(0)
     }
@@ -84,19 +85,25 @@ impl ScopeTopkHost for DirectTopkHost {
     }
     fn try_fact_index_cand(&mut self, idx: i32) -> bool {
         let fact = unsafe { (*self.plan).fact };
-        scope_pg::relation(p2u(fact), 4)
+        scope_pg::relation_size(fact)
             .and_then(|r| list_nth(r[2], idx))
-            .and_then(|ix| Ok(cat(5, p2u(self.plan), 0, 3, &[p2u(fact), ix])?[0] != 0))
+            .and_then(|ix| {
+                Ok(crate::plan::host::scope::summary::scope_candidate(
+                    self.plan.cast(),
+                    fact,
+                    ix as usize as *mut c_void,
+                )? != 0)
+            })
             .unwrap_or(false)
     }
     fn open_scope(&mut self) {
         let _ = crate::plan::pb::scope::scope_open_rs(self.plan.cast());
     }
     fn scope_count(&self) -> i32 {
-        cat(5, p2u(self.plan), 2, 3, &[]).map_or(0, |r| r[0] as i32)
+        crate::plan::host::scope::summary::scope_count(self.plan.cast()).map_or(0, |r| r as i32)
     }
     fn close_scope(&mut self) {
-        let _ = cat(5, p2u(self.plan), 1, 4, &[]);
+        let _ = crate::plan::host::scope::summary::scope_close(self.plan.cast());
     }
     fn reset_topk_spec(&mut self, ord: i32) {
         unsafe {
@@ -133,7 +140,7 @@ impl ScopeTopkHost for DirectTopkHost {
         }
     }
     fn emit_topk_path(&mut self) -> bool {
-        plan_topk_emit(self.plan, self.root, self.out, u2p(self.target)).unwrap_or(false)
+        plan_topk_emit(self.plan, self.root, self.out, self.target).unwrap_or(false)
     }
     fn capture_why(&mut self) {
         if self.why.is_null() {
@@ -142,19 +149,14 @@ impl ScopeTopkHost for DirectTopkHost {
     }
     fn refuse_why(&mut self) {
         if !self.why.is_null() {
-            crate::plan::pb::refuse::arm_refused_cstr_rs(
-                "scope",
-                AGG_REFUSE_SCOPE,
-                self.why,
-                false,
-            );
+            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, self.why, false);
         }
     }
 }
 impl Drop for DirectTopkHost {
     fn drop(&mut self) {
         if !self.plan.is_null() {
-            let _ = pg_free(p2u(self.plan));
+            let _ = pg_free(self.plan.cast());
         }
     }
 }
@@ -172,8 +174,8 @@ pub unsafe fn sift_agg_scope_topk_paths(
                 input_rel,
                 out: output_rel.cast(),
                 rtis: Vec::new(),
-                brels: 0,
-                target: 0,
+                brels: ptr::null_mut(),
+                target: ptr::null_mut(),
                 plan: ptr::null_mut(),
                 why: ptr::null(),
             };
@@ -197,7 +199,7 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
             (|| {
                 let k = &*arg.cast::<KeyRouteArg>();
                 let _ = crate::plan::pb::scope::scope_open_rs(p.cast());
-                let count = cat(5, p2u(p), 2, 3, &[])?[0] as i32;
+                let count = crate::plan::host::scope::summary::scope_count(p.cast())? as i32;
                 for o in 0..count {
                     if ok {
                         break;
@@ -222,7 +224,7 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
                         ok = true;
                     }
                 }
-                let _ = cat(5, p2u(p), 1, 4, &[])?;
+                let _ = crate::plan::host::scope::summary::scope_close(p.cast())?;
                 Ok(())
             })()
         );
@@ -274,7 +276,7 @@ pub unsafe fn sift_agg_scope_route_key(
             } else {
                 false
             };
-            pg_free(p2u(p))?;
+            pg_free(p.cast())?;
             Ok(ok)
         })
     }

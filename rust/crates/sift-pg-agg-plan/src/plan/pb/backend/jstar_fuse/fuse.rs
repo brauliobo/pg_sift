@@ -1,7 +1,13 @@
 use super::*;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
-use crate::plan::host::inlines::read_fields;
+use crate::plan::host::inlines;
 use crate::plan::host::{inspect, invoke, operations, pg};
+use core::ffi::c_void;
+use sift_abi::PgList;
 #[derive(Default)]
 pub(crate) struct FuseArm {
     pub(crate) count: i64,
@@ -15,25 +21,21 @@ pub(crate) struct FuseArm {
 impl FuseArm {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        read_fields!(
-            a.arm,
-            s0 = FD_SIFTAGGFUSEARM_SPEC,
-            l0 = FD_SIFTAGGFUSEARM_LEAD_ATT,
-            k0 = FD_SIFTAGGFUSEARM_KEY_SET_N
-        );
-        read_fields!(
-            a.spec,
-            s1 = FD_SIFTAGGFUSEARM_SPEC,
-            l1 = FD_SIFTAGGFUSEARM_LEAD_ATT,
-            k1 = FD_SIFTAGGFUSEARM_KEY_SET_N
-        );
-        let [q0, e0] = fd_batch(u2p(s0), [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_EXT]);
-        let [q1, e1] = fd_batch(u2p(s1), [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_EXT]);
-        let p0 = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(e0)));
-        let p1 = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(e1)));
+        let s0 = fd_ptr(a.arm, FD_SIFTAGGFUSEARM_SPEC);
+        let l0 = fd_get(a.arm, FD_SIFTAGGFUSEARM_LEAD_ATT);
+        let k0 = fd_get(a.arm, FD_SIFTAGGFUSEARM_KEY_SET_N);
+        let s1 = fd_ptr(a.spec, FD_SIFTAGGFUSEARM_SPEC);
+        let l1 = fd_get(a.spec, FD_SIFTAGGFUSEARM_LEAD_ATT);
+        let k1 = fd_get(a.spec, FD_SIFTAGGFUSEARM_KEY_SET_N);
+        let q0 = fd_ptr(s0, FD_SIFTAGGSPEC_INDEXQUAL);
+        let e0 = fd_ptr(s0, FD_SIFTAGGSPEC_EXT);
+        let q1 = fd_ptr(s1, FD_SIFTAGGSPEC_INDEXQUAL);
+        let e1 = fd_ptr(s1, FD_SIFTAGGSPEC_EXT);
+        let p0 = u64::from(inlines::sift_agg_ext_piped(e0));
+        let p1 = u64::from(inlines::sift_agg_ext_piped(e1));
         *a = Self {
-            arm: u2p(q0),
-            spec: u2p(q1),
+            arm: q0,
+            spec: q1,
             flags: p0 | (p1 << 1),
             count: l0 as i64,
             keys: l1 as i64,
@@ -59,18 +61,10 @@ impl ArmKeys {
         let tb = a.table != 0;
         let relation_info = inspect::relation_info(rl);
         let rid = relation_info.oid;
-        let ops = u2p(invoke::call!(
-            sift_store_ops_for_oid,
-            ptr_u32_bool,
-            rid,
-            u64::from(tb)
-        )?);
-        read_fields!(
-            sp,
-            np = FD_SIFTAGGSPEC_NPARTS,
-            iq = FD_SIFTAGGSPEC_INDEXQUAL,
-            jq = FD_SIFTAGGSPEC_JSONQUAL
-        );
+        let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut c_void, rid, u64::from(tb))?;
+        let np = fd_get(sp, FD_SIFTAGGSPEC_NPARTS);
+        let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
+        let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
         let la = if np > 0 {
             0
         } else {
@@ -94,24 +88,14 @@ impl ArmKeys {
         } else {
             0
         };
-        fd_set_batch(
-            ar,
-            [
-                (FD_SIFTAGGFUSEARM_SPEC, p2u(sp)),
-                (FD_SIFTAGGFUSEARM_LEAD_ATT, la as u64),
-                (FD_SIFTAGGFUSEARM_QUALS, iq),
-                (FD_SIFTAGGFUSEARM_JSONQUAL, jq),
-            ],
-        );
-        fd_set_batch(
-            ar,
-            [
-                (FD_SIFTAGGFUSEARM_MAY_UNION, p2u(pb_cb(11))),
-                (FD_SIFTAGGFUSEARM_KEY_SET_N, 0),
-            ],
-        );
+        fd_set_ptr(ar, FD_SIFTAGGFUSEARM_SPEC, sp);
+        fd_set(ar, FD_SIFTAGGFUSEARM_LEAD_ATT, la as u64);
+        fd_set_ptr(ar, FD_SIFTAGGFUSEARM_QUALS, iq);
+        fd_set_ptr(ar, FD_SIFTAGGFUSEARM_JSONQUAL, jq);
+        fd_set_ptr(ar, FD_SIFTAGGFUSEARM_MAY_UNION, pb_cb(11));
+        fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, 0);
         *a = Self {
-            arm: u2p(iq),
+            arm: iq,
             valid: opf,
             count: la,
             ..Default::default()
@@ -154,8 +138,9 @@ impl ZoneText {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let ta = pg::text_cstring(fd_get(a.constant, FD_CONST_CONSTVALUE))?;
-        let tz = invoke::call!(sift_agg_resolve_tz, ptr_ptr, p2u(ta))?;
-        a.valid = u64::from(tz != 0 && invoke::call!(zone_is_utc, bool_ptr, tz)? != 0);
+        let tz = invoke::ptr_ptr(sift_agg_resolve_tz as *mut c_void, ta)?;
+        a.valid =
+            u64::from(!tz.is_null() && invoke::bool_ptr(zone_is_utc as *mut c_void, tz)? != 0);
         Ok(())
     }
 }
@@ -171,11 +156,11 @@ impl CalendarStep {
         let a = self;
         fd_set(a.step, FD_SIFTAGGSTEP_US, a.micros as u64);
         let z = if a.micros > 0 && a.flags != 0 {
-            p2u(pg::session_zone(a.zone)?)
+            pg::session_zone(a.zone)?
         } else {
-            0
+            core::ptr::null_mut::<c_void>()
         };
-        fd_set(a.step, FD_SIFTAGGSTEP_ZONE, z);
+        fd_set_ptr(a.step, FD_SIFTAGGSTEP_ZONE, z);
         Ok(())
     }
 }
@@ -275,12 +260,9 @@ impl GateContext {
             ptr::null_mut(),
             c"sift fuse gate check".as_ptr().cast_mut().cast(),
         )?;
-        read_fields!(
-            a.cohort,
-            sk = FD_SIFTAGGFUSECOHORT_SAME_KEYS,
-            na = FD_SIFTAGGFUSECOHORT_NARMS,
-            uk = FD_SIFTAGGFUSECOHORT_UNION_KEYS_N
-        );
+        let sk = fd_get(a.cohort, FD_SIFTAGGFUSECOHORT_SAME_KEYS);
+        let na = fd_get(a.cohort, FD_SIFTAGGFUSECOHORT_NARMS);
+        let uk = fd_get(a.cohort, FD_SIFTAGGFUSECOHORT_UNION_KEYS_N);
         *a = Self {
             cohort: cx,
             same_keys: sk,
@@ -294,7 +276,7 @@ impl GateContext {
 pub(crate) struct CohortArm {
     pub(crate) index: i64,
     pub(crate) cohort: *mut c_void,
-    pub(crate) quals: *mut sift_abi::PgList,
+    pub(crate) quals: *mut PgList,
     pub(crate) flags: u64,
 }
 impl CohortArm {
@@ -308,11 +290,12 @@ impl CohortArm {
             0,
         ));
         let sp = field_pointer(ar, FD_SIFTAGGFUSEARM_SPEC);
-        let [iq, ext] = fd_batch(sp, [FD_SIFTAGGSPEC_INDEXQUAL, FD_SIFTAGGSPEC_EXT]);
-        let pp = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(ext)));
+        let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
+        let ext = fd_ptr(sp, FD_SIFTAGGSPEC_EXT);
+        let pp = u64::from(inlines::sift_agg_ext_piped(ext));
         *a = Self {
             cohort: sp,
-            quals: u2p(iq).cast(),
+            quals: iq.cast(),
             flags: pp,
             ..Default::default()
         };
@@ -342,10 +325,8 @@ pub(crate) struct CohortInfo {
 impl CohortInfo {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let [sk, na] = fd_batch(
-            a.cohort,
-            [FD_SIFTAGGFUSECOHORT_SAME_KEYS, FD_SIFTAGGFUSECOHORT_NARMS],
-        );
+        let sk = fd_get(a.cohort, FD_SIFTAGGFUSECOHORT_SAME_KEYS);
+        let na = fd_get(a.cohort, FD_SIFTAGGFUSECOHORT_NARMS);
         *a = Self {
             same_keys: sk,
             count: na as i64,
@@ -385,7 +366,7 @@ impl FuseScanArm {
 pub(crate) struct ArmQuals {
     pub(crate) cohort: *mut c_void,
     pub(crate) relation: *mut c_void,
-    pub(crate) quals: *mut sift_abi::PgList,
+    pub(crate) quals: *mut PgList,
 }
 impl ArmQuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -404,8 +385,9 @@ impl ArmQuals {
         if un == 0 || la <= 0 {
             return Ok(());
         }
-        let [s_ix, s_hp] = fd_batch(sr, [FD_SIFTAGGSCANSRC_INDEX, FD_SIFTAGGSCANSRC_HEAP]);
-        let rl = u2p(if s_ix != 0 { s_ix } else { s_hp });
+        let s_ix = fd_ptr(sr, FD_SIFTAGGSCANSRC_INDEX);
+        let s_hp = fd_ptr(sr, FD_SIFTAGGSCANSRC_HEAP);
+        let rl = if !s_ix.is_null() { s_ix } else { s_hp };
         let relation_attr = inspect::relation_attr(rl, la);
         let ty = relation_attr.ty;
         let spans = fd_addr(c, FD_SIFTAGGFUSECOHORT_UNION_KEYS_SPAN);
@@ -424,7 +406,7 @@ impl ArmQuals {
                 lo as i32 as u32 as u64
             };
         }
-        let opf = rel_opf(rl, s_ix == 0, la, ty)?;
+        let opf = rel_opf(rl, s_ix.is_null(), la, ty)?;
         let ono = if opf != 0 {
             let om = pg::family_member(opf, ty, ty, 3)?;
             om
@@ -452,18 +434,13 @@ impl ArmQuals {
             0,
         )?;
         let aty = pg::type_array(ty as u32)?;
-        let arr_c = pg::make_const(aty, -1, 0, -1, p2u(ca), 0, 0)?;
+        let arr_c = pg::make_const(aty, -1, 0, -1, (ca) as usize as u64, 0, 0)?;
         let oa = pg::operator_info(ono)?;
         let sa = pg::make_or_copy(18, core::ptr::null_mut())?;
-        fd_set_batch(
-            sa,
-            [
-                (FD_SCALARARRAYOPEXPR_OPNO, ono),
-                (FD_SCALARARRAYOPEXPR_OPFUNCID, oa.function),
-                (FD_SCALARARRAYOPEXPR_USEOR, 1),
-                (FD_SCALARARRAYOPEXPR_ARGS, p2u(pg::list2(mv, arr_c)?)),
-            ],
-        );
+        fd_set(sa, FD_SCALARARRAYOPEXPR_OPNO, ono);
+        fd_set(sa, FD_SCALARARRAYOPEXPR_OPFUNCID, oa.function);
+        fd_set(sa, FD_SCALARARRAYOPEXPR_USEOR, 1);
+        fd_set_ptr(sa, FD_SCALARARRAYOPEXPR_ARGS, pg::list2(mv, arr_c)?);
         fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
         let cp = pg::copy_list(base_q)?;
         a.cohort = pg::append(cp, sa)?;
@@ -475,7 +452,7 @@ pub(crate) struct ScanKeys {
     pub(crate) root: *mut c_void,
     pub(crate) relation: *mut c_void,
     pub(crate) spec: *mut c_void,
-    pub(crate) keys: *mut sift_abi::PgList,
+    pub(crate) keys: *mut PgList,
     pub(crate) quals: *mut c_void,
     pub(crate) same_keys: u64,
 }

@@ -6,9 +6,13 @@ use crate::crt::errctx_extlock::{
     sift_rs_r3_extend_zeroed_to, sift_rs_r3_extend_zeroed_to_bas, sift_rs_r3_extension_lock,
     sift_rs_r3_extension_prepare,
 };
+use crate::crt::host::leaf::op_rt;
+use crate::crt::host::leaf::q;
 use crate::crt::memtrack::{
     CMemGrant, CMemTracker, sift_rs_r3_mem_alloc, sift_rs_r3_mem_commit, sift_rs_r3_mem_init,
 };
+#[cfg(feature = "testing")]
+use crate::crt::test::mem_leak;
 use crate::crt::{CLockRelId, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -45,22 +49,20 @@ pub(crate) fn sift_r3_host_hash_mem_limit() -> usize {
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_mcxt_reset(cx: *mut HostMemCtx) {
-    unsafe { crate::crt::host::leaf::q::mcxt_reset(cx) };
+    unsafe { q::mcxt_reset(cx) };
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(
     cx: *mut HostMemCtx,
     bytes: usize,
 ) -> *mut c_void {
-    unsafe {
-        crate::crt::host::leaf::q::mcxt_alloc_nooom(cx.cast(), bytes as i64) as usize as *mut c_void
-    }
+    unsafe { q::mcxt_alloc_nooom(cx.cast(), bytes as i64) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_memtrack_begin(t: *mut CMemTracker) {
     #[cfg(feature = "testing")]
     unsafe {
-        crate::crt::test::mem_leak::sift_memtrack_begin(t.cast())
+        mem_leak::sift_memtrack_begin(t.cast())
     };
     #[cfg(not(feature = "testing"))]
     let _ = t;
@@ -69,7 +71,7 @@ pub(crate) unsafe fn sift_r3_host_memtrack_begin(t: *mut CMemTracker) {
 pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize) {
     #[cfg(feature = "testing")]
     unsafe {
-        crate::crt::test::mem_leak::sift_memtrack_note(t.cast(), used)
+        mem_leak::sift_memtrack_note(t.cast(), used)
     };
     #[cfg(not(feature = "testing"))]
     let _ = (t, used);
@@ -313,7 +315,7 @@ pub(crate) unsafe fn sift_r3_host_check_put_problem_and_free(
     edata: *mut PgErrorData,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::crt::host::leaf::op_rt::check_put_prob(ck.cast(), edata, segment, err) }
+    unsafe { op_rt::check_put_prob(ck.cast(), edata, segment, err) }
 }
 pub(crate) unsafe fn sift_r3_host_check_rethrow_edata(
     edata: *mut PgErrorData,
@@ -328,12 +330,7 @@ pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::crt::host::leaf::op_rt::check_dispatch_rel(
-            ck.cast(),
-            u64::from(relid),
-            u64::from(heapallindexed),
-            err,
-        )
+        op_rt::check_dispatch_rel(ck.cast(), u64::from(relid), u64::from(heapallindexed), err)
     }
 }
 pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const PgErrorData) -> bool {
@@ -376,7 +373,7 @@ pub(crate) unsafe fn sift_crt_check_one(
 ) -> SiftStatus {
     st_try!(unsafe { sift_rs_r3_check_validate_max(max_problems, &mut *err) });
     unsafe {
-        crate::crt::host::leaf::op_rt::check_one_exec(
+        op_rt::check_one_exec(
             fcinfo.cast(),
             u64::from(relid),
             u64::from(heapallindexed),

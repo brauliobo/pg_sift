@@ -12,7 +12,7 @@ use crate::f2::scope::store::over::core::CSiftF2ScopeCell;
 use crate::host::agg_class_of_oid;
 use crate::scope::exec::run::core::meta_topk_in_reach_impl;
 use crate::scope::exec::run::pg::{
-    cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, f2s_pg_rel_op, pg_pfree,
+    EntityOp, cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, pg_pfree, relation_store_shape,
     scope_excl_cube_checked, scope_key_cube, scope_l2_find, scope_months_live_vec, scope_need,
     scope_root_ordinal_checked, scope_view, scube_free,
 };
@@ -35,23 +35,7 @@ pub(super) unsafe fn rel_schema_first(
     let (mut cols_p, mut first_p, mut indkey_p) =
         (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     crate::check_status(unsafe {
-        f2s_pg_rel_op(
-            3,
-            0,
-            is_table,
-            false,
-            rel,
-            ptr::null_mut(),
-            0,
-            0,
-            0,
-            &mut cols_p,
-            &mut first_p,
-            &mut indkey_p,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
+        relation_store_shape(is_table, rel, &mut cols_p, &mut first_p, &mut indkey_p, err)
     })?;
     Ok((cols_p.cast(), first_p.cast(), indkey_p.cast()))
 }
@@ -667,7 +651,7 @@ unsafe fn topn_collect_key(
             let st = unsafe {
                 f2s_pg_entity_op(
                     sc,
-                    0,
+                    EntityOp::KeyCubes,
                     0,
                     nb as u32,
                     ScopeSpanC::ALL,
@@ -715,7 +699,7 @@ pub(super) unsafe fn topn_multi(
         let (mut rings_ok, mut ring_u) = (false, 0u32);
         crate::check_status(f2s_pg_entity_op(
             sc,
-            14,
+            EntityOp::RingColumn,
             i64::from(sp.ring_col),
             0,
             ScopeSpanC::ALL,

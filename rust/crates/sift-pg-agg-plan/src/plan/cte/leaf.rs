@@ -8,9 +8,11 @@ use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::ir::ptr_u;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
+use crate::plan::host::snapshot;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::PgNode;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 
@@ -20,11 +22,6 @@ use sift_plan_ir::pg_ast::PgPtr;
 use crate::plan::host::client as ap_host;
 
 #[inline]
-fn u2p(v: u64) -> *mut c_void {
-    v as usize as *mut c_void
-}
-
-#[inline]
 pub fn child(node: PgPtr, field: u16) -> PgPtr {
     PgPtr {
         raw: ap_host::field_pointer(node.raw, field),
@@ -32,68 +29,79 @@ pub fn child(node: PgPtr, field: u16) -> PgPtr {
 }
 
 #[inline]
-pub fn fd_get(p: u64, id: u16) -> u64 {
-    ap_host::fd_get(u2p(p), id)
+pub fn fd_ptr<T>(p: *const T, id: u16) -> *mut c_void {
+    ap_host::fd_ptr(p.cast(), id)
 }
 
 #[inline]
-pub fn fd_set(p: u64, id: u16, v: u64) -> Result<(), SiftError> {
-    ap_host::fd_set(u2p(p), id, v);
+pub fn fd_set_ptr<T, U>(p: *mut T, id: u16, v: *mut U) -> Result<(), SiftError> {
+    ap_host::fd_set_ptr(p.cast(), id, v);
     Ok(())
 }
 
 #[inline]
-pub fn fd_addr(p: u64, id: u16) -> u64 {
-    ap_host::fd_addr(u2p(p), id) as usize as u64
+pub fn fd_get<T>(p: *const T, id: u16) -> u64 {
+    ap_host::fd_get(p.cast(), id)
 }
 
 #[inline]
-pub fn arr_get(base: u64, elem_sz: u64, idx: u64, signed: bool) -> u64 {
-    ap_host::arr_rw(u2p(base), elem_sz, idx, false, u64::from(signed))
+pub fn fd_set<T>(p: *mut T, id: u16, v: u64) -> Result<(), SiftError> {
+    ap_host::fd_set(p.cast(), id, v);
+    Ok(())
 }
 
 #[inline]
-pub fn arr_set(base: u64, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftError> {
-    ap_host::arr_rw(u2p(base), elem_sz, idx, true, val);
+pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
+    ap_host::fd_addr(p, id)
+}
+
+#[inline]
+pub fn arr_get(base: *mut c_void, elem_sz: u64, idx: u64, signed: bool) -> u64 {
+    ap_host::arr_rw(base, elem_sz, idx, false, u64::from(signed))
+}
+
+#[inline]
+pub fn arr_set(base: *mut c_void, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftError> {
+    ap_host::arr_rw(base, elem_sz, idx, true, val);
     Ok(())
 }
 
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.
 #[inline]
-pub fn node_tags(n: u64) -> (u32, u8, u8) {
-    let (raw, ast, plan, _, _) = ap_host::node_tags(u2p(n), false);
+pub fn node_tags(n: *mut c_void) -> (u32, u8, u8) {
+    let (raw, ast, plan, _, _) = ap_host::node_tags(n, false);
     (raw, ast, plan)
 }
 
 /// Compares two nullable NUL-terminated C string pointers without heap allocation.
 #[inline]
-pub fn cstr_eq_u64(a: u64, b: u64) -> bool {
+pub fn cstr_eq_u64(a: *mut c_void, b: *mut c_void) -> bool {
     if a == b {
         return true;
     }
-    let sa = if a == 0 {
+    let sa = if a.is_null() {
         &[][..]
     } else {
         // SAFETY: `a` is a valid NUL-terminated PG string pointer.
-        unsafe { CStr::from_ptr(a as usize as *const c_char) }.to_bytes()
+        unsafe { CStr::from_ptr(a.cast::<c_char>()) }.to_bytes()
     };
-    let sb = if b == 0 {
+    let sb = if b.is_null() {
         &[][..]
     } else {
         // SAFETY: `b` is a valid NUL-terminated PG string pointer.
-        unsafe { CStr::from_ptr(b as usize as *const c_char) }.to_bytes()
+        unsafe { CStr::from_ptr(b.cast::<c_char>()) }.to_bytes()
     };
     sa == sb
 }
 
 /// Compares a nullable NUL-terminated C string pointer against a Rust `&str` without allocation.
 #[inline]
-pub fn cstr_eq_str(a: u64, b: &str) -> bool {
-    if a == 0 {
+pub fn cstr_eq_str(a: *mut c_void, b: &str) -> bool {
+    if a.is_null() {
         return b.is_empty();
     }
     // SAFETY: `a` is a valid NUL-terminated PG string pointer.
-    unsafe { CStr::from_ptr(a as usize as *const c_char) }.to_bytes() == b.as_bytes()
+    unsafe { CStr::from_ptr(a.cast::<c_char>()) }.to_bytes() == b.as_bytes()
 }
 
 /// Reads a nullable C string pointer into an owned Rust `String`.
@@ -108,9 +116,12 @@ pub fn cstr_u64(p: u64) -> String {
 }
 
 /// Runs a closure with a temporary NUL-terminated C string pointer.
-pub fn with_cstr<T>(s: &str, f: impl FnOnce(u64) -> Result<T, SiftError>) -> Result<T, SiftError> {
+pub fn with_cstr<T>(
+    s: &str,
+    f: impl FnOnce(*mut PgNode) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
     let cs = CString::new(s).map_err(|_| SiftError::invalid("interior NUL in planner string"))?;
-    f(cs.as_ptr() as usize as u64)
+    f((cs.as_ptr().cast_mut().cast::<c_void>()).cast::<PgNode>())
 }
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
@@ -692,23 +703,23 @@ pub const PL_DEFAULT_COLLATION_OID: u32 = 100;
 pub const PL_FIRST_NORMAL_OID: u32 = 16384;
 
 #[inline]
-pub fn p_list_len(l: u64) -> usize {
-    ap_host::list_length(u2p(l).cast()) as usize
+pub fn p_list_len(l: *mut c_void) -> usize {
+    ap_host::list_length(l.cast()) as usize
 }
 
 #[inline]
-pub fn p_list_nth(l: u64, i: usize) -> u64 {
-    ap_host::list_ptr(u2p(l).cast(), i as i64)
+pub fn p_list_nth(l: *mut c_void, i: usize) -> *mut PgNode {
+    ap_host::list_ptr(l.cast(), i as i64).cast::<PgNode>()
 }
 
 #[inline]
-pub fn p_list_nth_int(l: u64, i: usize) -> i32 {
-    crate::plan::host::client::list_int(u2p(l).cast(), i as i64) as i32
+pub fn p_list_nth_int(l: *mut c_void, i: usize) -> i32 {
+    crate::plan::host::client::list_int(l.cast(), i as i64) as i32
 }
 
 #[inline]
-pub fn p_list_nth_oid(l: u64, i: usize) -> u32 {
-    crate::plan::host::client::list_oid(u2p(l).cast(), i as i64) as u32
+pub fn p_list_nth_oid(l: *mut c_void, i: usize) -> u32 {
+    crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
 }
 
 #[inline]
@@ -717,55 +728,55 @@ pub fn p_lappend(l: u64, v: u64) -> Result<u64, SiftError> {
 }
 
 #[inline]
-pub fn p_list_append_unique_ptr(l: u64, v: u64) -> Result<u64, SiftError> {
-    expressions::append_unique(pg_ptr(l), pg_ptr(v)).map(ptr_u)
+pub fn p_list_append_unique_ptr(l: *mut PgNode, v: u64) -> Result<*mut c_void, SiftError> {
+    expressions::append_unique(PgPtr::new(l), pg_ptr(v)).map(|p: PgPtr| p.raw.cast::<c_void>())
 }
 
 #[inline]
-pub fn p_list_member_ptr(l: u64, v: u64) -> bool {
-    ap_host::contains_ptr(pg_ptr(l).raw.cast(), pg_ptr(v).raw.cast()) != 0
+pub fn p_list_member_ptr(l: *mut PgNode, v: *mut PgNode) -> bool {
+    ap_host::contains_ptr(PgPtr::new(l).raw.cast(), PgPtr::new(v).raw.cast()) != 0
 }
 
 #[inline]
-pub fn p_list_free(l: u64) {
-    if l != 0 {
-        let _ = pg::free_list(l as *mut _);
+pub fn p_list_free(l: *mut c_void) {
+    if !l.is_null() {
+        let _ = pg::free_list(l);
     }
 }
 
 #[inline]
-pub fn p_bms_free(b: u64) {
-    if b != 0 {
-        let _ = pg::bms_free(b as *mut _);
+pub fn p_bms_free(b: *mut c_void) {
+    if !b.is_null() {
+        let _ = pg::bms_free(b);
     }
 }
 
 #[inline]
-pub fn p_bms_member(b: u64, x: i32) -> bool {
-    crate::plan::bridge::pg_ast::bms_member(pg_ptr(b), x)
+pub fn p_bms_member(b: *mut PgNode, x: i32) -> bool {
+    crate::plan::bridge::pg_ast::bms_member(PgPtr::new(b), x)
 }
 
 #[inline]
-pub fn p_bms_empty(b: u64) -> bool {
-    b == 0
+pub fn p_bms_empty(b: *mut c_void) -> bool {
+    b.is_null()
 }
 
 #[inline]
-pub fn p_bms_add(b: u64, x: i32) -> Result<u64, SiftError> {
-    expressions::bitmap_add(pg_ptr(b), x as u64).map(ptr_u)
+pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<u64, SiftError> {
+    expressions::bitmap_add(PgPtr::new(b), x as u64).map(ptr_u)
 }
 
-pub fn p_bms_members(b: u64) -> Vec<u32> {
-    crate::plan::bridge::pg_ast::bms_members(pg_ptr(b))
+pub fn p_bms_members(b: *mut PgNode) -> Vec<u32> {
+    crate::plan::bridge::pg_ast::bms_members(PgPtr::new(b))
 }
 
 #[inline]
-pub fn p_list_slice<'a>(l: u64) -> &'a [u64] {
-    ap_host::ptr_list_slice(u2p(l).cast())
+pub fn p_list_slice<'a>(l: *mut c_void) -> &'a [u64] {
+    ap_host::ptr_list_slice(l.cast())
 }
 
-pub fn p_list_vec(l: u64) -> Vec<u64> {
-    ap_host::ptr_list_vec(u2p(l).cast())
+pub fn p_list_vec(l: *mut c_void) -> Vec<u64> {
+    ap_host::ptr_list_vec(l.cast())
 }
 
 pub fn p_ptrs_to_list(ptrs: &[u64]) -> Result<u64, SiftError> {
@@ -773,21 +784,47 @@ pub fn p_ptrs_to_list(ptrs: &[u64]) -> Result<u64, SiftError> {
 }
 
 pub fn pg_is_18_plus() -> bool {
-    crate::plan::host::snapshot::immutable_tags().pg_version >= 180_000
+    snapshot::immutable_tags().pg_version >= 180_000
 }
 
-pub fn p_list_make2(a: u64, b: u64) -> Result<u64, SiftError> {
-    p_ptrs_to_list(&[a, b])
+pub fn p_list_make2(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
+    p_ptrs_to_list(&[(a) as usize as u64, b])
 }
 
-pub fn p_list_make3(a: u64, b: u64, c: u64) -> Result<u64, SiftError> {
-    p_ptrs_to_list(&[a, b, c])
+pub fn p_list_make3(a: *mut c_void, b: *mut c_void, c: *mut c_void) -> Result<u64, SiftError> {
+    p_ptrs_to_list(&[
+        (a) as usize as u64,
+        (b) as usize as u64,
+        (c) as usize as u64,
+    ])
 }
 
-pub fn p_list_make4(a: u64, b: u64, c: u64, d: u64) -> Result<u64, SiftError> {
-    p_ptrs_to_list(&[a, b, c, d])
+pub fn p_list_make4(
+    a: *mut c_void,
+    b: u64,
+    c: *mut c_void,
+    d: *mut c_void,
+) -> Result<u64, SiftError> {
+    p_ptrs_to_list(&[
+        (a) as usize as u64,
+        b,
+        (c) as usize as u64,
+        (d) as usize as u64,
+    ])
 }
 
-pub fn p_list_make5(a: u64, b: u64, c: u64, d: u64, e: u64) -> Result<u64, SiftError> {
-    p_ptrs_to_list(&[a, b, c, d, e])
+pub fn p_list_make5(
+    a: *mut c_void,
+    b: *mut c_void,
+    c: u64,
+    d: *mut c_void,
+    e: *mut c_void,
+) -> Result<u64, SiftError> {
+    p_ptrs_to_list(&[
+        (a) as usize as u64,
+        (b) as usize as u64,
+        c,
+        (d) as usize as u64,
+        (e) as usize as u64,
+    ])
 }

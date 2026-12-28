@@ -8,7 +8,7 @@ use crate::plan::scope::dim_compose::dimension_groups::{
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
     bms_add, bms_count, bms_free, bms_next, copy_obj, expr_eq, lappend, lappend_int, list_len,
-    list_nth, p2u, pg_alloc_typed, rel_at, u2p,
+    list_nth, pg_alloc_typed, rel_at, u2p,
 };
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
@@ -87,7 +87,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut c_void) ->
             let ng = plan.spec.ngroup_dims.max(0) as usize;
             let dgs = opt_slice(plan.spec.dim_groups, ng);
             for (i, dg) in dgs.iter().enumerate() {
-                if dg.join >= 0 && expr_eq(p2u(dg.expr), p2u(n))? {
+                if dg.join >= 0 && expr_eq(dg.expr, n)? {
                     slot = i as c_int;
                     return Ok(());
                 }
@@ -99,7 +99,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut c_void) ->
             let nd = plan.ndim_rels.max(0) as usize;
             let drs = opt_slice(plan.dim_rels, nd);
             for (k, dr) in drs.iter().enumerate() {
-                if scope_pg::relation(p2u(dr.rel), 0)?[0] as u32 == rid {
+                if scope_pg::relation_base(dr.rel)?.0 as u32 == rid {
                     let d = dim_rel_layout_dim(p, k as c_int)?;
                     if d >= 0 {
                         slot = register_dim_out_expr(p, k as c_int, d, n, true)?;
@@ -123,19 +123,19 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            let nbrels = bms_count(p2u(brels))?;
+            let nbrels = bms_count((brels) as usize as u64)?;
             if nbrels <= 2 {
                 return Ok(());
             }
             plan.ndim_rels = 0;
             plan.dim_rels = pg_alloc_typed::<CScopeDimRel>((nbrels - 2) as usize, true)?;
-            let fact_rid = scope_pg::relation(p2u(plan.fact), 0)?[0] as u32;
-            let pairs_rid = scope_pg::relation(p2u(plan.pairs), 0)?[0] as u32;
+            let fact_rid = scope_pg::relation_base(plan.fact)?.0 as u32;
+            let pairs_rid = scope_pg::relation_base(plan.pairs)?.0 as u32;
             let mut dim_relids = 0u64;
-            let mut r = bms_next(p2u(brels), -1)?;
+            let mut r = bms_next((brels) as usize as u64, -1)?;
             while r >= 0 {
                 if (r as u32) != fact_rid && (r as u32) != pairs_rid {
-                    let dr = u2p::<c_void>(rel_at(p2u(plan.root), r)?);
+                    let dr = rel_at(plan.root.cast(), r)?;
                     if !pext_topk_dim_rel_ok(plan.root, dr)? {
                         bms_free(dim_relids)?;
                         return Ok(());
@@ -143,9 +143,9 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                     let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) =
                         (false, 0i16, 0i16, 0u32, 0u32);
                     if !dim_join_edge(
-                        p2u(plan.root),
-                        p2u(plan.fact),
-                        p2u(dr),
+                        plan.root.cast(),
+                        plan.fact,
+                        dr,
                         &mut is_left,
                         &mut pk_att,
                         &mut fk_att,
@@ -171,9 +171,9 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                     plan.ndim_rels += 1;
                     dim_relids = bms_add(dim_relids, r)?;
                 }
-                r = bms_next(p2u(brels), r)?;
+                r = bms_next((brels) as usize as u64, r)?;
             }
-            ok = scope_facts_joininfo_ok(p2u(plan.root), p2u(plan.fact), dim_relids)?;
+            ok = scope_facts_joininfo_ok(plan.root.cast(), plan.fact, dim_relids)?;
             bms_free(dim_relids)?;
             Ok(())
         })();
@@ -201,31 +201,33 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
             let nd = plan.ndim_rels.max(0) as usize;
             for k in 0..nd {
                 let dr = opt_slice(plan.dim_rels, nd)[k];
-                if scope_pg::relation(p2u(dr.rel), 0)?[0] as u32 != rid {
+                if scope_pg::relation_base(dr.rel)?.0 as u32 != rid {
                     continue;
                 }
                 let d = dim_rel_layout_dim(p, k as c_int)?;
-                let nrefs = list_len(p2u(plan.spec.join_filter_refs))?;
+                let nrefs = list_len((plan.spec.join_filter_refs) as usize as u64)?;
                 if d < 0 || nrefs >= 0x7FFF {
                     return Ok(());
                 }
                 let dj = &mut opt_slice_mut(plan.spec.dim_joins, nd)[k];
-                let nflt = list_len(p2u(dj.filter_exprs))?;
+                let nflt = list_len((dj.filter_exprs) as usize as u64)?;
                 let mut slot = 0i32;
                 while slot < nflt {
-                    let e = list_nth(p2u(dj.filter_exprs), slot)?;
-                    if expr_eq(e, p2u(filter))? {
+                    let e =
+                        list_nth((dj.filter_exprs) as usize as u64, slot)? as usize as *mut c_void;
+                    if expr_eq(e, filter.cast_mut())? {
                         break;
                     }
                     slot += 1;
                 }
                 if slot == dj.nfilters {
-                    let cp = copy_obj(p2u(filter))?;
-                    dj.filter_exprs = u2p(lappend(p2u(dj.filter_exprs), cp)?);
+                    let cp = copy_obj((filter.cast_mut()) as usize as u64)?;
+                    dj.filter_exprs = u2p(lappend((dj.filter_exprs) as usize as u64, cp)?);
                     dj.nfilters += 1;
                     if dr.left {
-                        let ne = null_expr(p2u(plan.root), rid, p2u(filter))?;
-                        plan.dim_flt_null_exprs = u2p(lappend(p2u(plan.dim_flt_null_exprs), ne)?);
+                        let ne = null_expr(plan.root.cast(), rid, filter.cast_mut())?;
+                        plan.dim_flt_null_exprs =
+                            u2p(lappend((plan.dim_flt_null_exprs) as usize as u64, ne)?);
                     }
                 }
                 if (0..32).contains(&d) {
@@ -235,16 +237,19 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                 let mut rk = vec![0i32; nr];
                 let mut rs = vec![0i32; nr];
                 for i in 0..nr {
-                    let rf = list_nth(p2u(plan.spec.join_filter_refs), i as c_int)?;
-                    let (k_i, s_i) = pext_ref_pair(u2p(rf))?;
+                    let rf = list_nth((plan.spec.join_filter_refs) as usize as u64, i as c_int)?
+                        as usize as *mut c_void;
+                    let (k_i, s_i) = pext_ref_pair(rf)?;
                     rk[i] = k_i;
                     rs[i] = s_i;
                 }
                 let (_, is_new, fc) = encode_dim_join_filter(&rk, &rs, k as i32, slot, d);
                 if is_new {
-                    let pair = lappend_int(lappend_int(0, k as c_int)?, slot)?;
-                    plan.spec.join_filter_refs =
-                        u2p(lappend(p2u(plan.spec.join_filter_refs), pair)?);
+                    let pair = lappend_int(lappend_int(ptr::null_mut(), k as c_int)?, slot)?;
+                    plan.spec.join_filter_refs = u2p(lappend(
+                        (plan.spec.join_filter_refs) as usize as u64,
+                        (pair) as usize as u64,
+                    )?);
                 }
                 *fc_slot = fc;
                 ok = true;

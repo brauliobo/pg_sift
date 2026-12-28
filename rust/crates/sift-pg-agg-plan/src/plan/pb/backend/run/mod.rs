@@ -15,18 +15,20 @@ use crate::plan::cte::exports::{
     sift_cte_folded_query_cached, sift_cte_inlined, sift_cte_planner_replaces,
     sift_cte_prune_materialized_outputs, sift_cte_quals_ec_safe,
 };
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
-    pull_vars, read, struct_size,
+    SiftApArgs, arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, pull_vars, read,
+    struct_size,
 };
 use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{copy_string, read_fields};
+use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{invoke, pg};
 use crate::plan::ir::extract_grain::sift_agg_distinct_semi_scope;
 use crate::plan::order::latest::{sift_agg_first_value_distinct, sift_agg_window_cut};
-use crate::plan::pb::backend::{op_d, p2u, pb_cb, u2p};
+use crate::plan::pb::backend::{op_d, pb_cb, u2p};
 use crate::plan::pb::{sift_rs_pb_mut_step, sift_rs_pb_walk_step};
 use crate::plan::rewrites::flat::sift_agg_flat_decorrelate;
 use crate::plan::rewrites::pk_strip::sift_agg_pk_strip;
@@ -66,23 +68,18 @@ unsafe extern "C" {
     pub fn ExecCheckPermissions(rt: *mut c_void, pi: *mut c_void, erep: bool) -> bool;
 }
 pub fn fill_scope_rel(dst: *mut c_void, v: &SiftRsScopeRelView) -> Result<(), SiftError> {
-    let dup = |p: *const core::ffi::c_char| -> Result<u64, SiftError> {
+    let dup = |p: *const core::ffi::c_char| -> Result<*mut c_void, SiftError> {
         if p.is_null() {
-            Ok(0)
+            Ok(core::ptr::null_mut())
         } else {
-            Ok(p2u(copy_string(p.cast_mut().cast())?))
+            Ok(copy_string(p.cast_mut().cast())?)
         }
     };
-    fd_set_batch(
-        dst,
-        [
-            (FD_SIFTSCOPEREL_SCHEMA, dup(v.schema)?),
-            (FD_SIFTSCOPEREL_NAME, dup(v.name)?),
-            (FD_SIFTSCOPEREL_A, dup(v.a)?),
-            (FD_SIFTSCOPEREL_B, dup(v.b)?),
-        ],
-    );
-    fd_set(dst, FD_SIFTSCOPEREL_INDEX_NAME, dup(v.index_name)?);
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_SCHEMA, dup(v.schema)?);
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_NAME, dup(v.name)?);
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_A, dup(v.a)?);
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_B, dup(v.b)?);
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_INDEX_NAME, dup(v.index_name)?);
     Ok(())
 }
 pub unsafe extern "C" fn ap_pb_walk_tramp(
@@ -132,11 +129,10 @@ pub fn vars_within(
     Ok(bitmap(pg::ast_varnos(expr, root)?.cast()).subset(bitmap(relids)))
 }
 pub fn param_ids(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(invoke::call!(
-        crate::plan::pb::backend::sift_range::pull_paramids,
-        ptr_ptr,
-        p2u(expr)
-    )?))
+    Ok(invoke::ptr_ptr(
+        crate::plan::pb::backend::sift_range::pull_paramids as *mut c_void,
+        expr,
+    )?)
 }
 pub fn clause_vars(
     clauses: *mut sift_abi::PgList,
@@ -157,7 +153,7 @@ pub fn array_column_count(expr: *mut c_void) -> Result<u64, SiftError> {
     let mut columns = ptr::null_mut();
     let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
     for i in 0..list_length(vars.cast()) as i64 {
-        let var = list_ptr(vars.cast(), i);
+        let var = list_ptr(vars.cast(), i).cast::<c_void>();
         if pg::type_is_array(read::var_type(var) as u32)? != 0 {
             columns = pg::bms_add_member(columns, read::var_attno(var) as i64 - low)?;
         }
@@ -179,11 +175,11 @@ pub fn remap_columns(
     Ok(result)
 }
 pub fn sort_group_ref(target: *mut c_void, index: i64) -> u64 {
-    let refs = fd_get(target, FD_PATHTARGET_SORTGROUPREFS);
-    if refs == 0 {
+    let refs = fd_ptr(target, FD_PATHTARGET_SORTGROUPREFS);
+    if refs.is_null() {
         0
     } else {
-        arr_rw(u2p(refs), 4, index as u64, false, 0)
+        arr_rw(refs, 4, index as u64, false, 0)
     }
 }
 pub(crate) fn grouping_func(expr: *mut c_void, reference: u32) -> Result<*mut c_void, SiftError> {
@@ -192,8 +188,8 @@ pub(crate) fn grouping_func(expr: *mut c_void, reference: u32) -> Result<*mut c_
         let cp = pg::ast_copy(expr)?;
         let args = pg::list1(cp)?;
         let refs = pg::int_list(reference as i32 as i64)?;
-        fd_set(gf, FD_GROUPINGFUNC_ARGS, p2u(args));
-        fd_set(gf, FD_GROUPINGFUNC_REFS, p2u(refs));
+        fd_set_ptr(gf, FD_GROUPINGFUNC_ARGS, args);
+        fd_set_ptr(gf, FD_GROUPINGFUNC_REFS, refs);
         fd_set(gf, FD_GROUPINGFUNC_LOCATION, (-1i64) as u64);
         gf
     })
@@ -207,8 +203,8 @@ pub(crate) fn grouped_key(
         let h = pg::make_op(96, 16, 0, grouping, zero, 0, 0, 1)?;
         let cp = pg::ast_copy(key)?;
         u2p(crate::plan::bridge::ast_helpers::case_when_impl(
-            p2u(h),
-            p2u(cp),
+            (h) as usize as u64,
+            cp,
         )?)
     })
 }
@@ -222,19 +218,16 @@ pub(crate) fn copy_base_var(var: *mut c_void) -> Result<*mut c_void, SiftError> 
 }
 pub(crate) fn parameter_value(param: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok({
-        read_fields!(
-            param,
-            pt = FD_PARAM_PARAMTYPE,
-            pm = FD_PARAM_PARAMTYPMOD,
-            pc = FD_PARAM_PARAMCOLLID
-        );
+        let pt = fd_get(param, FD_PARAM_PARAMTYPE);
+        let pm = fd_get(param, FD_PARAM_PARAMTYPMOD);
+        let pc = fd_get(param, FD_PARAM_PARAMCOLLID);
         let ti = pg::type_layout(pt as u32)?;
         let (len, bv) = (ti.len, ti.byval != 0);
         let val = if pt == 25 || pt == 1043 || pt == 1042 {
             let ta = pg::text_datum(c"".as_ptr().cast_mut().cast())?;
             ta
         } else if pt == 2950 {
-            p2u(pg::alloc_zero(16)?)
+            (pg::alloc_zero(16)?) as usize as u64
         } else if pt == 1700 {
             let na = pg::numeric(0)?;
             na
@@ -247,12 +240,11 @@ pub(crate) fn parameter_value(param: *mut c_void) -> Result<*mut c_void, SiftErr
     })
 }
 pub(crate) fn append_bytes(buf: *mut c_void, bytes: &[u8]) -> Result<(), SiftError> {
-    invoke::call!(
-        appendBinaryStringInfo,
-        void_ptr_ptr_u32,
-        p2u(buf),
-        bytes.as_ptr() as u64,
-        bytes.len() as u64
+    invoke::void_ptr_ptr_u32(
+        appendBinaryStringInfo as *mut c_void,
+        buf,
+        bytes.as_ptr().cast_mut().cast(),
+        bytes.len() as u64,
     )?;
     Ok(())
 }

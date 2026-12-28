@@ -94,6 +94,14 @@ pub struct PgPtr {
 
 impl PgPtr {
     #[inline]
+    pub const fn new(raw: *mut sift_abi::PgNode) -> Self {
+        Self { raw }
+    }
+    #[inline]
+    pub const fn cast<T>(self) -> *mut T {
+        self.raw.cast()
+    }
+    #[inline]
     pub const fn is_null(self) -> bool {
         self.raw.is_null()
     }

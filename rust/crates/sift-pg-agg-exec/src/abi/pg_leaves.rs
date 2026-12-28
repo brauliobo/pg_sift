@@ -173,55 +173,111 @@ pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
     }
     Ok(r)
 }
-pub fn fast(op: u32, a0: u64, a1: u64, a2: u64) -> u64 {
-    let (p0, p1, p2) = (a0 as *mut c_void, a1 as *mut c_void, a2 as *mut c_void);
-    unsafe {
-        match op {
-            1 => sift_fast_parent(p0),
-            2 => sift_fast_owner(p0),
-            3 if a0 == 0 => sift_fast_lock_init(p1),
-            3 if a0 == 1 => sift_fast_lock_acquire(p1),
-            3 => sift_fast_lock_release(p1),
-            4 => sift_fast_barrier(),
-            5 => sift_fast_phase(a0),
-            6 if a1 == 0 => sift_fast_clear(p0),
-            6 => sift_fast_store(p0.cast()),
-            7 => sift_fast_length(p0),
-            8 => sift_fast_item(p0, a1),
-            9 => sift_fast_integer(p0, a1),
-            10 if a1 == 1 => sift_fast_window_tag(a0),
-            10 => sift_fast_tag(p0),
-            11 if a1 == 0 => sift_fast_mvcc(p0.cast()),
-            11 => sift_fast_disabled(p0),
-            12 => sift_fast_size(p0),
-            13 => sift_fast_string(p0),
-            14 => sift_fast_natts(p0),
-            15 if a0 == 0 => sift_fast_window_path(),
-            15 if a0 == 1 => sift_fast_window_plan(),
-            15 if a0 == 2 => sift_fast_topn_path(),
-            15 if a0 == 3 => sift_fast_topn_plan(),
-            15 => sift_fast_plan_state(p1),
-            16 if a1 == 0 => sift_fast_state(p0),
-            16 => sift_fast_set_state(p0, p2),
-            17 => sift_fast_tuple(p0, p1),
-            18 => sift_fast_scan(p0, p1),
-            19 => sift_fast_flags(p0),
-            21 => sift_fast_relation(p0, p1),
-            22 => sift_fast_workers(p0, p1),
-            23 => sift_fast_worker(p0, a1),
-            24 => sift_fast_estate(p0, p1),
-            20 if a1 == 1 => sift_fast_budget_join(p0, a2),
-            20 if a1 == 2 => sift_fast_budget_leave(p0, a2),
-            20 if a1 == 3 => sift_fast_budget_close(p0, a2),
-            20 => sift_fast_grant(p0),
-            _ => unreachable!(),
-        }
-    }
+pub fn fast_parent(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_parent(p0) }
 }
+pub fn fast_tag(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_tag(p0) }
+}
+pub fn fast_window_tag(a0: u64) -> u64 {
+    unsafe { sift_fast_window_tag(a0) }
+}
+pub fn fast_mvcc(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_mvcc(p0.cast()) }
+}
+pub fn fast_disabled(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_disabled(p0) }
+}
+pub fn fast_size(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_size(p0) }
+}
+pub fn fast_string(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_string(p0) }
+}
+pub fn fast_natts(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_natts(p0) }
+}
+pub fn fast_plan_state(p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_plan_state(p1) }
+}
+pub fn fast_state(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_state(p0) }
+}
+pub fn fast_set_state(p0: *mut c_void, p2: *mut c_void) -> u64 {
+    unsafe { sift_fast_set_state(p0, p2) }
+}
+pub fn fast_tuple(p0: *mut c_void, p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_tuple(p0, p1) }
+}
+pub fn fast_scan(p0: *mut c_void, p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_scan(p0, p1) }
+}
+pub fn fast_flags(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_flags(p0) }
+}
+pub fn fast_owner(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_owner(p0) }
+}
+pub fn fast_grant(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_grant(p0) }
+}
+pub fn fast_budget_join(p0: *mut c_void, a2: u64) -> u64 {
+    unsafe { sift_fast_budget_join(p0, a2) }
+}
+pub fn fast_budget_leave(p0: *mut c_void, a2: u64) -> u64 {
+    unsafe { sift_fast_budget_leave(p0, a2) }
+}
+pub fn fast_budget_close(p0: *mut c_void, a2: u64) -> u64 {
+    unsafe { sift_fast_budget_close(p0, a2) }
+}
+pub fn fast_relation(p0: *mut c_void, p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_relation(p0, p1) }
+}
+pub fn fast_workers(p0: *mut c_void, p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_workers(p0, p1) }
+}
+pub fn fast_worker(p0: *mut c_void, a1: u64) -> u64 {
+    unsafe { sift_fast_worker(p0, a1) }
+}
+pub fn fast_estate(p0: *mut c_void, p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_estate(p0, p1) }
+}
+pub fn fast_lock_init(p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_lock_init(p1) }
+}
+pub fn fast_lock_acquire(p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_lock_acquire(p1) }
+}
+pub fn fast_lock_release(p1: *mut c_void) -> u64 {
+    unsafe { sift_fast_lock_release(p1) }
+}
+pub fn fast_barrier() -> u64 {
+    unsafe { sift_fast_barrier() }
+}
+pub fn fast_phase(a0: u64) -> u64 {
+    unsafe { sift_fast_phase(a0) }
+}
+pub fn fast_clear(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_clear(p0) }
+}
+pub fn fast_store(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_store(p0.cast()) }
+}
+pub fn fast_length(p0: *mut c_void) -> u64 {
+    unsafe { sift_fast_length(p0) }
+}
+pub fn fast_item(p0: *mut c_void, a1: u64) -> u64 {
+    unsafe { sift_fast_item(p0, a1) }
+}
+
 /* ---- High-level safe-ish PG leaf helpers ---- */
 #[inline]
 pub fn p_u64<T>(p: *const T) -> u64 {
     p as usize as u64
+}
+#[inline]
+pub fn opaque<T>(p: *const T) -> *mut c_void {
+    p.cast_mut().cast()
 }
 #[inline]
 pub fn u64_p<T>(v: u64) -> *mut T {
@@ -249,11 +305,11 @@ pub fn mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
 }
 #[inline]
 pub fn mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    u64_p(fast(1, p_u64(cx), 0, 0))
+    u64_p(fast_parent(opaque(cx)))
 }
 #[inline]
 pub fn mcxt_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
-    u64_p(fast(2, p_u64(p), 0, 0))
+    u64_p(fast_owner(opaque(p)))
 }
 #[inline]
 pub fn is_parallel_worker() -> bool {
@@ -269,7 +325,7 @@ pub fn my_proc_pid() -> i32 {
 }
 #[inline]
 pub fn phase_visit(idx: u64) {
-    fast(5, idx, 0, 0);
+    fast_phase(idx);
 }
 pub use sift_pg_base::pg::check_interrupts;
 #[inline]
@@ -371,7 +427,7 @@ fn list_cell(l: *const sift_abi::PgList, i: i32) -> *mut pg::ListCell {
 }
 #[inline]
 pub fn node_tag(n: *const sift_abi::PgNode) -> u64 {
-    fast(10, p_u64(n), 0, 0)
+    fast_tag(opaque(n))
 }
 #[inline]
 pub fn node_fields(kind: u32, p: *const c_void) -> Result<[u64; 8], SiftError> {
@@ -438,8 +494,20 @@ pub fn mcxt_alloc_zeroed<T>(cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
     .cast::<T>())
 }
 #[inline]
-pub fn methods_ptr(kind: u64) -> *const c_void {
-    u64_p(fast(15, kind, 0, 0))
+pub fn window_path_methods() -> *const c_void {
+    u64_p(unsafe { sift_fast_window_path() })
+}
+#[inline]
+pub fn window_plan_methods() -> *const c_void {
+    u64_p(unsafe { sift_fast_window_plan() })
+}
+#[inline]
+pub fn topn_path_methods() -> *const c_void {
+    u64_p(unsafe { sift_fast_topn_path() })
+}
+#[inline]
+pub fn topn_plan_methods() -> *const c_void {
+    u64_p(unsafe { sift_fast_topn_plan() })
 }
 #[inline]
 pub fn pg_type_len_byval(typid: u32) -> Result<(i16, bool), SiftError> {

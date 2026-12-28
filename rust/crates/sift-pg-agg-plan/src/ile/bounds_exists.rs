@@ -1,10 +1,9 @@
 use super::native;
 use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
-use crate::guard::cstr_or_empty;
 use crate::hooks::pg_fields;
 use crate::ile::pg::{
     TAG_CUSTOM_PATH, TAG_NEST_PATH, cstr_ref, expr_type, list_len, list_nth, node_tag, nodes_equal,
-    ptr_u64, u64_ptr,
+    u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
@@ -12,7 +11,10 @@ use crate::plan::bridge::ast::{
     PgAstBridge, impl_lateral_keys_host_forward, impl_pg_ast_host_forward,
 };
 use crate::plan::host::client::bitmap;
+use crate::plan::join::pg::u64_p;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::exists_raise::{
@@ -33,10 +35,10 @@ pub fn int_op_overflows_impl(
     name: &str,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
+    rtable: *mut PgList,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
-    run_int_op_overflows(&h, name, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
+    run_int_op_overflows(&h, name, u64_p(args), u64_p(quals), u64_p(rtable))
 }
 pub fn int_const_in_impl(
     n: *mut c_void,
@@ -45,7 +47,7 @@ pub fn int_const_in_impl(
     null_ok: bool,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
-    run_int_const_in(&h, ptr_u64(n), lo, hi, null_ok)
+    run_int_const_in(&h, u64_p(n), lo, hi, null_ok)
 }
 pub unsafe extern "C" fn agg_int_const_in(n: *mut c_void, lo: i64, hi: i64, null_ok: bool) -> bool {
     ile_pg_entry!(false, { int_const_in_impl(n, lo, hi, null_ok) })
@@ -64,20 +66,20 @@ pub fn series_raises_impl(args: *mut c_void) -> Result<bool, SiftError> {
 }
 pub fn iso_date_cast_bounds_impl(c: *const c_void) -> Result<Option<(i32, i32, bool)>, SiftError> {
     let h = IleBoundsHost::new()?;
-    run_iso_date_cast_bounds(&h, ptr_u64(c))
+    run_iso_date_cast_bounds(&h, u64_p(c.cast_mut()))
 }
 pub fn interval_day_bounds_impl(
     n: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
+    rtable: *mut PgList,
+    queries: *mut PgList,
 ) -> Result<Option<(i64, i64)>, SiftError> {
     let h = IleBoundsHost::new()?;
-    run_interval_day_bounds(&h, ptr_u64(n), ptr_u64(rtable), ptr_u64(queries))
+    run_interval_day_bounds(&h, u64_p(n), u64_p(rtable), u64_p(queries))
 }
 pub unsafe extern "C" fn agg_interval_day_bounds(
     n: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
+    rtable: *mut PgList,
+    queries: *mut PgList,
     min_days: *mut i64,
     max_days: *mut i64,
 ) -> bool {
@@ -97,18 +99,18 @@ pub unsafe extern "C" fn agg_date_in_range(
     hi: i32,
     allow_inf: bool,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
+    rtable: *mut PgList,
 ) -> bool {
     ile_pg_entry!(false, {
         let h = IleBoundsHost::new()?;
         date_in_range_depth(
             &h,
-            ptr_u64(n),
+            u64_p(n),
             lo,
             hi,
             allow_inf,
-            ptr_u64(quals),
-            ptr_u64(rtable),
+            u64_p(quals),
+            u64_p(rtable),
             0,
         )
     })
@@ -119,33 +121,33 @@ pub fn time_in_range_impl(
     hi_us: i64,
     allow_inf: bool,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
+    rtable: *mut PgList,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
     run_time_in_range(
         &h,
-        ptr_u64(n),
+        u64_p(n),
         lo_us,
         hi_us,
         allow_inf,
-        ptr_u64(quals),
-        ptr_u64(rtable),
+        u64_p(quals),
+        u64_p(rtable),
     )
 }
 pub fn ts_arg_safe_in_quals_impl(
     ts_arg: *const c_void,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
+    rtable: *mut PgList,
+    queries: *mut PgList,
     check_hi: bool,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
     ts_safe_depth(
         &h,
-        ptr_u64(ts_arg),
-        ptr_u64(quals),
-        ptr_u64(rtable),
-        ptr_u64(queries),
+        u64_p(ts_arg.cast_mut()),
+        u64_p(quals),
+        u64_p(rtable),
+        u64_p(queries),
         check_hi,
         0,
     )
@@ -153,27 +155,27 @@ pub fn ts_arg_safe_in_quals_impl(
 pub fn extract_date_range_impl(
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
+    rtable: *mut PgList,
 ) -> Result<Option<(i64, i64)>, SiftError> {
     let h = IleBoundsHost::new()?;
-    run_extract_date_range(&h, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
+    run_extract_date_range(&h, u64_p(args), u64_p(quals), u64_p(rtable))
 }
 pub fn date_op_safe_impl(
     name: &str,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
+    rtable: *mut PgList,
+    queries: *mut PgList,
     ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
     run_date_op_safe(
         &h,
         name,
-        ptr_u64(args),
-        ptr_u64(quals),
-        ptr_u64(rtable),
-        ptr_u64(queries),
+        u64_p(args),
+        u64_p(quals),
+        u64_p(rtable),
+        u64_p(queries),
         ignore_bc_trunc,
     )
 }
@@ -188,19 +190,15 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
     let ni = list_len(inner.names.cast())?;
     let no = list_len(outer.names.cast())?;
     for i in 0..ni {
-        let iname = cstr_ref(
-            native::string_value_ptr((ptr_u64(list_nth(inner.names.cast(), i)?)) as *mut _)?.cast(),
-        );
+        let iname = cstr_ref(native::string_value_ptr(list_nth(inner.names.cast(), i)?)?.cast());
         let itype = crate::plan::host::client::list_oid(inner.types, i as i64) as u32;
         if itype == TEXTOID || itype == JSONBOID {
             continue;
         }
         let mut found = false;
         for j in 0..no {
-            let oname = cstr_ref(
-                native::string_value_ptr((ptr_u64(list_nth(outer.names.cast(), j)?)) as *mut _)?
-                    .cast(),
-            );
+            let oname =
+                cstr_ref(native::string_value_ptr(list_nth(outer.names.cast(), j)?)?.cast());
             let otype = crate::plan::host::client::list_oid(outer.types, j as i64) as u32;
             if oname == iname && otype == itype {
                 found = true;
@@ -216,19 +214,13 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
 fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
     let mut p = native::checked_ptr(
         2,
-        keys_root,
-        core::ptr::null_mut(),
-        0,
-        core::ptr::null_mut(),
+        keys_root as usize as *mut c_void,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
     )?;
     while !p.is_null() {
-        let w = native::checked_ptr(
-            0,
-            ptr_u64(p),
-            core::ptr::null_mut(),
-            0,
-            core::ptr::null_mut(),
-        )?;
+        let w = native::checked_ptr(0, p, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
         if w.is_null() {
             break;
         }
@@ -240,13 +232,7 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     if p.is_null() || node_tag(p)? != TAG_NEST_PATH {
         return Ok(false);
     }
-    let npw = native::checked_raw(
-        3,
-        ptr_u64(p),
-        core::ptr::null_mut(),
-        0,
-        core::ptr::null_mut(),
-    )?;
+    let npw = native::checked_raw(3, p, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
     if npw[0] != 0 || npw[1] != 0 {
         return Ok(false);
     }
@@ -255,23 +241,11 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     while !inn.is_null() {
         if node_tag(inn)? == BOUNDS_EXISTS_TAG_MEMOIZE_PATH {
             inn = u64_ptr(
-                native::checked_raw(
-                    3,
-                    ptr_u64(inn),
-                    core::ptr::null_mut(),
-                    0,
-                    core::ptr::null_mut(),
-                )?[0],
+                native::checked_raw(3, inn, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?[0],
             );
             continue;
         }
-        let w = native::checked_ptr(
-            0,
-            ptr_u64(inn),
-            core::ptr::null_mut(),
-            0,
-            core::ptr::null_mut(),
-        )?;
+        let w = native::checked_ptr(0, inn, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
         if w.is_null() {
             break;
         }
@@ -280,24 +254,14 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     if inn.is_null() || outer.is_null() {
         return Ok(false);
     }
-    let in_relids = native::checked_raw(
-        3,
-        ptr_u64(inn),
-        core::ptr::null_mut(),
-        0,
-        core::ptr::null_mut(),
-    )?[1];
-    let out_relids = native::checked_raw(
-        3,
-        ptr_u64(outer),
-        core::ptr::null_mut(),
-        0,
-        core::ptr::null_mut(),
-    )?[1];
-    if in_relids == 0 || out_relids == 0 {
+    let in_relids = native::checked_raw(3, inn, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?
+        [1] as usize as *mut sift_abi::PgBitmapset;
+    let out_relids =
+        native::checked_raw(3, outer, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?[1];
+    if in_relids.is_null() || out_relids == 0 {
         return Ok(false);
     }
-    Ok(bitmap(u64_ptr(in_relids)).membership() == BMS_SINGLETON
+    Ok(bitmap(in_relids).membership() == BMS_SINGLETON
         && native::bitmap_bool(in_relids, 1, u64::from(fn_rti))?
         && !native::bitmap_bool(out_relids, 1, u64::from(fn_rti))?)
 }
@@ -309,7 +273,7 @@ impl ExistsRaiseHost for IleExistsBridge {
         &mut self,
         kld_subroot: PgPtr,
     ) -> Result<(PgPtr, PgPtr, PgPtr, PgPtr), SiftError> {
-        let rw = fields::planner(kld_subroot);
+        let rw = fields::planner(kld_subroot as usize as *const c_void);
         if (rw[7] as i32) < 3 {
             return Ok((0, 0, 0, 0));
         }
@@ -320,14 +284,14 @@ impl ExistsRaiseHost for IleExistsBridge {
         if r1.is_null() || r2.is_null() {
             return Ok((0, 0, 0, 0));
         }
-        let s1 = fields::relation(ptr_u64(r1))[2];
-        let s2 = fields::relation(ptr_u64(r2))[2];
+        let s1 = fields::relation((r1).cast())[2];
+        let s2 = fields::relation((r2).cast())[2];
         if s1 == 0 || s2 == 0 {
             return Ok((0, 0, 0, 0));
         }
-        let s1_parse = fields::planner(s1)[1];
+        let s1_parse = fields::planner(s1 as usize as *const c_void)[1];
         let kld_tl = pg_fields::targets((rw[1]) as *const _);
-        Ok((s1, s2, s1_parse, kld_tl))
+        Ok((s1, s2, s1_parse, u64_p(kld_tl)))
     }
     fn planned_query_raises(&mut self, subroot: PgPtr) -> Result<bool, SiftError> {
         planned_query_may_raise_impl(u64_ptr(subroot))
@@ -355,10 +319,10 @@ impl ExistsRaiseHost for IleExistsBridge {
         buf.push(0);
         native::checked_bool(
             4,
-            root,
+            root as usize as *mut c_void,
             fact as *mut _,
-            arg,
-            (ptr_u64(buf.as_ptr())) as *mut _,
+            arg as usize as *mut c_void,
+            buf.as_ptr().cast_mut().cast::<c_void>(),
         )
     }
     fn elem_last_in_keys_plan(&mut self, keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
@@ -383,8 +347,8 @@ impl ExistsRaiseHost for IleExistsBridge {
                         let td_relid = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
                         let er1 = native::rte_ptr(root as *mut _, u64::from(elem_relid))?;
                         let er2 = native::rte_ptr(root as *mut _, u64::from(td_relid))?;
-                        let w1 = fields::rte(ptr_u64(er1));
-                        let w2 = fields::rte(ptr_u64(er2));
+                        let w1 = fields::rte((er1).cast());
+                        let w2 = fields::rte((er2).cast());
                         if w1[0] == RTE_FUNCTION
                             && w2[0] == RTE_FUNCTION
                             && ((w1[2] >> 16) & 1) == ((w2[2] >> 16) & 1)
@@ -397,13 +361,13 @@ impl ExistsRaiseHost for IleExistsBridge {
             let elem_has_quals = if s.elem.is_null() {
                 false
             } else {
-                let ew = fields::relation(ptr_u64(s.elem));
+                let ew = fields::relation((s.elem).cast());
                 ew[4] != 0 || ew[5] != 0
             };
             Ok(ExistsShapeSnap {
-                fact: ptr_u64(s.fact),
+                fact: u64_p(s.fact),
                 fact_relid,
-                elem: ptr_u64(s.elem),
+                elem: u64_p(s.elem),
                 elem_relid,
                 semi: s.semi,
                 elem_left: s.elem_left,
@@ -412,18 +376,18 @@ impl ExistsRaiseHost for IleExistsBridge {
                 same_srf: same,
                 elem_has_quals,
                 nmain: s.nmain as usize,
-                resid: ptr_u64(s.resid),
+                resid: u64_p(s.resid),
             })
         }
     }
     fn exists_dim_snap(&mut self, sh: PgPtr, d: usize) -> Result<ExistsDimSnap, SiftError> {
         let jd = unsafe { &(*u64_ptr::<CSiftAggJoinShape>(sh)).dim[d] };
         Ok(ExistsDimSnap {
-            rels: ptr_u64(jd.rels),
+            rels: u64_p(jd.rels),
             mode: jd.mode as i32,
             lateral: jd.lateral,
             closing: jd.closing,
-            on: ptr_u64(jd.on),
+            on: u64_p(jd.on),
             nkeys: jd.nkeys as usize,
         })
     }
@@ -436,8 +400,8 @@ impl ExistsRaiseHost for IleExistsBridge {
     ) -> Result<bool, SiftError> {
         let jd = unsafe { &(*u64_ptr::<CSiftAggJoinShape>(sh)).dim[d] };
         for k in 0..(jd.nkeys.max(0) as usize) {
-            let vnos = native::varnos_ptr(root as *mut _, (ptr_u64(jd.probe[k])) as *mut _)?;
-            if native::bitmap_bool(ptr_u64(vnos), 2, left_rels)? {
+            let vnos = native::varnos_ptr(root as *mut _, jd.probe[k].cast_mut())?;
+            if native::bitmap_bool(vnos, 2, left_rels)? {
                 return Ok(true);
             }
         }
@@ -453,18 +417,18 @@ impl ExistsRaiseHost for IleExistsBridge {
         }
         let rti = bitmap(u64_ptr(d.rels)).next(-1) as u64;
         let rte = native::rte_ptr(root as *mut _, rti)?;
-        let rw = fields::rte(ptr_u64(rte));
+        let rw = fields::rte((rte).cast());
         if rw[0] != RTE_VALUES {
             return Ok(false);
         }
-        let alias = native::rte_alias(ptr_u64(rte))?.cast::<c_char>();
+        let alias = native::rte_alias(u64_p(rte))?.cast::<c_char>();
         Ok(cstr_ref(alias) == Some("_sift_ub"))
     }
     fn is_test_dim_elem(&mut self, sh: PgPtr, rel: PgPtr) -> Result<bool, SiftError> {
         let tds = unsafe { (*u64_ptr::<CSiftAggJoinShape>(sh)).test_dims };
         for i in 0..list_len(tds.cast())? {
             let td = unsafe { &*list_nth(tds.cast(), i)?.cast::<CSiftAggExistsTestDim>() };
-            if ptr_u64(td.elem_rel) == rel {
+            if td.elem_rel == rel as usize as *mut c_void {
                 return Ok(true);
             }
         }
@@ -480,7 +444,13 @@ impl ExistsRaiseHost for IleExistsBridge {
         let riw = native::restriction_raw(ri as *mut _)?;
         let is_this = this_sp != 0
             && (riw[0] == this_sp
-                || native::checked(1, root, fact as *mut _, ri, core::ptr::null_mut())? == this_sp);
+                || native::checked(
+                    1,
+                    root as usize as *mut c_void,
+                    fact as *mut _,
+                    ri as usize as *mut c_void,
+                    ptr::null_mut(),
+                )? == this_sp);
         let is_clone = (riw[6] & 8) != 0;
         let pushed = (riw[6] & 4) != 0;
         Ok((is_this || is_clone, pushed, is_this, riw[1]))
@@ -526,12 +496,12 @@ pub fn sift_agg_keyed_dim_may_raise(
         let mut h = IleExistsBridge(PgAstBridge);
         keyed_dim_may_raise(
             &mut h,
-            ptr_u64(root),
-            ptr_u64(sh),
+            u64_p(root),
+            u64_p(sh),
             at.max(0) as usize,
-            ptr_u64(rels),
-            ptr_u64(kld_subroot),
-            ptr_u64(this_sp),
+            u64_p(rels.cast_mut()),
+            u64_p(kld_subroot),
+            u64_p(this_sp.cast_mut()),
             outer_resid_len.max(0) as usize,
         )
     })

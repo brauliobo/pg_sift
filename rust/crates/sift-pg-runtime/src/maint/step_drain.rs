@@ -45,6 +45,7 @@ use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_maint_step_set_cold_admitted, sift_rs_maint_step_set_lock_yielded,
     sift_rs_maint_step_uses_row_excl, sift_rs_maint_step_watch_add, sift_rs_maint_step_watch_list,
 };
+use sift_pg_base::guard;
 sift_pg_base::pg_backend_local! {
     pub(super) static VAC_HOOKED: Cell<bool> = const { Cell::new(false) };
     pub(super) static DRAIN_HOOKED: Cell<bool> = const { Cell::new(false) };
@@ -177,9 +178,9 @@ pub unsafe extern "C" fn sift_maint_relation_step(
             sift_maint_skip(SIFT_SKIP_QUARANTINED);
             return SIFT_MSTEP_DONE;
         }
-        let mut ti = [0u64; 6];
+        let mut ti = [ptr::null_mut::<c_void>(); 6];
         let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
-        let crash_nm = ti[2] as usize as *const c_char;
+        let crash_nm = ti[2].cast::<c_char>();
         if !crash_nm.is_null() {
             let cs = CStr::from_ptr(crash_nm).to_bytes();
             let rn = maintenance_reads::relation_get_relation_name(rel.cast());
@@ -381,8 +382,8 @@ pub unsafe fn sift_maint_classify_error(
             &mut skip,
             &mut step,
         );
-        sift_pg_base::guard::write_opt(skip_out, skip);
-        sift_pg_base::guard::write_opt(step_out, step);
+        guard::write_opt(skip_out, skip);
+        guard::write_opt(step_out, step);
         transient
     }
 }

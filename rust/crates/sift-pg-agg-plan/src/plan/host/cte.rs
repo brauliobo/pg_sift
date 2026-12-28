@@ -8,6 +8,7 @@ use crate::plan::host::inlines::{copy_string, host_op};
 use crate::plan::host::{inspect, operations, pg};
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 
 #[inline]
@@ -15,7 +16,7 @@ fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
 pub(crate) mod expressions;
-pub fn is_true(node: u64) -> bool {
+pub fn is_true(node: *mut core::ffi::c_void) -> bool {
     use ap_host::read;
     read::const_isnull(node) == 0
         && read::const_type(node) as u32 == sift_abi::pg::BOOLOID
@@ -38,8 +39,8 @@ pub fn operator_flags(oid: u64, ty: u64) -> Result<u64, SiftError> {
         oid < u64::from(sift_abi::pg::FIRST_NORMAL_OID) && info.volatility == u64::from(b'i');
     Ok(u64::from(immutable) | ((pg::join_support(oid, ty)?.flags & 3) << 1))
 }
-pub fn plan(a: &[u64]) -> Result<[u64; 8], SiftError> {
-    let mut out = [0u64; 8];
+pub fn plan(a: &[u64]) -> Result<[*mut PgNode; 8], SiftError> {
+    let mut out = [core::ptr::null_mut::<PgNode>(); 8];
     if a[0] == 11 {
         pg::attribute_statistics(u2p(a[1]), u2p(a[2]), a[3] as i64)?;
     } else {
@@ -61,20 +62,20 @@ pub fn plan(a: &[u64]) -> Result<[u64; 8], SiftError> {
         }
         operations::cte_host(&mut ap)?;
         match a[0] {
-            0 | 2 | 3 | 9 => out[0] = ap.p[0] as usize as u64,
+            0 | 2 | 3 | 9 => out[0] = (ap.p[0]).cast(),
             4 => {
-                out[0] = ap.p[0] as usize as u64;
-                out[1] = ap.p[1] as usize as u64;
+                out[0] = (ap.p[0]).cast();
+                out[1] = (ap.p[1]).cast();
             }
-            5 => out[0] = ap.u[0],
+            5 => out[0] = ap.u[0] as usize as *mut PgNode,
             6 => {
                 if a[2] == 2 {
-                    out[0] = ap.u[0];
-                    out[1] = ap.p[0] as usize as u64;
+                    out[0] = ap.u[0] as usize as *mut PgNode;
+                    out[1] = (ap.p[0]).cast();
                 } else if a[2] == 3 {
-                    out[0] = ap.p[0] as usize as u64;
-                    out[1] = ap.u[0];
-                    out[2] = ap.p[1] as usize as u64;
+                    out[0] = (ap.p[0]).cast();
+                    out[1] = ap.u[0] as usize as *mut PgNode;
+                    out[2] = (ap.p[1]).cast();
                 }
             }
             _ => {}
@@ -124,7 +125,7 @@ pub fn columns(a: &[u64]) -> Result<[u64; 8], SiftError> {
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
-            6 | 7 => out[0] = ap.p[0] as usize as u64,
+            6 | 7 => out[0] = (ap.p[0]) as usize as u64,
             _ => {}
         }
     }

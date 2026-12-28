@@ -1,47 +1,39 @@
-use super::p2u;
 use crate::abi::consts::ARRAY_SUBLINK;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{host_op, new_node};
+use crate::plan::host::inlines::new_node;
+use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, pg};
 use crate::plan::unnest::host::requests;
+use core::ffi::c_void;
+use core::ptr;
 use sift_host::SiftError;
 fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError> {
     let k = r.i32s[0];
     if op == 35 {
         match k {
             1 => {
-                let sl = pg::make_or_copy(19, core::ptr::null_mut())?;
-                fd_set_batch(
-                    sl,
-                    [
-                        (FD_SUBLINK_SUBLINKTYPE, u64::from(ARRAY_SUBLINK)),
-                        (FD_SUBLINK_SUBSELECT, p2u(r.arg1)),
-                        (FD_SUBLINK_LOCATION, i64::from(r.i32s[1]) as u64),
-                    ],
-                );
-                let sa = pg::make_or_copy(18, core::ptr::null_mut())?;
+                let sl = pg::make_or_copy(19, ptr::null_mut())?;
+                fd_set(sl, FD_SUBLINK_SUBLINKTYPE, u64::from(ARRAY_SUBLINK));
+                fd_set_ptr(sl, FD_SUBLINK_SUBSELECT, r.arg1);
+                fd_set(sl, FD_SUBLINK_LOCATION, i64::from(r.i32s[1]) as u64);
+                let sa = pg::make_or_copy(18, ptr::null_mut())?;
                 let oc = pg::operator_info(u64::from(r.u32s[0]))?;
                 let opfunc = oc.function;
                 let lhs = pg::ast_copy(r.arg0)?;
                 let args = pg::list2(lhs, sl)?;
-                fd_set_batch(
+                fd_set(sa, FD_SCALARARRAYOPEXPR_OPNO, u64::from(r.u32s[0]));
+                fd_set(sa, FD_SCALARARRAYOPEXPR_OPFUNCID, opfunc);
+                fd_set(sa, FD_SCALARARRAYOPEXPR_USEOR, 1);
+                fd_set(sa, FD_SCALARARRAYOPEXPR_INPUTCOLLID, u64::from(r.u32s[1]));
+                fd_set_ptr(sa, FD_SCALARARRAYOPEXPR_ARGS, args);
+                fd_set(
                     sa,
-                    [
-                        (FD_SCALARARRAYOPEXPR_OPNO, u64::from(r.u32s[0])),
-                        (FD_SCALARARRAYOPEXPR_OPFUNCID, opfunc),
-                        (FD_SCALARARRAYOPEXPR_USEOR, 1),
-                        (FD_SCALARARRAYOPEXPR_INPUTCOLLID, u64::from(r.u32s[1])),
-                    ],
-                );
-                fd_set_batch(
-                    sa,
-                    [
-                        (FD_SCALARARRAYOPEXPR_ARGS, p2u(args)),
-                        (FD_SCALARARRAYOPEXPR_LOCATION, i64::from(r.i32s[1]) as u64),
-                    ],
+                    FD_SCALARARRAYOPEXPR_LOCATION,
+                    i64::from(r.i32s[1]) as u64,
                 );
                 r.arg0 = sa;
             }
@@ -49,7 +41,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 let nt = new_node(
                     9,
                     [
-                        (FD_NULLTEST_ARG, p2u(r.arg0)),
+                        (FD_NULLTEST_ARG, (r.arg0) as usize as u64),
                         (FD_NULLTEST_NULLTESTTYPE, i64::from(r.i32s[1]) as u64),
                         (FD_NULLTEST_LOCATION, (-1i64) as u64),
                     ],
@@ -60,45 +52,35 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 let w = new_node(
                     12,
                     [
-                        (FD_CASEWHEN_EXPR, p2u(r.arg0)),
-                        (FD_CASEWHEN_RESULT, p2u(r.arg1)),
+                        (FD_CASEWHEN_EXPR, (r.arg0) as usize as u64),
+                        (FD_CASEWHEN_RESULT, (r.arg1) as usize as u64),
                     ],
                 )?;
-                let c = pg::make_or_copy(11, core::ptr::null_mut())?;
+                let c = pg::make_or_copy(11, ptr::null_mut())?;
                 let wl = pg::list1(w)?;
-                fd_set_batch(
-                    c,
-                    [
-                        (FD_CASEEXPR_CASETYPE, u64::from(r.u32s[0])),
-                        (FD_CASEEXPR_ARGS, p2u(wl)),
-                        (FD_CASEEXPR_DEFRESULT, p2u(r.arg2)),
-                    ],
-                );
+                fd_set(c, FD_CASEEXPR_CASETYPE, u64::from(r.u32s[0]));
+                fd_set_ptr(c, FD_CASEEXPR_ARGS, wl);
+                fd_set_ptr(c, FD_CASEEXPR_DEFRESULT, r.arg2);
                 r.arg0 = c;
             }
             4 => {
-                let rtr = pg::make_or_copy(3, core::ptr::null_mut())?;
+                let rtr = pg::make_or_copy(3, ptr::null_mut())?;
                 fd_set(rtr, FD_RANGETBLREF_RTINDEX, u64::from(r.u32s[0]));
                 r.arg0 = rtr;
             }
             5 => {
-                let rte = pg::make_or_copy(2, core::ptr::null_mut())?;
+                let rte = pg::make_or_copy(2, ptr::null_mut())?;
                 fd_set_batch(
                     rte,
                     [
                         (FD_RANGETBLENTRY_RTEKIND, 1), // RTE_SUBQUERY
-                        (FD_RANGETBLENTRY_ALIAS, p2u(r.arg0)),
-                        (FD_RANGETBLENTRY_EREF, p2u(r.arg1)),
+                        (FD_RANGETBLENTRY_ALIAS, (r.arg0) as usize as u64),
+                        (FD_RANGETBLENTRY_EREF, (r.arg1) as usize as u64),
                         (FD_RANGETBLENTRY_LATERAL, 1),
                     ],
                 );
-                fd_set_batch(
-                    rte,
-                    [
-                        (FD_RANGETBLENTRY_INFROMCL, 1),
-                        (FD_RANGETBLENTRY_SUBQUERY, p2u(r.arg2)),
-                    ],
-                );
+                fd_set(rte, FD_RANGETBLENTRY_INFROMCL, 1);
+                fd_set_ptr(rte, FD_RANGETBLENTRY_SUBQUERY, r.arg2);
                 r.arg0 = rte;
             }
             _ => {}
@@ -122,21 +104,21 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 );
             }
             if r.i32s[4] == 1 {
-                fd_set(r.arg0, FD_VAR_VARNULLINGRELS, 0);
+                fd_set_ptr(r.arg0, FD_VAR_VARNULLINGRELS, ptr::null_mut::<c_void>());
             } else if r.i32s[4] == 2 {
                 let cur = field_pointer(r.arg0, FD_VAR_VARNULLINGRELS);
                 let nw = pg::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
-                fd_set(r.arg0, FD_VAR_VARNULLINGRELS, p2u(nw));
+                fd_set_ptr(r.arg0, FD_VAR_VARNULLINGRELS, nw);
             }
         }
         2 => {
             if r.u32s[0] > 0 {
                 let cur = field_pointer(r.arg0, FD_PLACEHOLDERVAR_PHNULLINGRELS);
                 let nw = pg::bms_del_member(cur, i64::from(r.u32s[0] as i32))?;
-                fd_set(r.arg0, FD_PLACEHOLDERVAR_PHNULLINGRELS, p2u(nw));
+                fd_set_ptr(r.arg0, FD_PLACEHOLDERVAR_PHNULLINGRELS, nw);
             }
             if !r.arg1.is_null() {
-                fd_set(r.arg0, FD_PLACEHOLDERVAR_PHEXPR, p2u(r.arg1));
+                fd_set_ptr(r.arg0, FD_PLACEHOLDERVAR_PHEXPR, r.arg1);
             }
         }
         3 => {
@@ -147,29 +129,29 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 fd_set(r.arg0, FD_OPEXPR_OPFUNCID, u64::from(r.u32s[1]));
             }
             if !r.arg1.is_null() {
-                fd_set(r.arg0, FD_OPEXPR_ARGS, p2u(r.arg1));
+                fd_set_ptr(r.arg0, FD_OPEXPR_ARGS, r.arg1);
             }
         }
         4 => {
             let args = field_pointer(r.arg0, FD_SCALARARRAYOPEXPR_ARGS);
             crate::plan::host::client::list_replace(args.cast(), 0, r.arg1);
         }
-        5 => fd_set(r.arg0, FD_BOOLEXPR_ARGS, p2u(r.arg1)),
-        6 => fd_set(r.arg0, FD_NULLTEST_ARG, p2u(r.arg1)),
+        5 => fd_set_ptr(r.arg0, FD_BOOLEXPR_ARGS, r.arg1),
+        6 => fd_set_ptr(r.arg0, FD_NULLTEST_ARG, r.arg1),
         7 => {
-            fd_set(r.arg0, FD_AGGREF_AGGFILTER, p2u(r.arg1));
+            fd_set_ptr(r.arg0, FD_AGGREF_AGGFILTER, r.arg1);
             if !r.arg2.is_null() {
                 let args = field_pointer(r.arg0, FD_AGGREF_ARGS);
                 let tle = list_node(args.cast(), 0).cast();
-                fd_set(tle, FD_TARGETENTRY_EXPR, p2u(r.arg2));
+                fd_set_ptr(tle, FD_TARGETENTRY_EXPR, r.arg2);
             }
         }
         8 => {
             for (flag, field, value) in [
-                (1, FD_QUERY_JOINTREE, p2u(r.arg1)),
+                (1, FD_QUERY_JOINTREE, (r.arg1) as usize as u64),
                 (2, FD_QUERY_HASSUBLINKS, u64::from(r.i32s[2] != 0)),
-                (4, FD_QUERY_TARGETLIST, p2u(r.arg2)),
-                (8, FD_QUERY_LIMITCOUNT, p2u(r.arg3)),
+                (4, FD_QUERY_TARGETLIST, (r.arg2) as usize as u64),
+                (8, FD_QUERY_LIMITCOUNT, (r.arg3) as usize as u64),
             ] {
                 if r.i32s[1] & flag != 0 {
                     fd_set(r.arg0, field, value);
@@ -177,7 +159,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
             }
             if (r.i32s[1] & 16) != 0 {
                 let jt = field_pointer(r.arg0, FD_QUERY_JOINTREE);
-                fd_set(jt, FD_FROMEXPR_QUALS, p2u(r.arg4));
+                fd_set_ptr(jt, FD_FROMEXPR_QUALS, r.arg4);
             }
         }
         9 => {
@@ -195,7 +177,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
                 fd_set(r.arg0, FD_RANGETBLENTRY_JOINTYPE, r.i32s[4] as u32 as u64);
             }
         }
-        10 => fd_set(r.arg0, FD_JOINEXPR_QUALS, p2u(r.arg1)),
+        10 => fd_set_ptr(r.arg0, FD_JOINEXPR_QUALS, r.arg1),
         11 => {
             let args = field_pointer(r.arg0, FD_OPEXPR_ARGS);
             crate::plan::host::client::list_replace(args.cast(), 0, r.arg1);
@@ -672,14 +654,14 @@ impl requests::Strategies {
 impl requests::WorkLimit {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let settings = crate::plan::host::snapshot::plan_limits();
+        let settings = snapshot::plan_limits();
         r.u64s[0] = settings.in_elems;
         Ok(r)
     }
 }
 impl requests::PlannerSettings {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
-        let settings = crate::plan::host::snapshot::planner_settings();
+        let settings = snapshot::planner_settings();
         let mut r = Self::default();
         r.f64s[..2].copy_from_slice(&[settings.operator_cost, settings.tuple_cost]);
         r.i64s[0] = settings.work_mem;
@@ -713,7 +695,7 @@ impl requests::Selectivity {
             r.arg1,
             i64::from(r.i32s[0]),
             i64::from(r.i32s[1]),
-            core::ptr::null_mut(),
+            ptr::null_mut(),
         )?;
         r.f64s[0] = a;
         Ok(r)

@@ -34,6 +34,9 @@ use sift_host::SiftError;
 use sift_pg_agg_plan::plan::maint::entry::promote_locked;
 use sift_pg_agg_plan::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
 use sift_pg_agg_plan::plan::maint::step::sift_maint_step_cold_admitted;
+use sift_pg_base::pg::externs;
+use sift_pg_base::pg::mcxt;
+use sift_pg_base::sys;
 use sift_pg_f2_storage::storage::common::{pg_alloc_cur, pg_mcxt_delete};
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -116,7 +119,7 @@ struct Scratch256([u8; 256]);
 fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(), SiftError> {
     pg::QuarantineRun {
         arg0: index,
-        arg1: core::ptr::from_mut(state).cast(),
+        arg1: ptr::from_mut(state).cast(),
         number1: kind,
         ..Default::default()
     }
@@ -124,7 +127,7 @@ fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(),
 }
 fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
     let mut ca = pg::MemAllocsetCreate {
-        arg0: unsafe { sift_pg_base::pg::mcxt::mcxt_current() }.cast(),
+        arg0: unsafe { mcxt::mcxt_current() }.cast(),
         arg1: (ptr::null_mut::<c_void>()),
         arg2: (c"sift index vacuum".as_ptr().cast_mut()).cast(),
         ..Default::default()
@@ -145,7 +148,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             let bd = &mut *arg.cast::<CBulkDelete>();
             let (index, report_prog, removed) = (
                 (*bd.info).index,
-                sift_pg_base::sys::pg_ivinfo_report_progress(bd.info.cast()),
+                sys::pg_ivinfo_report_progress(bd.info.cast()),
                 (*bd.stats).tuples_removed,
             );
             let (cx, old) = vac_alloc_switch_ctx()?;
@@ -240,7 +243,7 @@ pub unsafe extern "C" fn sift_mops_bulkdelete(
             stats,
             callback,
             callback_state,
-            caller: unsafe { sift_pg_base::pg::externs::CurrentResourceOwner },
+            caller: unsafe { externs::CurrentResourceOwner },
         };
         quarantine_run(unsafe { (*info).index.cast() }, 0, &mut bd)
     });
@@ -595,7 +598,7 @@ pub unsafe extern "C" fn sift_vacuum_defer(
     arg: *const c_void,
 ) -> bool {
     sift_vacuum_snapshot_blocked()
-        && !unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() }
+        && !unsafe { externs::sift_pg_is_parallel_worker() }
         && owe(info, space, arg)
 }
 fn online_shrink_impl(

@@ -390,7 +390,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                         view_buf.as_mut_ptr().cast(),
                         remove_ptr.cast_mut().cast(),
                         nr as u64,
-                        ptr::from_ref(&reads) as usize as u64,
+                        (ptr::from_ref(&reads).cast_mut().cast::<c_void>()) as usize as u64,
                         errp,
                     );
                     return_on_error!(errp, ptr::null());

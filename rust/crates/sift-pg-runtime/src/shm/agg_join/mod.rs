@@ -1,3 +1,8 @@
+use crate::shm::agg_join::ext::dg;
+use crate::shm::agg_join::ext::pairs;
+use crate::shm::agg_join::ext::rels;
+use crate::shm::agg_join::ext::ro;
+use crate::shm::agg_join::ext::seed;
 pub use sift_pg_agg_abi::sys::shm_agg_join::PgExtCb;
 pub mod exports;
 pub mod ext;
@@ -5,7 +10,6 @@ pub(crate) mod pg;
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::agg_join::host::JoinHost;
-use sift_col_api::agg_join::run_entry;
 use sift_host::SiftError;
 pub unsafe fn invoke_ext(
     cb: PgExtCb,
@@ -49,6 +53,9 @@ pub(crate) enum JoinExtCtx {
         fn_ptr: fn(u64, u64, u64) -> Result<bool, SiftError>,
     },
 }
+pub(crate) const HOST: PgJoinHost = PgJoinHost {
+    ctx: JoinExtCtx::None,
+};
 pub(crate) struct PgJoinHost {
     pub ctx: JoinExtCtx,
 }
@@ -68,43 +75,39 @@ impl JoinHost for PgJoinHost {
         io_u8: &mut [u8],
     ) -> Result<[u64; 4], Self::Error> {
         match op {
-            121..=125 => crate::shm::agg_join::ext::rels::handle_rels_ext(op, a, b, c),
+            121..=125 => rels::handle_rels_ext(op, a as usize as *mut c_void, b, c),
             160..=169 => {
-                crate::shm::agg_join::ext::rels::handle_period_ext(self.ctx, op, a, b, c, in_u64)
+                rels::handle_period_ext(self.ctx, op, a as usize as *mut c_void, b, c, in_u64)
             }
-            180..=191 => crate::shm::agg_join::ext::pairs::handle_pairs_ext(op, a, b, c, in_u64),
-            200..=212 => crate::shm::agg_join::ext::seed::handle_seed_ext(op, a, b, c, in_u64),
-            220..=226 => {
-                crate::shm::agg_join::ext::rels::handle_td_ext(op, a, b, c, in_u64, in_i32, io_u8)
-            }
-            240..=255 => crate::shm::agg_join::ext::ro::handle_ro_ext(op, a, b, c, in_u64),
-            260..=269 => {
-                crate::shm::agg_join::ext::pairs::handle_jp_ext(op, a, b, c, in_u64, in_i32)
-            }
-            280..=288 => {
-                crate::shm::agg_join::ext::dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8)
-            }
-            300..=307 => {
-                crate::shm::agg_join::ext::seed::handle_er_ext(op, a, b, c, in_u64, in_i32)
-            }
-            _ => crate::shm::agg_join::pg::handle_shared_ext(self.ctx, op, a, b, c, in_u64, in_i32),
+            180..=191 => pairs::handle_pairs_ext(
+                op,
+                a as usize as *mut c_void,
+                b as usize as *mut c_void,
+                c,
+                in_u64,
+            ),
+            200..=212 => seed::handle_seed_ext(op, a as usize as *mut c_void, b, c, in_u64),
+            220..=226 => rels::handle_td_ext(op, a, b, c, in_u64, in_i32, io_u8),
+            240..=255 => ro::handle_ro_ext(op, a as usize as *mut c_void, b, c, in_u64),
+            260..=269 => pairs::handle_jp_ext(op, a, b, c, in_u64, in_i32),
+            280..=288 => dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
+            300..=307 => seed::handle_er_ext(
+                op,
+                a as usize as *mut c_void,
+                b as usize as *mut c_void,
+                c,
+                in_u64,
+                in_i32,
+            ),
+            _ => crate::shm::agg_join::pg::handle_shared_ext(
+                self.ctx,
+                op,
+                a as usize as *mut c_void,
+                b as usize as *mut c_void,
+                c,
+                in_u64,
+                in_i32,
+            ),
         }
     }
-}
-pub(crate) fn run_join_ctx(
-    entry: u32,
-    ctx: JoinExtCtx,
-    args: &[u64],
-    out: &mut [u64],
-) -> Result<(), SiftError> {
-    let host = PgJoinHost { ctx };
-    run_entry(&host, entry, args, out)
-}
-pub(crate) fn run_join(entry: u32, args: &[u64], out: &mut [u64]) -> Result<(), SiftError> {
-    run_join_ctx(entry, JoinExtCtx::None, args, out)
-}
-pub fn call_join(entry: u32, args: &[u64]) -> Result<u64, SiftError> {
-    let mut ov = [0u64; 1];
-    run_join(entry, args, &mut ov)?;
-    Ok(ov[0])
 }

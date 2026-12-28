@@ -1,5 +1,6 @@
 use crate::abi::pg_leaves::check_interrupts;
-use crate::abi::pg_leaves::{c_try, fast, p_u64, u64_p};
+use crate::abi::pg_leaves::opaque;
+use crate::abi::pg_leaves::{c_try, fast_scan, u64_p};
 use crate::abi::pg_sys::lappend;
 use crate::abi::spec::CSiftAggSpec;
 use crate::common::{pg_bms_count, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
@@ -290,7 +291,7 @@ unsafe fn part_prune_keep_all_rs(
                 let (enabled, plan, rels, array) = {
                     let opt = crate::abi::pg_leaves::list_nth_ptr(prune_opt.cast(), idx as c_int);
                     let mut css_i = [0u64; 9];
-                    let _ = fast(18, p_u64(ps), p_u64(css_i.as_mut_ptr()), 0);
+                    let _ = fast_scan(opaque(ps), opaque(css_i.as_mut_ptr()));
                     let params = u64_p::<c_void>(css_i[7]);
                     let mut guard = false;
                     let nt = crate::abi::pg_leaves::list_nth_ptr(opt.cast(), 0);

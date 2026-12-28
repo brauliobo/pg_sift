@@ -3,15 +3,20 @@ use crate::ile::keys_src::sift_agg_rel_scannable;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
-    leaf_q, list_len, list_nth, node_kind, pg_str_eq_ci, strip_relabel_node,
+    agg_plan_fields, agg_plan_seed_fields, allow_batches, const_fields, cte_fields,
+    func_expr_fields, group_by_distinct, list_len, list_nth, node_kind, pg_str_eq_ci,
+    planner_fields, query_fields, range_table_fields, relation_fields, rte_inherits,
+    starts_with_const, strip_relabel_node, sublink_is_any_or_exists, var_fields,
 };
 use crate::plan::ir::extract::*;
+use crate::plan::join::pg::u64_p;
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::normalize::{
     sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{DATEOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 /* ---- 3. Calendar Grain & date_trunc Extraction ---- */
@@ -53,7 +58,7 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
     let k = node_kind(n);
     if k == 3 {
         let mut fi = [0u64; 5];
-        let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
+        let _ = func_expr_fields(n, fi.as_mut_ptr().cast());
         let fid = fi[0] as u32;
         let args = fi[4] as usize as *const sift_abi::PgList;
         let nargs = list_len(args.cast());
@@ -170,7 +175,7 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
         return Ok(None);
     }
     let mut vi = [0u64; 6];
-    let _ = leaf_q(2, n, vi.as_mut_ptr().cast(), 3);
+    let _ = var_fields(n, vi.as_mut_ptr().cast());
     let vartype = vi[3] as u32;
     if (vi[0] as u32) != relid
         || (vi[2] as u32) != 0
@@ -225,7 +230,7 @@ fn const_text_eq(node: *const c_void, expected: &str) -> Result<bool, SiftError>
         return Ok(false);
     }
     let mut c = [0u64; 4];
-    let _ = leaf_q(2, node, c.as_mut_ptr().cast(), 0);
+    let _ = const_fields(node, c.as_mut_ptr().cast());
     if c[0] != 0 || (c[1] as u32) != TEXTOID {
         return Ok(false);
     }
@@ -245,7 +250,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_unit(
         return false;
     }
     let mut c = [0u64; 4];
-    let _ = leaf_q(2, node, c.as_mut_ptr().cast(), 0);
+    let _ = const_fields(node, c.as_mut_ptr().cast());
     if c[0] != 0 || (c[1] as u32) != TEXTOID {
         return false;
     }
@@ -271,9 +276,9 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
     let mut out: *const c_void = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
         let mut fi = [0u64; 5];
-        let _ = leaf_q(2, expr, fi.as_mut_ptr().cast(), 1);
+        let _ = func_expr_fields(expr, fi.as_mut_ptr().cast());
         let fid = fi[0] as u32;
-        let args = fi[4] as usize as *const sift_abi::PgList;
+        let args = fi[4] as usize as *const PgList;
         let nargs = list_len(args.cast());
         let mut src = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT
             && nargs == 3
@@ -287,9 +292,9 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
         };
         if node_kind(src) == 3 {
             let mut cfi = [0u64; 5];
-            let _ = leaf_q(2, src, cfi.as_mut_ptr().cast(), 1);
+            let _ = func_expr_fields(src, cfi.as_mut_ptr().cast());
             let cfid = cfi[0] as u32;
-            let cargs = cfi[4] as usize as *const sift_abi::PgList;
+            let cargs = cfi[4] as usize as *const PgList;
             if cfid == F_TIMESTAMP_DATE {
                 src = list_nth(cargs.cast(), 0);
             } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ
@@ -301,7 +306,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
         let unit_node = list_nth(args.cast(), 0);
         if node_kind(unit_node) == 2 {
             let mut uc = [0u64; 4];
-            let _ = leaf_q(2, unit_node, uc.as_mut_ptr().cast(), 0);
+            let _ = const_fields(unit_node, uc.as_mut_ptr().cast());
             if uc[0] == 0 && (uc[1] as u32) == TEXTOID {
                 let mut a = planner::TextDatumGetCstring::default();
                 a.value0 = uc[2];
@@ -331,7 +336,7 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
         ga.execute()?;
         let groups = ga.value0 as usize as *mut c_void;
         let mut pi = [0u64; 16];
-        let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 0);
+        let _ = agg_plan_fields(p, pi.as_mut_ptr().cast());
         if pi[2] != 0 {
             let mut a = planner::AggPlanIndex::default();
             a.arg0 = p;
@@ -355,11 +360,11 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
             return Ok(());
         }
         let mut wi = [0u64; 11];
-        let _ = leaf_q(6, p, wi.as_mut_ptr().cast(), 1);
+        let _ = agg_plan_seed_fields(p, wi.as_mut_ptr().cast());
         if wi[10] != AGG_REFUSE_WHERE {
             return Ok(());
         }
-        let _ = leaf_q(6, p, ptr::null(), 2);
+        let _ = allow_batches(p);
         ca.execute()?;
         ok = ca.value0 != 0;
         Ok(())
@@ -374,7 +379,7 @@ pub unsafe extern "C" fn sift_agg_compile_fact(
     ix: *mut c_void,
     extra: *mut c_void,
     spec: *mut c_void,
-    scan_tlist: *mut *mut sift_abi::PgList,
+    scan_tlist: *mut *mut PgList,
 ) -> bool {
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
@@ -400,19 +405,19 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
     output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
     crate::plan::bridge::support::pg_call(|| {
-        let mut ri = [0u64; 5];
-        let _ = leaf_q(4, root.cast(), ri.as_mut_ptr().cast(), 3);
-        let q = ri[0] as usize as *const c_void;
-        let mut qi = [0u64; 8];
-        let _ = leaf_q(4, q, qi.as_mut_ptr().cast(), 0);
-        let fl = qi[1];
+        let mut ri = [ptr::null_mut::<c_void>(); 5];
+        let _ = planner_fields(root.cast(), ri.as_mut_ptr().cast());
+        let q = ri[0].cast_const();
+        let mut qi = [ptr::null_mut::<PgList>(); 8];
+        let _ = query_fields(q, qi.as_mut_ptr().cast());
+        let fl = u64_p(qi[1]);
         if (fl & 64) == 0
             || (fl & 2048) != 0
             || (fl & 1024) != 0
             || (fl & 8192) != 0
             || (fl & 32) != 0
             || (fl & 128) != 0
-            || ri[4] == 0
+            || ri[4].is_null()
         {
             return Ok(());
         }
@@ -421,8 +426,8 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
         sa.arg1 = output_rel.cast();
         sa.execute()?;
         let mut keys: *mut c_void = ptr::null_mut();
-        let dcl = qi[6] as usize as *const sift_abi::PgList;
-        let tlist = qi[3] as usize as *mut c_void;
+        let dcl = qi[6].cast_const();
+        let tlist = qi[3].cast::<c_void>();
         for i in 0..list_len(dcl.cast()) {
             let mut ka = planner::Lappend2313::default();
             ka.arg0 = list_nth(dcl.cast(), i);
@@ -431,8 +436,8 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
             ka.execute()?;
             keys = ka.arg2;
         }
-        let mut ir = [0u64; 12];
-        let _ = leaf_q(4, input_rel.cast(), ir.as_mut_ptr().cast(), 4);
+        let mut ir = [ptr::null_mut::<c_void>(); 12];
+        let _ = relation_fields(input_rel.cast(), ir.as_mut_ptr().cast());
         let call_paths = |sub: i64| -> Result<(), SiftError> {
             let mut pa = planner::AggregatePaths::default();
             pa.variant = sub;
@@ -442,7 +447,7 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
             pa.arg3 = keys;
             pa.execute()
         };
-        if ir[9] == RELOPT_JOINREL {
+        if u64_p(ir[9]) == RELOPT_JOINREL {
             call_paths(14)?;
         } else {
             let mut sh = planner::AggPlanShape::default();
@@ -453,7 +458,7 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
             if sh.value0 == 0 {
                 return Ok(());
             }
-            if ir[5] != 0 && leaf_q(1, root.cast(), ir[10] as usize as *const c_void, 11) != 0 {
+            if !ir[5].is_null() && rte_inherits(root.cast(), ir[10]) != 0 {
                 call_paths(15)?;
             } else {
                 call_paths(14)?;
@@ -469,27 +474,27 @@ struct DistinctScopeWalk {
     in_sublink: c_int,
 }
 fn distinct_scope_ok(q: *const c_void) -> Result<bool, SiftError> {
-    let mut qi = [0u64; 8];
-    let _ = leaf_q(4, q, qi.as_mut_ptr().cast(), 0);
-    let fl = qi[1];
-    let fromlist = qi[7] as usize as *const sift_abi::PgList;
+    let mut qi = [ptr::null_mut::<PgList>(); 8];
+    let _ = query_fields(q, qi.as_mut_ptr().cast());
+    let fl = u64_p(qi[1]);
+    let fromlist = qi[7].cast_const();
     let flen = list_len(fromlist.cast());
     let joined =
         (fl & 8) != 0 || flen > 1 || (flen == 1 && node_kind(list_nth(fromlist.cast(), 0)) == 13);
     let bad = 2048 | 1024 | 8192 | 32 | 128 | 16 | 4096 | 256 | 1;
-    if qi[0] != CMD_SELECT || (fl & 64) == 0 || (fl & bad) != 0 || !joined {
+    if u64_p(qi[0]) != CMD_SELECT || (fl & 64) == 0 || (fl & bad) != 0 || !joined {
         return Ok(false);
     }
     let mut va = planner::ContainVolatileFunctions233::default();
-    va.arg0 = qi[3] as usize as *mut c_void;
+    va.arg0 = qi[3].cast();
     va.execute()?;
     if va.value0 != 0 {
         return Ok(false);
     }
-    let rtable = qi[2] as usize as *const sift_abi::PgList;
+    let rtable = qi[2].cast_const();
     for i in 0..list_len(rtable.cast()) {
         let mut ri = [0u64; 7];
-        let _ = leaf_q(4, list_nth(rtable.cast(), i), ri.as_mut_ptr().cast(), 1);
+        let _ = range_table_fields(list_nth(rtable.cast(), i), ri.as_mut_ptr().cast());
         if ri[0] == RTE_RELATION && unsafe { sift_agg_rel_scannable(ri[1] as u32) } {
             return Ok(true);
         }
@@ -501,7 +506,7 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
     ctx: *mut c_void,
 ) -> bool {
     unsafe {
-        if n.is_null() || leaf_q(1, n, ptr::null(), 9) != 0 {
+        if n.is_null() || starts_with_const(n) != 0 {
             return false;
         }
         let mut ret = false;
@@ -509,7 +514,7 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
             let w = &mut *ctx.cast::<DistinctScopeWalk>();
             let k = node_kind(n);
             if k == 12 {
-                let delta = i32::from(leaf_q(2, n, ptr::null(), 9) != 0);
+                let delta = i32::from(sublink_is_any_or_exists(n) != 0);
                 w.in_sublink += delta;
                 let mut a = planner::ExpressionTreeWalker231::default();
                 a.arg0 = n;
@@ -530,28 +535,28 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
             }
             if w.in_sublink == 0 && distinct_scope_ok(n)? {
                 w.found = true;
-                let mut qi = [0u64; 8];
-                let _ = leaf_q(4, n, qi.as_mut_ptr().cast(), 0);
+                let mut qi = [ptr::null_mut::<c_void>(); 8];
+                let _ = query_fields(n, qi.as_mut_ptr().cast());
                 let mut cpy = planner::CopyObject::default();
-                cpy.arg0 = qi[6] as usize as *mut c_void;
+                cpy.arg0 = qi[6];
                 cpy.execute()?;
-                let _ = leaf_q(5, n, cpy.value0 as usize as *const c_void, 6);
+                let _ = group_by_distinct(n, cpy.value0 as usize as *const c_void);
             }
-            let mut qi = [0u64; 8];
-            let _ = leaf_q(4, n, qi.as_mut_ptr().cast(), 0);
-            let ctes = qi[4] as usize as *const sift_abi::PgList;
+            let mut qi = [ptr::null_mut::<PgList>(); 8];
+            let _ = query_fields(n, qi.as_mut_ptr().cast());
+            let ctes = qi[4].cast_const();
             for i in 0..list_len(ctes.cast()) {
-                let mut ci = [0u64; 5];
-                let _ = leaf_q(4, list_nth(ctes.cast(), i), ci.as_mut_ptr().cast(), 5);
+                let mut ci = [ptr::null_mut::<c_void>(); 5];
+                let _ = cte_fields(list_nth(ctes.cast(), i), ci.as_mut_ptr().cast());
                 let saved = w.in_sublink;
                 w.in_sublink = 0;
-                let _ = sift_rs_plan_distinct_walker_node(ci[4] as usize as *mut c_void, ctx);
+                let _ = sift_rs_plan_distinct_walker_node(ci[4], ctx);
                 w.in_sublink = saved;
             }
-            let rtable = qi[2] as usize as *const sift_abi::PgList;
+            let rtable = qi[2].cast_const();
             for i in 0..list_len(rtable.cast()) {
                 let mut ri = [0u64; 7];
-                let _ = leaf_q(4, list_nth(rtable.cast(), i), ri.as_mut_ptr().cast(), 1);
+                let _ = range_table_fields(list_nth(rtable.cast(), i), ri.as_mut_ptr().cast());
                 if ri[0] == RTE_SUBQUERY && (ri[2] & 8) == 0 {
                     let saved = w.in_sublink;
                     w.in_sublink = 0;
@@ -570,7 +575,7 @@ pub unsafe extern "C" fn sift_agg_distinct_semi_scope(q: *mut c_void) -> bool {
         return false;
     }
     let mut qi = [0u64; 8];
-    let _ = leaf_q(4, q, qi.as_mut_ptr().cast(), 0);
+    let _ = query_fields(q, qi.as_mut_ptr().cast());
     if qi[0] != CMD_SELECT {
         return false;
     }

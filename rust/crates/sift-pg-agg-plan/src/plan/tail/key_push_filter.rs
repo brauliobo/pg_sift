@@ -5,66 +5,72 @@ use crate::plan::bridge::pg::{
     make_tlist_entry, pstrdup_bytes, run_pg,
 };
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::p2u;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::rewrite::throwing;
+use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
+use core::ptr;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 fn make_key_subquery(
-    drte: u64,
-    perminfos: u64,
+    drte: *mut c_void,
+    perminfos: *mut c_void,
     d: u32,
-    dv: u64,
-    dconds: u64,
-) -> Result<u64, SiftError> {
-    let rte = copy_object(drte)?;
+    dv: *mut c_void,
+    dconds: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let rte = copy_object(drte)? as usize as *mut c_void;
     let out = copy_object(dv)?;
-    let quals = copy_object(dconds)?;
+    let quals = copy_object(dconds)? as usize as *mut c_void;
     if d != 1 {
-        let _ = pg_try(47, &[quals, u64::from(d), 1, 0, 1])?;
-        let att = read::var_attno(out);
+        let _ = throwing::change_vars(quals, u64::from(d))?;
+        let att = read::var_attno(out as usize as *mut c_void);
         set::var_source(out, 1, att);
         set::var_syntax(out, 1, att);
     }
     let funcs = nodes::rte_join(rte)[1];
-    set::functions(rte, funcs, u64::from(perminfos != 0));
+    set::functions(rte, funcs, u64::from(!perminfos.is_null()));
     let kn = pstrdup_bytes(b"k\0")?;
     single_rel_query_impl(
         rte,
         perminfos,
         make_ands_explicit(quals)?,
-        list_make1(make_tlist_entry(out, 1, kn, false)?)?,
+        list_make1(make_tlist_entry(out, 1, kn, false)? as usize as *mut c_void)?,
     )
 }
 pub fn key_sublink_impl(
     q: u64,
-    drte: u64,
+    drte: *mut c_void,
     d: u32,
-    dv: u64,
-    key: u64,
-    eq: u64,
-    dconds: u64,
+    dv: *mut c_void,
+    key: *mut c_void,
+    eq: *mut c_void,
+    dconds: *mut c_void,
 ) -> Result<u64, SiftError> {
     let pinfo = nodes::rte(drte)[3];
     let perms = if pinfo == 0 {
-        0
+        ptr::null_mut::<c_void>()
     } else {
-        let qp = read::query_rteperminfos(q);
-        list_make1(copy_object(pg_try(57, &[qp, drte, 0, 8])?[0])?)?
+        let qp = read::query_rteperminfos(q as usize as *mut c_void).cast::<c_void>();
+        list_make1(copy_object(throwing::permissions(qp, drte)?)? as usize as *mut c_void)?
     };
     let k = make_key_subquery(drte, perms, d, dv, dconds)?;
-    let sl = crate::plan::host::pg::make_or_copy(19, core::ptr::null_mut())? as u64;
+    let sl = (crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?) as usize as u64;
     let op = copy_object(eq)?;
-    let p = crate::plan::host::pg::make_or_copy(8, core::ptr::null_mut())? as u64;
+    let p = (crate::plan::host::pg::make_or_copy(8, ptr::null_mut())?) as usize as u64;
     let v0 = nodes::var(dv);
     let v1 = nodes::var_source(dv);
-    set::param(p, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
-    set::param_collation(p, v0[3] & 0xFFFF_FFFF);
-    let a0 = list_nth(read::op_args(op), 0)?;
-    let s0 = pg_try(41, &[a0, 0, 5])?[0];
+    set::param(
+        p as usize as *mut c_void,
+        1,
+        (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32),
+    );
+    set::param_collation(p as usize as *mut c_void, v0[3] & 0xFFFF_FFFF);
+    let a0 = list_nth((read::op_args(op as usize as *mut c_void)).cast(), 0)?.cast::<c_void>();
+    let s0 = throwing::strip_relabel(a0)?;
     let new_args = if (read::var_no(s0) as u32) == d {
         list_make2(p, copy_object(key)?)?
     } else {
@@ -73,25 +79,28 @@ pub fn key_sublink_impl(
     set::operator_args(op, new_args, 0);
     set::sublink_type(sl, 2);
     set::sublink_body(sl, k, op);
-    set::operator_name(sl, list_make1(make_string_node(b"=")?)?);
+    set::operator_name(
+        sl as usize as *mut c_void,
+        list_make1(make_string_node(b"=")? as usize as *mut c_void)?,
+    );
     set::sublink_location(sl, (-1i64) as u64);
     Ok(sl)
 }
 fn make_key_array_saop(
-    drte: u64,
-    perminfos: u64,
+    drte: *mut c_void,
+    perminfos: *mut c_void,
     d: u32,
-    dv: u64,
-    key: u64,
+    dv: *mut c_void,
+    key: *mut c_void,
     opno: u32,
     inputcollid: u32,
-    dconds: u64,
+    dconds: *mut c_void,
 ) -> Result<u64, SiftError> {
     let vt = (nodes::var(dv)[2] >> 32) as u32;
-    if pg_try(78, &[u64::from(vt), 0, 0, 0, 0])?[2] == 0 {
+    if catalog::type_base(u64::from(vt))?.2 == 0 {
         return Ok(0);
     }
-    let arr = crate::plan::host::pg::make_or_copy(19, core::ptr::null_mut())? as u64;
+    let arr = u64_p(crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?);
     set::sublink_type(arr, 4);
     set::sublink_body(arr, make_key_subquery(drte, perminfos, d, dv, dconds)?, 0);
     set::sublink_location(arr, (-1i64) as u64);
@@ -104,32 +113,41 @@ pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
                 let mut out = [0u64; 4];
                 if op == 1 {
                     out[0] = key_sublink_impl(
-                        a, b, c as u32, in_u64[0], in_u64[1], in_u64[2], in_u64[3],
+                        a,
+                        b as usize as *mut c_void,
+                        c as u32,
+                        in_u64[0] as usize as *mut c_void,
+                        in_u64[1] as usize as *mut c_void,
+                        in_u64[2] as usize as *mut c_void,
+                        in_u64[3] as usize as *mut c_void,
                     )?;
                 } else if op == 2 {
-                    let qp = read::query_rteperminfos(a);
+                    let qp = read::query_rteperminfos(a as usize as *mut c_void).cast::<c_void>();
                     let perms = if d == 1 {
-                        copy_object(qp)?
-                    } else if nodes::rte(b)[3] == 0 {
-                        0
+                        copy_object(qp)? as usize as *mut c_void
+                    } else if nodes::rte(b as usize as *mut c_void)[3] == 0 {
+                        ptr::null_mut::<c_void>()
                     } else {
-                        list_make1(copy_object(pg_try(57, &[qp, b, 0, 8])?[0])?)?
+                        list_make1(copy_object(throwing::permissions(
+                            qp,
+                            b as usize as *mut c_void,
+                        )?)? as usize as *mut c_void)?
                     };
                     out[0] = make_key_array_saop(
-                        b,
+                        b as usize as *mut c_void,
                         perms,
                         c as u32,
-                        in_u64[0],
-                        in_u64[1],
+                        in_u64[0] as usize as *mut c_void,
+                        in_u64[1] as usize as *mut c_void,
                         in_u64[2] as u32,
                         in_u64[3] as u32,
-                        in_u64[4],
+                        in_u64[4] as usize as *mut c_void,
                     )?;
                 }
                 Ok(out)
             });
             let mut out = [0u64; 2];
-            run_plan_tail_entry(9, &host, &[p2u(q)], &mut out)?;
+            run_plan_tail_entry(9, &host, &[u64_p(q)], &mut out)?;
             Ok(out[0] != 0)
         })
     }

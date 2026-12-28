@@ -6,10 +6,11 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::{
     agg_enabled, c_try, copyObjectImpl, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr,
-    estimate_num_groups, fast, get_equality_op_for_ordering_op, get_opname, getBaseType, lappend,
-    lappend_int, list_concat, list_copy, list_copy_head, list_copy_tail, list_len, list_nth_i32,
-    list_nth_ptr, makeConst, mcxt_cur, methods_ptr, node_fields, node_tag, palloc0, pg_op,
+    estimate_num_groups, fast_window_tag, get_equality_op_for_ordering_op, get_opname, getBaseType,
+    lappend, lappend_int, list_concat, list_copy, list_copy_head, list_copy_tail, list_len,
+    list_nth_i32, list_nth_ptr, makeConst, mcxt_cur, node_fields, node_tag, palloc0, pg_op,
     pwt_pg_entry, sift_agg_arm_refused_by, sift_collation_deterministic, u64_p,
+    window_path_methods, window_plan_methods,
 };
 use crate::abi::win_topn::{CSiftAggSplitQuals, CSiftWinFrameSpec};
 use crate::consts::INT8OID;
@@ -389,7 +390,7 @@ unsafe fn window_finish(
             cpu_tuple_cost,
             cpu_operator_cost,
         );
-        let mth = methods_ptr(0);
+        let mth = window_path_methods();
         let fo = sift_agg_forced(open);
         let ft = sift_agg_forced(total);
         c_try(|| {
@@ -427,7 +428,7 @@ fn find_wc(wcs: *const PgList, winref: u32) -> Result<*mut c_void, SiftError> {
 unsafe fn collect_funcs(p: &mut WinPlan, wcs: *const PgList) -> Result<bool, SiftError> {
     let of = node_fields(18, p.out)?;
     let rf = node_fields(17, p.rel)?;
-    let wf_tag = fast(10, 1, 1, 0) as i32;
+    let wf_tag = fast_window_tag(1) as i32;
     unsafe {
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, wf_tag))?.cast();
         let n = list_len(p.scan_tlist);
@@ -723,7 +724,7 @@ unsafe fn distinct_try(
         }
         let of = node_fields(18, output_rel.cast())?;
         let rf = node_fields(17, input_rel.cast())?;
-        let inv_tag = fast(10, 0, 1, 0) as i32;
+        let inv_tag = fast_window_tag(0) as i32;
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, inv_tag))?.cast();
         let n = list_len(p.scan_tlist);
         for i in 0..n {
@@ -841,7 +842,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
                     quals,
                 )
             })?;
-            let mth = methods_ptr(1);
+            let mth = window_plan_methods();
             *out = c_try(|| sift_agg_plan_scan(root, best, tlist.cast(), mth, oid, exprs))?;
             Ok(())
         })

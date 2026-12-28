@@ -5,8 +5,12 @@
 use crate::hooks::pg_fields;
 use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
 use crate::plan::node::ca::{self, Request};
+use crate::plan::node::snapshot;
 use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
+use sift_pg_agg_abi::core_expr_str;
+use sift_pg_base::guard;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::{HostMemCtx, PgList};
@@ -90,7 +94,7 @@ pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_vo
         if a.flag0 {
             return Ok(slot);
         }
-        crate::plan::node::snapshot::clear_store(store)?;
+        snapshot::clear_store(store)?;
         Ok(ptr::null_mut())
     })
 }
@@ -110,7 +114,7 @@ pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
         // SAFETY: caller guarantees `f` is valid.
         let (store, row_cx) = unsafe { ((*f).store, (*f).row_cx) };
         if !store.is_null() {
-            crate::plan::node::snapshot::end_store(store)?;
+            snapshot::end_store(store)?;
         }
         if !row_cx.is_null() {
             unsafe { sift_r3_mcxt_delete(row_cx) };
@@ -152,12 +156,12 @@ pub unsafe fn sift_agg_window_finish_tlist(plan: *mut c_void) {
         if !chk.flag2 {
             return Ok(());
         }
-        let p1 = crate::plan::node::snapshot::plan_details(plan)?;
+        let p1 = snapshot::plan_details(plan)?;
         let orig_tlist = p1.keys;
         let mut out_tlist = ptr::null_mut();
         for i in 0..pg_list_len(orig_tlist.cast())? {
             let te = pg_list_nth(orig_tlist.cast(), i)?;
-            let expr = pg_fields::target_expr(te as *const _) as usize as *mut c_void;
+            let expr = pg_fields::target_expr(te as *const _).cast::<c_void>();
             let new_expr = if pg_fields::tag(expr as *const _) == 13 {
                 // WindowFunc -> Aggref via op 25
                 let wf = ca::Window {
@@ -307,7 +311,7 @@ fn reset_pgexpr_arr(arr: *mut *mut c_void, list: *const PgList) -> Result<(), Si
         return Ok(());
     }
     for i in 0..pg_list_len(list)? {
-        crate::plan::node::snapshot::reset_expr_cache(unsafe { *arr.add(i) })?;
+        snapshot::reset_expr_cache(unsafe { *arr.add(i) })?;
     }
     Ok(())
 }
@@ -323,14 +327,14 @@ pub fn exec_reset_res(spec_ptr: *const CSiftAggSpec) -> Result<(), SiftError> {
     }
     let x = unsafe { &*spec.exec.cast::<CSiftAggExec>() };
     for p in [x.qual, x.qual_uncast] {
-        crate::plan::node::snapshot::reset_expr_cache(p)?;
+        snapshot::reset_expr_cache(p)?;
     }
     reset_pgexpr_arr(x.item, spec.pgexpr.cast())?;
     if !spec.ext.is_null() {
         let ext = unsafe { &*spec.ext };
         if !x.joined.is_null() {
             for j in 0..pg_list_len(ext.jexpr.cast())? {
-                crate::plan::node::snapshot::reset_key(unsafe { *x.joined.add(j) })?;
+                snapshot::reset_key(unsafe { *x.joined.add(j) })?;
             }
         }
         reset_pgexpr_arr(x.map_joined, ext.jexpr.cast())?;
@@ -650,13 +654,9 @@ pub unsafe fn sift_agg_agg_linear(
         if d.kind != SVD_PG_EXPR {
             return Ok(false);
         }
-        let mut it: CSiftAggPgItem = unsafe { core::mem::zeroed() };
+        let mut it: CSiftAggPgItem = unsafe { mem::zeroed() };
         unsafe {
-            sift_agg_pgexpr_item(
-                spec_ptr,
-                d as *const sift_pg_agg_abi::core_expr_str::CSiftAggDerive,
-                &mut it,
-            );
+            sift_agg_pgexpr_item(spec_ptr, d as *const core_expr_str::CSiftAggDerive, &mut it);
         }
         if it.nin != 1
             || it.col[0].src != SAGG_SRC_ATTR
@@ -665,13 +665,13 @@ pub unsafe fn sift_agg_agg_linear(
         {
             return Ok(false);
         }
-        let e = it.expr as usize as u64;
-        if pg_fields::tag(e as *const _) != 4 {
+        let e = (it.expr).cast::<sift_abi::PgNode>();
+        if pg_fields::tag(e.cast_const()) != 4 {
             return Ok(false);
         }
-        let args = pg_fields::op_args(e as *const _) as usize as *const c_void;
-        let opfuncid = (pg_fields::operator(e as *const _) >> 32) as u32;
-        let res_type = native_ast::expr_type(e as *const _)? as u32;
+        let args = pg_fields::op_args(e.cast_const()).cast::<c_void>();
+        let opfuncid = (pg_fields::operator(e.cast_const()) >> 32) as u32;
+        let res_type = native_ast::expr_type(e.cast_const())? as u32;
         if pg_list_len(args.cast())? != 2 || !oid_is_int(res_type) {
             return Ok(false);
         }
@@ -705,7 +705,7 @@ pub unsafe fn sift_agg_agg_linear(
         if knull || !oid_is_int(ktype) || !oid_is_int(vtype) {
             return Ok(false);
         }
-        let cv = crate::plan::node::snapshot::expression(k_node)?;
+        let cv = snapshot::expression(k_node)?;
         let kv = match ktype {
             INT2OID => i64::from(cv.value as i16),
             INT4OID => i64::from(cv.value as i32),
@@ -748,7 +748,7 @@ pub unsafe extern "C" fn sift_agg_numeric_paths(
             let leaf = pg_list_nth_int(spec.exact_numeric_paths.cast(), i)?;
             paths = pg_bms_add(paths, leaf)?.cast();
         }
-        for a in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
+        for a in unsafe { guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
             if a.arg.typid == NUMERICOID && a.arg.jleaf > 0 {
                 paths = pg_bms_add(paths, i32::from(a.arg.jleaf - 1))?.cast();
             }

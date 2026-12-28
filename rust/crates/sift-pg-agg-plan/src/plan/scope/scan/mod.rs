@@ -1,15 +1,16 @@
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
+use crate::guard;
 use crate::plan::abi::scope::{
     CScopeSpec, CSiftScopeMemberWeight, CSiftScopeWeights, plain_agg_col,
 };
 use crate::plan::consts::{C_COLLATION_OID_WORD as C_COLLATION_OID, SCOPE_TOPK_MAX_KEYS};
-use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg::cat::tail;
+use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, bms_count, bms_is_member, cat, cost_snapshot,
-    cstr_to_pg, exec, expr_type_mod_coll, guc_snapshot, lappend, list_len, list_nth, p2u,
-    pg_alloc_typed, pg_free, scope_pg_call, u2p,
+    PG_LOCK_NO_LOCK, bms_count, bms_is_member, cost_snapshot, cstr_to_pg, expr_type_mod_coll,
+    guc_snapshot, lappend, list_len, list_nth, pg_alloc_typed, pg_free, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_path::emit::sift_agg_scope_parts_kept;
 use core::ffi::{c_char, c_int, c_void};
@@ -117,7 +118,7 @@ fn fmix64(mut k: u64) -> u64 {
     k ^ (k >> 33)
 }
 fn scope_cmp(cmp_finfo: u64, a: u64, b: u64) -> Result<i32, SiftError> {
-    Ok(cat(4, 0, 8, 0, &[cmp_finfo, C_COLLATION_OID, a, b])?[0] as i32)
+    Ok(tail::compare_values(cmp_finfo, C_COLLATION_OID, a, b)? as i32)
 }
 pub fn weight_entry(
     w: *const CSiftScopeWeights,
@@ -128,7 +129,7 @@ pub fn weight_entry(
         let hash = if wt.hash.is_null() {
             fmix64(value) as u32
         } else {
-            cat(4, 0, 7, 0, &[p2u(wt.hash), C_COLLATION_OID, value])?[0] as u32
+            tail::hash_value(wt.hash, value)? as u32
         };
         let mut i = hash & wt.mask;
         loop {
@@ -139,7 +140,7 @@ pub fn weight_entry(
             let eq = if wt.hash.is_null() {
                 e.member == value
             } else {
-                scope_cmp(p2u(wt.cmp), e.member, value)? == 0
+                scope_cmp((wt.cmp) as usize as u64, e.member, value)? == 0
             };
             if eq {
                 break;
@@ -160,8 +161,8 @@ pub unsafe fn sift_agg_scope_weight_str(
 ) -> u32 {
     unsafe {
         scope_pg_call(0, || {
-            let td = cat(4, p2u(s), 2, 0, &[len as u64])?[0];
-            let cnt = (*weight_entry(w, td)?).count;
+            let td = tail::text_with_len(s.cast_mut().cast(), len as u64)?;
+            let cnt = (*weight_entry(w, (td) as usize as u64)?).count;
             pg_free(td)?;
             Ok(cnt)
         })
@@ -194,22 +195,21 @@ fn row_weight(
             if !vec_valid_at(mv, row) {
                 return Ok(0);
             }
-            let s = crate::guard::opt_slice(wt.sorted, wt.nsorted as usize);
+            let s = guard::opt_slice(wt.sorted, wt.nsorted as usize);
             return Ok(u32::from(sorted_member_contains(s, vec_int_at(mv, row))));
         }
-        let dr = exec(
-            4,
-            p2u(member),
+        let dr = crate::plan::scope::pg::exec::host_operation(
+            crate::plan::scope::pg::exec::HostOperation::Fold,
+            member.cast_mut().cast(),
             u64::from(row),
-            1,
-            &[u64::from(wt.col.typid), 0, 8],
+            [u64::from(wt.col.typid), 0, 8],
         )?;
         if dr[1] != 0 {
             return Ok(0);
         }
         let cnt = (*weight_entry(w, dr[0])?).count;
         if !wt.byval && mv.r#type != SVEC_DATUM {
-            pg_free(dr[0])?;
+            pg_free(dr[0] as usize as *mut c_void)?;
         }
         Ok(cnt)
     }
@@ -226,17 +226,17 @@ pub fn scan_weigh_rows(
         *active = MaybeUninit::zeroed().assume_init();
         (*active).n_raw = bsel.n_raw;
         let n_raw = bsel.n_raw as usize;
-        let w_sl = crate::guard::opt_slice_mut(weight, n_raw);
+        let w_sl = guard::opt_slice_mut(weight, n_raw);
         let a_mask = &mut (*active).mask;
         if !wt.sorted.is_null() && (mv.r#type == SVEC_I64 || mv.r#type == SVEC_I32) {
-            let sorted = crate::guard::opt_slice(wt.sorted, wt.nsorted as usize);
+            let sorted = guard::opt_slice(wt.sorted, wt.nsorted as usize);
             let mv_valid = if mv.all_valid {
                 &[]
             } else {
-                crate::guard::opt_slice(mv.valid, (n_raw + 63) / 64)
+                guard::opt_slice(mv.valid, (n_raw + 63) / 64)
             };
             let (na, mx) = if mv.r#type == SVEC_I64 {
-                let vals = crate::guard::opt_slice(mv.data.cast::<i64>(), n_raw);
+                let vals = guard::opt_slice(mv.data.cast::<i64>(), n_raw);
                 weigh_rows_sorted(
                     sorted,
                     bsel.n_raw,
@@ -249,7 +249,7 @@ pub fn scan_weigh_rows(
                     a_mask,
                 )
             } else {
-                let vals = crate::guard::opt_slice(mv.data.cast::<i32>(), n_raw);
+                let vals = guard::opt_slice(mv.data.cast::<i32>(), n_raw);
                 weigh_rows_sorted(
                     sorted,
                     bsel.n_raw,
@@ -290,7 +290,15 @@ fn scale_agg_cell(
 ) -> Result<(), SiftError> {
     unsafe {
         let (ac, acc_r, vec_r) = (&*a, &mut *acc, &*v);
-        let fl = exec(4, p2u(a), p2u(acc), 1, &[p2u(v), u64::from(r), 0])?[0];
+        let fl = crate::plan::scope::pg::exec::host_operation(
+            crate::plan::scope::pg::exec::HostOperation::Fold,
+            a.cast_mut().cast(),
+            (acc.cast::<c_void>()) as usize as u64,
+            [
+                (v.cast_mut().cast::<c_void>()) as usize as u64,
+                u64::from(r),
+            ],
+        )?[0];
         let takes_nan = (fl & 1) != 0;
         let sum_wide = (fl & 2) != 0;
         let nan_row = (fl & 4) != 0;
@@ -302,7 +310,16 @@ fn scale_agg_cell(
         if !valid {
             if takes_nan && nan_row {
                 if sum_wide {
-                    let _ = exec(4, p2u(a), p2u(acc), 1, &[p2u(v), u64::from(r), 1])?;
+                    let _ = crate::plan::scope::pg::exec::host_operation(
+                        crate::plan::scope::pg::exec::HostOperation::Fold,
+                        a.cast_mut().cast(),
+                        (acc.cast::<c_void>()) as usize as u64,
+                        [
+                            (v.cast_mut().cast::<c_void>()) as usize as u64,
+                            u64::from(r),
+                            1,
+                        ],
+                    )?;
                 } else {
                     acc_r.aux = i64::from(extra);
                 }
@@ -311,60 +328,89 @@ fn scale_agg_cell(
         }
         if vec_r.r#type == SVEC_F64 {
             let mut cols = [0i64; 3];
-            let fr = exec(
-                4,
-                p2u(a),
-                p2u(acc),
-                1,
-                &[p2u(v), u64::from(r), 2, p2u(cols.as_mut_ptr())],
+            let fr = crate::plan::scope::pg::exec::host_operation(
+                crate::plan::scope::pg::exec::HostOperation::Fold,
+                a.cast_mut().cast(),
+                (acc.cast::<c_void>()) as usize as u64,
+                [
+                    (v.cast_mut().cast::<c_void>()) as usize as u64,
+                    u64::from(r),
+                    2,
+                    (cols.as_mut_ptr().cast::<c_void>()) as usize as u64,
+                ],
             )?;
             if (fr[1] as i64) >= 0 {
                 scale_fsum_cols(&mut cols, extra);
-                let _ = exec(
-                    4,
-                    p2u(a),
-                    p2u(acc),
-                    1,
-                    &[p2u(v), u64::from(r), 3, p2u(cols.as_ptr())],
+                let _ = crate::plan::scope::pg::exec::host_operation(
+                    crate::plan::scope::pg::exec::HostOperation::Fold,
+                    a.cast_mut().cast(),
+                    (acc.cast::<c_void>()) as usize as u64,
+                    [
+                        (v.cast_mut().cast::<c_void>()) as usize as u64,
+                        u64::from(r),
+                        3,
+                        (cols.as_ptr().cast_mut().cast::<c_void>()) as usize as u64,
+                    ],
                 )?;
             }
             acc_r.n = (((acc_r.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | u64::from(extra)) as i64;
         } else if sum_wide {
             let mut step = CAggAcc::default();
             step.n = 1;
-            let _ = exec(4, p2u(a), p2u(&mut step), 1, &[p2u(v), u64::from(r), 4])?;
+            let _ = crate::plan::scope::pg::exec::host_operation(
+                crate::plan::scope::pg::exec::HostOperation::Fold,
+                a.cast_mut().cast(),
+                ((&raw mut step).cast::<c_void>()) as usize as u64,
+                [
+                    (v.cast_mut().cast::<c_void>()) as usize as u64,
+                    u64::from(r),
+                    4,
+                ],
+            )?;
+            let fold = |into: *mut c_void, from: *const c_void| {
+                let operands = [v as usize as u64, u64::from(r), 5, from as usize as u64];
+                let kind = crate::plan::scope::pg::exec::HostOperation::Fold;
+                crate::plan::scope::pg::exec::host_operation(
+                    kind,
+                    a.cast_mut().cast(),
+                    into as usize as u64,
+                    operands,
+                )
+            };
             let mut m = extra;
             while m != 0 {
                 if (m & 1) != 0 {
-                    let _ = exec(
-                        4,
-                        p2u(a),
-                        p2u(acc),
-                        1,
-                        &[p2u(v), u64::from(r), 5, p2u(&step)],
-                    )?;
+                    fold(acc.cast(), (&raw const step).cast())?;
                 }
                 if m > 1 {
                     let dbl = step;
-                    let _ = exec(
-                        4,
-                        p2u(a),
-                        p2u(&mut step),
-                        1,
-                        &[p2u(v), u64::from(r), 5, p2u(&dbl)],
-                    )?;
+                    fold((&raw mut step).cast(), (&raw const dbl).cast())?;
                 }
                 m >>= 1;
             }
         } else {
-            let val = exec(4, p2u(a), p2u(acc), 1, &[p2u(v), u64::from(r), 7])?[0] as i64;
+            let val = crate::plan::scope::pg::exec::host_operation(
+                crate::plan::scope::pg::exec::HostOperation::Fold,
+                a.cast_mut().cast(),
+                (acc.cast::<c_void>()) as usize as u64,
+                [
+                    (v.cast_mut().cast::<c_void>()) as usize as u64,
+                    u64::from(r),
+                    7,
+                ],
+            )?[0] as i64;
             let (lo, hi) = scale_i64_to_i128(val, extra);
-            let _ = exec(
-                4,
-                p2u(a),
-                p2u(acc),
-                1,
-                &[p2u(v), u64::from(r), 6, lo, hi as u64],
+            let _ = crate::plan::scope::pg::exec::host_operation(
+                crate::plan::scope::pg::exec::HostOperation::Fold,
+                a.cast_mut().cast(),
+                (acc.cast::<c_void>()) as usize as u64,
+                [
+                    (v.cast_mut().cast::<c_void>()) as usize as u64,
+                    u64::from(r),
+                    6,
+                    lo,
+                    hi as u64,
+                ],
             )?;
             acc_r.n = i64::from(extra);
         }
@@ -380,8 +426,13 @@ pub fn scan_fold_scaled(
     args: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp_ptr = exec(4, p2u(group), 4, 0, &[])?[0];
-        let spec = &*u2p::<CSiftAggSpec>(sp_ptr);
+        let sp_ptr = crate::plan::scope::pg::exec::host_operation(
+            crate::plan::scope::pg::exec::HostOperation::Group,
+            group,
+            4,
+            [],
+        )?[0] as usize as *mut c_void;
+        let spec = &*sp_ptr.cast::<CSiftAggSpec>();
         let naggs = spec.naggs.max(0) as usize;
         let exact_fl = (guc_snapshot()?.0 & 16) != 0;
         let total_cells = (usize::from(last_row) + 1) * naggs;
@@ -398,7 +449,7 @@ pub fn scan_fold_scaled(
                 for j in 0..naggs {
                     let agg_ptr = spec.agg.add(j);
                     let agg = &*agg_ptr;
-                    let is_f64 = scope_pg::expression(u64::from(agg.arg.typid), 0, 60)?[0] == 3;
+                    let is_f64 = nodes::type_class(u64::from(agg.arg.typid))?[0] == 3;
                     if scan_weight_mode(agg.kind, is_f64, exact_fl) as u8 == 1 {
                         let arg_v = *args.add(j);
                         scale_agg_cell(agg_ptr, &mut cells[row_base + j], arg_v, r, w_extra)?;
@@ -406,12 +457,16 @@ pub fn scan_fold_scaled(
                 }
             }
         }
-        let _ = exec(
-            4,
-            p2u(group),
+        let _ = crate::plan::scope::pg::exec::host_operation(
+            crate::plan::scope::pg::exec::HostOperation::Group,
+            group,
             6,
-            0,
-            &[p2u(extra_bs), p2u(keys), p2u(args), p2u(cells.as_ptr())],
+            [
+                (extra_bs.cast_mut().cast::<c_void>()) as usize as u64,
+                (keys.cast_mut().cast::<c_void>()) as usize as u64,
+                (args.cast_mut().cast::<c_void>()) as usize as u64,
+                (cells.as_ptr().cast_mut().cast::<c_void>()) as usize as u64,
+            ],
         )?;
         Ok(())
     }

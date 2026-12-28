@@ -141,4 +141,3 @@ pub fn u2p<T>(u: u64) -> *mut T {
 }
 pub use crate::plan::bridge::pg::*;
 pub use crate::plan::host::rewrite::set;
-pub use crate::plan::host::rewrite::throwing::pg_try;

@@ -2,6 +2,7 @@ use super::keys_src::{CSiftAggKey, rel_unique_on_impl};
 use super::native;
 use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
 use crate::abi::consts::{RTE_RELATION, RTE_SUBQUERY};
+use crate::guard;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -9,18 +10,21 @@ use crate::ile::pg::{
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_INDEX_PATH, TAG_JSON_EXPR, TAG_NULLTEST,
     TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_QUERY, TAG_SCALAR_ARRAY_OP, TAG_SUBLINK,
     TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, expr_type, index_opt_keys, list_append,
-    list_copy, list_len, list_nth, node_tag, opexpr_binary, ptr_u64, tree_mutate, u64_ptr,
+    list_copy, list_len, list_nth, node_tag, opexpr_binary, tree_mutate, u64_ptr,
 };
 use crate::ile::pg::{raise_cte_level, remap_var};
 use crate::plan::bridge::ast::PgAstBridge;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::{
     FD_QUERY_DISTINCTCLAUSE, FD_QUERY_GROUPCLAUSE, FD_QUERY_JOINTREE, FD_QUERY_RTABLE,
     FD_QUERY_RTEPERMINFOS, FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS,
     FD_RANGETBLENTRY_PERMINFOINDEX, FD_RANGETBLENTRY_SECURITYQUALS,
 };
+use crate::plan::join::pg::u64_p;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL_OID};
 use sift_agg_vexpr::lateral_keys::{
     key_rels, key_ties, keys_order, keys_query, keys_rows, outer_cols_match,
@@ -38,11 +42,7 @@ fn same_col(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
     let vb = pg_fields::var_info(b.cast());
     Ok((va & 0xffff_ffff) == (vb & 0xffff_ffff))
 }
-fn walk_outer_cols(
-    n: *mut c_void,
-    cols: &mut *mut sift_abi::PgList,
-    ok: &mut bool,
-) -> Result<(), SiftError> {
+fn walk_outer_cols(n: *mut c_void, cols: &mut *mut PgList, ok: &mut bool) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
@@ -72,7 +72,7 @@ fn walk_outer_cols(
         }
         _ => {}
     }
-    for ch in crate::hooks::pg_children_iter(ptr_u64(n), 0, 0, false)? {
+    for ch in crate::hooks::pg_children_iter(n as usize as u64, 0, 0, false)? {
         walk_outer_cols(u64_ptr(ch), cols, ok)?;
     }
     Ok(())
@@ -80,22 +80,19 @@ fn walk_outer_cols(
 pub fn outer_cols_impl(sub: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut cols = ptr::null_mut();
     let mut ok = true;
-    for ch in crate::hooks::pg_children_iter(ptr_u64(sub), 1, 0, false)? {
+    for ch in crate::hooks::pg_children_iter(u64_p(sub), 1, 0, false)? {
         walk_outer_cols(u64_ptr(ch), &mut cols, &mut ok)?;
     }
     Ok(if ok { cols.cast() } else { ptr::null_mut() })
 }
-pub fn outer_cols_match_impl(
-    cols: *mut sift_abi::PgList,
-    probes: *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
+pub fn outer_cols_match_impl(cols: *mut PgList, probes: *mut PgList) -> Result<bool, SiftError> {
     let mut h = PgAstBridge;
-    outer_cols_match(&mut h, ptr_u64(cols), ptr_u64(probes))
+    outer_cols_match(&mut h, u64_p(cols), u64_p(probes))
 }
 fn mutate_key_cols(
     node: *mut c_void,
     is_query: bool,
-    cols: *mut sift_abi::PgList,
+    cols: *mut PgList,
     up: u32,
 ) -> Result<*mut c_void, SiftError> {
     tree_mutate(node, is_query, 0, |n| {
@@ -116,7 +113,7 @@ fn mutate_key_cols(
 }
 pub fn key_cols_query_impl(
     sub: *const c_void,
-    cols: *mut sift_abi::PgList,
+    cols: *mut PgList,
 ) -> Result<*mut c_void, SiftError> {
     mutate_key_cols(copy_object(sub)?, true, cols, 1)
 }
@@ -146,10 +143,7 @@ pub fn lift_outer_cols_impl(sub: *const c_void, map: *const u32) -> Result<*mut 
     })?;
     Ok(if ok { q } else { ptr::null_mut() })
 }
-pub fn key_cols_impl(
-    n: *mut c_void,
-    cols: *mut sift_abi::PgList,
-) -> Result<*mut c_void, SiftError> {
+pub fn key_cols_impl(n: *mut c_void, cols: *mut PgList) -> Result<*mut c_void, SiftError> {
     mutate_key_cols(n, false, cols, 0)
 }
 pub fn subquery_rte_impl(
@@ -157,31 +151,31 @@ pub fn subquery_rte_impl(
     name: *const c_char,
     lateral: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let tl = u64_ptr::<c_void>(pg_fields::targets(sub.cast()));
-    let mut cols: *mut sift_abi::PgList = ptr::null_mut();
+    let tl = pg_fields::targets(sub.cast());
+    let mut cols: *mut PgList = ptr::null_mut();
     for i in 0..list_len(tl)? {
         let te = list_nth(tl, i)?;
         if (pg_fields::target_info(te.cast()) & 1) == 0 {
-            let rn = native::make_ptr(7, ptr_u64(te), 2, 0, 0, 0, 0, 0, 0)?;
+            let rn = native::make_ptr(7, te, 2, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
             let cname = if rn.is_null() {
-                c"c".as_ptr() as usize as u64
+                c"c".as_ptr().cast_mut().cast::<c_void>()
             } else {
-                ptr_u64(rn)
+                rn
             };
-            let s = native::string_ptr(cname as *mut _)?;
+            let s = native::string_ptr(cname)?;
             cols = list_append(cols, s)?;
         }
     }
     native::make_ptr(
         8,
         2,
-        ptr_u64(sub),
+        sub,
         u64::from(lateral),
-        ptr_u64(name),
-        ptr_u64(cols),
+        name.cast_mut().cast::<c_void>(),
+        cols,
+        ptr::null_mut(),
         0,
-        0,
-        0,
+        ptr::null_mut(),
     )
 }
 pub fn remap_columns_impl(
@@ -223,56 +217,56 @@ pub fn remap_columns_impl(
 pub fn keys_query_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
-    quals: *mut sift_abi::PgList,
-    cols: *mut sift_abi::PgList,
+    quals: *mut PgList,
+    cols: *mut PgList,
 ) -> Result<*mut c_void, SiftError> {
     let mut h = PgAstBridge;
     Ok(u64_ptr(keys_query(
         &mut h,
-        ptr_u64(root),
-        ptr_u64(rels),
-        ptr_u64(quals),
-        ptr_u64(cols),
+        u64_p(root),
+        u64_p(rels),
+        u64_p(quals),
+        u64_p(cols),
     )?))
 }
 pub fn keys_order_impl(
     q: *mut c_void,
-    cols: *mut sift_abi::PgList,
-    keys: *mut sift_abi::PgList,
-    probes: *mut sift_abi::PgList,
+    cols: *mut PgList,
+    keys: *mut PgList,
+    probes: *mut PgList,
     scan: *const c_void,
 ) -> Result<(), SiftError> {
     let mut h = PgAstBridge;
     keys_order(
         &mut h,
-        ptr_u64(q),
-        ptr_u64(cols),
-        ptr_u64(keys),
-        ptr_u64(probes),
-        ptr_u64(scan),
+        u64_p(q),
+        u64_p(cols),
+        u64_p(keys),
+        u64_p(probes),
+        u64_p(scan.cast_mut()),
     )
 }
 pub fn keys_rows_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut c_void,
-    cols: *mut sift_abi::PgList,
+    cols: *mut PgList,
 ) -> Result<f64, SiftError> {
     let mut h = PgAstBridge;
-    keys_rows(&mut h, ptr_u64(root), ptr_u64(rels), ptr_u64(cols))
+    keys_rows(&mut h, u64_p(root), u64_p(rels), u64_p(cols))
 }
 pub fn key_rels_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *const c_void,
     at: c_int,
-    cols: *mut sift_abi::PgList,
+    cols: *mut PgList,
 ) -> Result<*mut c_void, SiftError> {
     let mut h = PgAstBridge;
     Ok(u64_ptr(key_rels(
         &mut h,
-        ptr_u64(root),
-        ptr_u64(sh),
+        u64_p(root),
+        u64_p(sh.cast_mut()),
         at.max(0) as usize,
-        ptr_u64(cols),
+        u64_p(cols),
     )?))
 }
 pub fn key_ties_impl(
@@ -280,30 +274,19 @@ pub fn key_ties_impl(
     rels: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let mut h = PgAstBridge;
-    Ok(u64_ptr(key_ties(&mut h, ptr_u64(root), ptr_u64(rels))?))
+    Ok(u64_ptr(key_ties(&mut h, u64_p(root), u64_p(rels))?))
 }
 pub fn gated_probe_impl(
     probe: *const c_void,
-    gates: *mut sift_abi::PgList,
+    gates: *mut PgList,
 ) -> Result<*const c_void, SiftError> {
     let cond = u64_ptr::<c_void>(native_ast::explicit(gates.cast())?);
     let res = copy_object(probe)?;
     let ty = native_ast::expr_type(probe.cast())?;
     let tm = native_ast::typmod(probe.cast())?;
     let coll = native_ast::collation(probe.cast())?;
-    let def = native::operand_ptr(16, ty, tm, coll, core::ptr::null_mut())?;
-    Ok(native::make_ptr(
-        8,
-        0,
-        ptr_u64(cond),
-        ptr_u64(res),
-        ty,
-        coll,
-        ptr_u64(def),
-        0,
-        0,
-    )?
-    .cast_const())
+    let def = native::operand_ptr(16, ty, tm, coll, ptr::null_mut())?;
+    Ok(native::make_ptr(8, 0, cond, res, ty, coll, def, 0, ptr::null_mut())?.cast_const())
 }
 pub fn classify_expr_kind(n: *const c_void) -> Result<u64, SiftError> {
     if n.is_null() {
@@ -348,8 +331,8 @@ pub fn filter_dim_keys_unique(
     semi_mode: bool,
     is_plain_rel: bool,
 ) -> Result<bool, SiftError> {
-    let rel_relids = native::join_path_raw(0, ptr_u64(rel), 0, 0, 0, 0, 0, 0, 0)?[7];
-    let both = native::operand_ptr(10, ptr_u64(have), rel_relids, 0, core::ptr::null_mut())?;
+    let rel_relids = native::join_path_raw(0, rel, 0, 0, 0, 0, 0, 0, 0)?[7];
+    let both = native::operand_ptr(10, have, rel_relids, 0, ptr::null_mut())?;
     let rw = native::planner_raw(root as *mut _)?;
     let arr = u64_ptr::<*mut c_void>(rw[4]);
     let arr_sz = rw[5] as i32;
@@ -362,32 +345,33 @@ pub fn filter_dim_keys_unique(
                 let ji = u64_ptr::<c_void>(native::rel_info_raw(hr as *mut _)?[7]);
                 for i in 0..list_len(ji)? {
                     let ri = list_nth(ji, i)?;
-                    let riw = native::make_raw(13, ptr_u64(ri), 0, 0, 0, 0, 0, 0, 0)?;
+                    let riw =
+                        native::make_raw(13, ri, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
                     if !native::bitmap_bool(riw[1], 2, rel_relids)? {
                         continue;
                     }
-                    if !native::expression_bool(riw[1], 7, ptr_u64(both))?
+                    if !native::expression_bool(riw[1] as usize as *mut c_void, 7, both)?
                         || node_may_raise_impl(u64_ptr(riw[0]))?
                         || native_ast::volatile((riw[0]) as *const _)? != 0
                     {
                         return Ok(false);
                     }
-                    let kw = native::upper_raw(2, ptr_u64(ri), 0, 0, 0, 0, 0, 0)?;
+                    let kw = native::upper_raw(2, ri, 0, 0, 0, 0, 0, 0)?;
                     let op = u64_ptr::<c_void>(kw[0]);
                     if op.is_null() || kw[1] != 0 || keys.len() >= 8 {
                         continue;
                     }
-                    let args = u64_ptr::<c_void>(pg_fields::op_args(op.cast()));
+                    let args = pg_fields::op_args(op.cast()).cast::<c_void>();
                     let a = list_nth(args, 0)?;
                     let b = list_nth(args, 1)?;
-                    let va = native::varnos_ptr(core::ptr::null_mut(), a as *mut _)?;
-                    let vb = native::varnos_ptr(core::ptr::null_mut(), b as *mut _)?;
-                    let k = if native::expression_bool(ptr_u64(va), 7, rel_relids)?
-                        && native::expression_bool(ptr_u64(vb), 7, ptr_u64(have))?
+                    let va = native::varnos_ptr(ptr::null_mut(), a as *mut _)?;
+                    let vb = native::varnos_ptr(ptr::null_mut(), b as *mut _)?;
+                    let k = if native::expression_bool(va, 7, rel_relids)?
+                        && native::expression_bool(vb, 7, have)?
                     {
                         a
-                    } else if native::expression_bool(ptr_u64(vb), 7, rel_relids)?
-                        && native::expression_bool(ptr_u64(va), 7, ptr_u64(have))?
+                    } else if native::expression_bool(vb, 7, rel_relids)?
+                        && native::expression_bool(va, 7, have)?
                     {
                         b
                     } else {
@@ -410,7 +394,7 @@ pub fn filter_dim_keys_unique(
     for i in 0..list_len(ecs)? {
         let ec = list_nth(ecs, i)?;
         let ecw = native::equivalence_raw(ec as *mut _)?;
-        let ec2 = native::make_raw(10, ptr_u64(ec), 0, 0, 0, 0, 0, 0, 0)?;
+        let ec2 = native::make_raw(10, ec, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
         if (ecw[5] & 1) != 0 || (ecw[5] & 2) != 0 || ec2[0] != 0 || ec2[2] == 0 || (ecw[5] & 4) == 0
         {
             continue;
@@ -419,20 +403,20 @@ pub fn filter_dim_keys_unique(
         let mut probe: *const c_void = ptr::null();
         let mut kexpr: *const c_void = ptr::null();
         for m in 0..list_len(mems)? {
-            let emw = native::member_raw((ptr_u64(list_nth(mems, m)?)) as *mut _)?;
+            let emw = native::member_raw(list_nth(mems, m)?)?;
             if emw[0] != 0 {
                 continue;
             }
             let vr = native::varnos_ptr(root as *mut _, (emw[1]) as *mut _)?;
-            if native::expression_bool(ptr_u64(vr), 8, 0)?
+            if native::expression_bool(vr, 8, 0)?
                 || node_may_raise_impl(u64_ptr(emw[1]))?
                 || native_ast::volatile((emw[1]) as *const _)? != 0
             {
                 continue;
             }
-            if native::expression_bool(ptr_u64(vr), 7, rel_relids)? && kexpr.is_null() {
+            if native::expression_bool(vr, 7, rel_relids)? && kexpr.is_null() {
                 kexpr = u64_ptr(emw[1]);
-            } else if native::expression_bool(ptr_u64(vr), 7, ptr_u64(have))? && probe.is_null() {
+            } else if native::expression_bool(vr, 7, have)? && probe.is_null() {
                 probe = u64_ptr(emw[1]);
             }
         }
@@ -477,7 +461,7 @@ fn keys_rte(
 ) -> Result<*mut c_void, SiftError> {
     let rti = native::rel_info_raw(rel as *mut _)?[0];
     let rte = copy_object(native::rte_ptr(root as *mut _, rti)?)?;
-    let rw = fields::rte(ptr_u64(rte));
+    let rw = fields::rte((rte).cast());
     if rw[0] == u64::from(RTE_RELATION) || rw[0] == RTE_FUNCTION {
     } else if rw[0] == RTE_CTE {
         if (rw[2] & 2) != 0 {
@@ -485,24 +469,24 @@ fn keys_rte(
         }
         raise_cte_level(rte, 2);
     } else if rw[0] == u64::from(RTE_SUBQUERY) {
-        let sub = u64_ptr::<c_void>(pg_fields::subquery(rte.cast()));
+        let sub = pg_fields::subquery(rte.cast());
         let rfl = native_ast::rte_flags(rte.cast())?;
         let is_lat = ((rfl >> 19) & 1) != 0;
         if sub.is_null() || (rw[2] & 1) != 0 || is_lat {
             return Ok(ptr::null_mut());
         }
-        let qfl = fields::query(ptr_u64(sub))[7];
+        let qfl = fields::query((sub).cast())[7];
         if (qfl & 2) != 0
             || (qfl & 8) != 0
             || native_ast::volatile(sub.cast())? != 0
-            || native::operand_bool(1, ptr_u64(sub), 0, 0, core::ptr::null_mut())?
+            || native::operand_bool(1, sub, 0, 0, ptr::null_mut())?
         {
             return Ok(ptr::null_mut());
         }
-        native::operand(0, ptr_u64(sub), 2, 1, core::ptr::null_mut())?;
+        native::operand(0, sub, 2, 1, ptr::null_mut())?;
     } else if rw[0] == RTE_VALUES {
         if native_ast::volatile((rw[5]) as *const _)? != 0
-            || native::operand_bool(1, rw[5], 0, 0, core::ptr::null_mut())?
+            || native::operand_bool(1, rw[5], 0, 0, ptr::null_mut())?
         {
             return Ok(ptr::null_mut());
         }
@@ -510,34 +494,38 @@ fn keys_rte(
         return Ok(ptr::null_mut());
     }
     if rw[3] != 0 {
-        let rparse = fields::planner(ptr_u64(root))[1];
-        let rperms = u64_ptr::<c_void>(fields::query(rparse)[2]);
+        let rparse = fields::planner((root).cast())[1];
+        let rperms = u64_ptr::<c_void>(fields::query(rparse as usize as *const c_void)[2]);
         let perm = copy_object(list_nth(rperms, (rw[3] as i32) - 1)?)?;
-        let mut qperms = u64_ptr::<c_void>(fields::query(ptr_u64(q))[2]);
+        let mut qperms = u64_ptr::<c_void>(fields::query((q).cast())[2]);
         qperms = list_append(qperms.cast(), perm)?.cast();
-        fd_set(q, FD_QUERY_RTEPERMINFOS, ptr_u64(qperms));
+        fd_set_ptr(q, FD_QUERY_RTEPERMINFOS, qperms);
         fd_set(
             rte,
             FD_RANGETBLENTRY_PERMINFOINDEX,
             list_len(qperms)? as u64,
         );
     }
-    fd_set(rte, FD_RANGETBLENTRY_SECURITYQUALS, 0);
+    fd_set_ptr(
+        rte,
+        FD_RANGETBLENTRY_SECURITYQUALS,
+        ptr::null_mut::<c_void>(),
+    );
     let (fns, ok) = remap_columns_impl(u64_ptr(rw[4]), map)?;
-    fd_set(rte, FD_RANGETBLENTRY_FUNCTIONS, ptr_u64(fns));
+    fd_set_ptr(rte, FD_RANGETBLENTRY_FUNCTIONS, fns);
     Ok(if ok { rte } else { ptr::null_mut() })
 }
 pub fn keys_query_build(
     root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgList,
-    quals_in: *mut sift_abi::PgList,
-    cols: *mut sift_abi::PgList,
+    rels: *mut PgList,
+    quals_in: *mut PgList,
+    cols: *mut PgList,
     map: *const u32,
 ) -> Result<*mut c_void, SiftError> {
     let mut quals = list_copy(quals_in)?;
     let q = native::upper_ptr(14, 0, 0, 0, 0, 0, 0, 0)?;
-    let mut rtable: *mut sift_abi::PgList = ptr::null_mut();
-    let mut from: *mut sift_abi::PgList = ptr::null_mut();
+    let mut rtable: *mut PgList = ptr::null_mut();
+    let mut from: *mut PgList = ptr::null_mut();
     for i in 0..list_len(rels.cast())? {
         let rel = list_nth(rels.cast(), i)?;
         let rte = keys_rte(root, q, rel, map)?;
@@ -549,14 +537,12 @@ pub fn keys_query_build(
         from = list_append(from, rtr)?;
         let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
         for j in 0..list_len(br)? {
-            let cl = u64_ptr::<c_void>(
-                native::restriction_raw((ptr_u64(list_nth(br, j)?)) as *mut _)?[0],
-            );
+            let cl = u64_ptr::<c_void>(native::restriction_raw(list_nth(br, j)?)?[0]);
             quals = list_append(quals, cl)?;
         }
     }
-    fd_set(q, FD_QUERY_RTABLE, ptr_u64(rtable));
-    let mut conds: *mut sift_abi::PgList = ptr::null_mut();
+    fd_set_ptr(q, FD_QUERY_RTABLE, rtable.cast::<c_void>());
+    let mut conds: *mut PgList = ptr::null_mut();
     for i in 0..list_len(quals.cast())? {
         let (r, ok) = remap_columns_impl(list_nth(quals.cast(), i)?, map)?;
         if ok {
@@ -568,10 +554,10 @@ pub fn keys_query_build(
     } else {
         u64_ptr::<c_void>(native_ast::explicit(conds.cast())?)
     };
-    let jt = native::operand_ptr(19, ptr_u64(from), ptr_u64(qn), 0, core::ptr::null_mut())?;
-    fd_set(q, FD_QUERY_JOINTREE, ptr_u64(jt));
-    let mut tlist: *mut sift_abi::PgList = ptr::null_mut();
-    let mut dcl: *mut sift_abi::PgList = ptr::null_mut();
+    let jt = native::operand_ptr(19, from, qn, 0, ptr::null_mut())?;
+    fd_set_ptr(q, FD_QUERY_JOINTREE, jt);
+    let mut tlist: *mut PgList = ptr::null_mut();
+    let mut dcl: *mut PgList = ptr::null_mut();
     for i in 0..list_len(cols.cast())? {
         let cv = list_nth(cols.cast(), i)?;
         let vv = pg_fields::var_info(cv.cast());
@@ -587,31 +573,22 @@ pub fn keys_query_build(
             0,
         )?;
         let nm = format!("sift_col{}\0", i + 1);
-        let te = native::upper_ptr(
-            17,
-            ptr_u64(&mut tlist),
-            ptr_u64(mv),
-            ptr_u64(nm.as_ptr()),
-            0,
-            0,
-            0,
-            0,
-        )?;
-        fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tlist));
-        let sgc = native::upper_ptr(18, ptr_u64(q), ptr_u64(te), 0, 0, 0, 0, 0)?;
+        let te = leaf::append_named_target((&raw mut tlist).cast::<c_void>(), mv, &nm)?;
+        fd_set_ptr(q, FD_QUERY_TARGETLIST, tlist.cast::<c_void>());
+        let sgc = native::upper_ptr(18, q, te, 0, 0, 0, 0, 0)?;
         if sgc.is_null() {
             return Ok(ptr::null_mut());
         }
         dcl = list_append(dcl, sgc)?;
     }
-    fd_set(q, FD_QUERY_DISTINCTCLAUSE, ptr_u64(dcl));
+    fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, dcl.cast::<c_void>());
     Ok(q)
 }
 pub fn keys_order_apply(
     q: *mut c_void,
-    cols: *mut sift_abi::PgList,
-    keys: *mut sift_abi::PgList,
-    probes: *mut sift_abi::PgList,
+    cols: *mut PgList,
+    keys: *mut PgList,
+    probes: *mut PgList,
     scan: *const c_void,
 ) -> Result<(), SiftError> {
     if node_tag(scan)? != TAG_INDEX_PATH {
@@ -620,52 +597,38 @@ pub fn keys_order_apply(
     let pw = native::path_info_raw(scan as *mut _)?;
     let ix = u64_ptr::<c_void>(pw[2]);
     let iclauses = u64_ptr::<c_void>(pw[6]);
-    let sfw = native::make_raw(12, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
+    let sfw = native::make_raw(12, ix, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
     if sfw[0] == 0 {
         return Ok(());
     }
-    let ix5 = native::join_path_raw(1, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
+    let ix5 = native::join_path_raw(1, ix, 0, 0, 0, 0, 0, 0, 0)?;
     let nk = ix5[1] as usize;
     let (sopfs, revs, nfirsts, colls, ikeys) = unsafe {
         (
-            crate::guard::opt_slice(u64_ptr::<u32>(sfw[0]), nk),
-            crate::guard::opt_slice(u64_ptr::<bool>(sfw[1]), nk),
-            crate::guard::opt_slice(u64_ptr::<bool>(sfw[2]), nk),
-            crate::guard::opt_slice(u64_ptr::<u32>(ix5[5]), nk),
+            guard::opt_slice(u64_ptr::<u32>(sfw[0]), nk),
+            guard::opt_slice(u64_ptr::<bool>(sfw[1]), nk),
+            guard::opt_slice(u64_ptr::<bool>(sfw[2]), nk),
+            guard::opt_slice(u64_ptr::<u32>(ix5[5]), nk),
             index_opt_keys(ix5[7], nk),
         )
     };
-    let dcl = u64_ptr::<c_void>(pg_fields::distinct(q.cast()));
-    let mut scl = u64_ptr::<c_void>(pg_fields::sort(q.cast()));
+    let dcl = pg_fields::distinct(q.cast());
+    let mut scl = pg_fields::sort(q.cast()).cast::<c_void>();
     for c in 0..nk {
         let mut fixed = false;
         for i in 0..list_len(iclauses)? {
-            let icw = native::make_raw(3, ptr_u64(list_nth(iclauses, i)?), 0, 0, 0, 0, 0, 0, 0)?;
+            let icw = leaf::node_parts(3, list_nth(iclauses, i)?)?;
             if icw[0] as usize != c || icw[1] != 0 {
                 continue;
             }
             let iqs = u64_ptr::<c_void>(icw[2]);
             for j in 0..list_len(iqs)? {
-                let cl = u64_ptr::<c_void>(
-                    native::restriction_raw((ptr_u64(list_nth(iqs, j)?)) as *mut _)?[0],
-                );
+                let cl = u64_ptr::<c_void>(native::restriction_raw(list_nth(iqs, j)?)?[0]);
                 let Some((a0, mut rhs, mut opno, _)) = opexpr_binary(cl)? else {
                     continue;
                 };
-                if !native::operand_bool(
-                    23,
-                    ptr_u64(a0),
-                    c as u64,
-                    ptr_u64(ix),
-                    core::ptr::null_mut(),
-                )? {
-                    if !native::operand_bool(
-                        23,
-                        ptr_u64(rhs),
-                        c as u64,
-                        ptr_u64(ix),
-                        core::ptr::null_mut(),
-                    )? {
+                if !native::operand_bool(23, a0, c as u64, ix, ptr::null_mut())? {
+                    if !native::operand_bool(23, rhs, c as u64, ix, ptr::null_mut())? {
                         continue;
                     }
                     rhs = a0;
@@ -674,7 +637,7 @@ pub fn keys_order_apply(
                 if opno != 0
                     && native_ast::strategy(u32::from(opno), (u64::from(sopfs[c])) as u32)? as i32
                         == BTEQUAL_STRATEGY_NUMBER
-                    && !native::operand_bool(2, ptr_u64(rhs), 0, 0, core::ptr::null_mut())?
+                    && !native::operand_bool(2, rhs, 0, 0, ptr::null_mut())?
                     && !outer_refs_node_impl(rhs, 0)?
                     && unsafe { agg_node_alone(rhs) }
                 {
@@ -717,19 +680,19 @@ pub fn keys_order_apply(
         if sgc.is_null() {
             break;
         }
-        let sortop = fields::sort_group(ptr_u64(sgc))[0] as u32;
+        let sortop = fields::sort_group((sgc).cast())[0] as u32;
         let pt = pg_fields::var_type(probe.cast());
         let lt_op =
             leaf::family_member(u64::from(sopfs[c]), pt, pt, BTLESS_STRATEGY_NUMBER as u64)? as u32;
         if sortop >= FIRST_NORMAL_OID || sortop != lt_op {
             break;
         }
-        scl = native::change_ptr(ptr_u64(scl), 7, ptr_u64(sgc), 0)?;
+        scl = native::change_ptr(scl, 7, sgc, 0)?;
     }
-    fd_set(q, FD_QUERY_SORTCLAUSE, ptr_u64(scl));
+    fd_set_ptr(q, FD_QUERY_SORTCLAUSE, scl);
     if !scl.is_null() {
-        fd_set(q, FD_QUERY_GROUPCLAUSE, ptr_u64(dcl));
-        fd_set(q, FD_QUERY_DISTINCTCLAUSE, 0);
+        fd_set_ptr(q, FD_QUERY_GROUPCLAUSE, dcl);
+        fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, ptr::null_mut::<c_void>());
     }
     Ok(())
 }

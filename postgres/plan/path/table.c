@@ -222,7 +222,7 @@ SiftStatus sift_ile_may_raise(PlannerInfo *arg1, uint64 arg2, RangeTblEntry *arg
 		lfirst(list_nth_cell(qc.rtable, (int)arg2 - 1)) = fc, kc.parse = &qc;
 		out[0] = (agg_planned_query_may_raise(&kc));
 	); }
-SiftStatus sift_ile_callback(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
+SiftStatus sift_ile_callback(void *arg0, void *arg1, uint64 *out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
 		MemoryContextCallback *cb = MemoryContextAllocZero(P(PlannerInfo, arg0)->planner_cxt, sizeof(*cb));
@@ -239,12 +239,12 @@ SiftStatus sift_ile_private(PlannerInfo *arg0, CustomPath *arg1, uint64 *out, Si
 						: NIL),
 				   U(&sift_agg_sip_plan_methods)));
 	); }
-SiftStatus sift_ile_eligible(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_eligible(uint64 arg0, void *arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((arg0 == 0   ? sift_agg_base_rel_ok(P(PlannerInfo, arg1), P(RelOptInfo, arg2))
 				   : arg0 == 1 ? agg_rinfos_may_raise(P(const List, arg1))
 							   : agg_rte_has_rls(P(PlannerInfo, arg1), P(const RangeTblEntry, arg2))));
 	); }
-SiftStatus sift_ile_checked(uint64 arg0, uint64 arg1, const RelOptInfo *arg2, uint64 arg3, const char *arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_checked(uint64 arg0, void *arg1, const RelOptInfo *arg2, void *arg3, const char *arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((
 			arg0 == 3
 				? (IsA(P(const Path, arg1), NestPath)
@@ -266,7 +266,7 @@ SiftStatus sift_ile_checked(uint64 arg0, uint64 arg1, const RelOptInfo *arg2, ui
 				: sift_agg_jsonb_expr_typeof_checked(P(PlannerInfo, arg1), arg2, 1, P(const Expr, arg3),
 													 arg4)));
 	); }
-SiftStatus sift_ile_scan_cost(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
+SiftStatus sift_ile_scan_cost(uint64 arg0, uint64 arg1, void *arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			if (arg0 >= 1 && arg0 <= 3) {
 				Cost a = 0, b = 0;
 				QualCost qc;

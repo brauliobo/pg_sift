@@ -518,7 +518,7 @@ F2AS_CALL(sift_f2as_compare, r->b[0] = ((bool (*) (void *, const void *, const v
 F2AS_CALL(sift_f2as_lookup, r->p[2] = (void *) ((const uint64 *(*) (void *, uint64, uint32)) r->p[0])(r->p[1], r->u64[0], r->u32[0]);)
 F2AS_CALL(sift_f2as_unit, ((F2UnitFn) r->p[0])(r->p[1], r->p[2], &(F2Unit) {r->p[3], r->p[4], r->p[5], r->p[6], r->u64[0]}, r->p[7]);)
 F2AS_CALL(sift_f2as_row, ((SiftAggRowFn) r->p[0])(r->p[1], r->u64[0], r->p[2]);)
-SiftStatus sift_ile_jsonpath(uint64 arg0, uint64 arg1, JsonPathItem *arg2, JsonPathItem *arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
+SiftStatus sift_ile_jsonpath(uint64 arg0, void *arg1, JsonPathItem *arg2, JsonPathItem *arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			int32 len = 0;
 			const char *sp = NULL;
 			if (arg0 == 0) {
@@ -558,7 +558,7 @@ SiftStatus sift_ile_json_literal(const JsonbValue *arg0, Lit *arg1, uint64 *out)
 	out[0] = (json_literal(arg0, arg1));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_json_value(JsonPathItem *arg0, uint64 arg1, Lit *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
+SiftStatus sift_ile_json_value(JsonPathItem *arg0, void *arg1, Lit *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			JsonPathItem *v = arg0;
 			JsonbValue jv;
 			int32 len = 0;
@@ -621,7 +621,7 @@ SiftStatus sift_ile_array(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF
 		ArrayType *a = DatumGetArrayTypeP((Datum)arg0);
 		out[0] = (p2(out, U(a), (Pointer)a != DatumGetPointer((Datum)arg0)));
 	); }
-SiftStatus sift_ile_param(const Param *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
+SiftStatus sift_ile_param(const Param *arg0, void *arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			const Param *p = arg0;
 			Datum val = 0;
 			bool nl = false;
@@ -774,7 +774,7 @@ SiftStatus sift_ile_literal(const Const *arg0, uint64 arg1, uint64 arg2, uint64 
 	done:
 		(void)0;
 	); }
-SiftStatus sift_ile_bytes(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_bytes(void *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const struct varlena *v = (const struct varlena *)DatumGetByteaPP(P(const Const, arg0)->constvalue);
 		out[0] = (p2(out, U(VARDATA_ANY(v)), (uint64)VARSIZE_ANY_EXHDR(v)));
 	); }

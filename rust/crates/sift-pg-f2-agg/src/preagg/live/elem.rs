@@ -26,6 +26,7 @@ use crate::preagg::live_elem::{
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::{c_int, c_void};
+use core::mem;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::preagg::live_engine::{
@@ -92,7 +93,7 @@ unsafe fn elem_cd_check(
             if has_batch_cd || !rel_patch || !sr.live || cdr.ndistinct > 0 || cdr.nsketches > 0 {
                 ok = false;
             } else {
-                let mut it = core::mem::zeroed();
+                let mut it = mem::zeroed();
                 let mut has_live_patch = false;
                 sift_col_delta_patches_all(&mut it, or.patch.cast());
                 loop {
@@ -321,7 +322,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
                 view_buf.as_mut_ptr().cast(),
                 rows.as_mut_ptr().cast(),
                 u64::from(n),
-                ptr::from_ref(&reads) as usize as u64,
+                (ptr::from_ref(&reads).cast_mut().cast::<c_void>()) as usize as u64,
                 err,
             );
             if !ok_sub || has_err(err) {

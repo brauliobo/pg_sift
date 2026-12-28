@@ -1,39 +1,44 @@
+use crate::agg::plan::quarantine::pg_entry;
+use crate::f1::conn::decl;
+use crate::f1::dml::aux_bulk;
+use crate::f1::dml::c_prims;
+use crate::f1::dml::stor_direct;
+use crate::f1::scan::point_scope;
+use crate::f1::store::space_ops;
 use sift_pg_table::host::EngineHost;
 pub(super) static TABLE: EngineHost = EngineHost {
     #[cfg(feature = "host-pg")]
-    isolation_uses_xact_snapshot: crate::f1::dml::c_prims::isolation_uses_xact_snapshot,
+    isolation_uses_xact_snapshot: c_prims::isolation_uses_xact_snapshot,
     #[cfg(feature = "host-pg")]
-    direct_stor_op: crate::f1::dml::stor_direct::direct_stor_op,
+    direct_stor_op: stor_direct::direct_stor_op,
     #[cfg(feature = "host-pg")]
-    emit_pg_msg: crate::f1::dml::c_prims::emit_pg_msg,
+    emit_pg_msg: c_prims::emit_pg_msg,
     #[cfg(feature = "host-pg")]
-    key_order_check_rs: crate::f1::dml::aux_bulk::key_order_check_rs,
+    key_order_check_rs: aux_bulk::key_order_check_rs,
     #[cfg(feature = "host-pg")]
-    key_order_notice_rs: crate::f1::dml::aux_bulk::key_order_notice_rs,
+    key_order_notice_rs: aux_bulk::key_order_notice_rs,
     #[cfg(feature = "host-pg")]
-    mcxt_delete: crate::f1::dml::c_prims::mcxt_delete,
+    mcxt_delete: c_prims::mcxt_delete,
     #[cfg(feature = "host-pg")]
     pg_drop_owned_slot: crate::agg::plan::join::pg::pg_drop_owned_slot,
     #[cfg(feature = "host-pg")]
-    ptr_at: crate::f1::dml::c_prims::ptr_at,
+    ptr_at: c_prims::ptr_at,
     #[cfg(feature = "host-pg")]
-    quar_host_view: crate::agg::plan::quarantine::pg_entry::quar_host_view,
+    quar_host_view: pg_entry::quar_host_view,
     #[cfg(feature = "host-pg")]
     sift_col_wbuf_lookup_ok: |def, p| unsafe {
-        crate::f1::scan::point_scope::sift_col_wbuf_lookup_ok(def, p.cast())
+        point_scope::sift_col_wbuf_lookup_ok(def, p.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_conn_parse: |text, err| unsafe {
-        crate::f1::conn::decl::sift_conn_parse(text, err).cast()
-    },
+    sift_conn_parse: |text, err| unsafe { decl::sift_conn_parse(text, err).cast() },
     #[cfg(feature = "host-pg")]
-    sift_conn_specs_free: |all| unsafe { crate::f1::conn::decl::sift_conn_specs_free(all.cast()) },
+    sift_conn_specs_free: |all| unsafe { decl::sift_conn_specs_free(all.cast()) },
     #[cfg(feature = "host-pg")]
-    sift_maint_standby_streams: crate::f1::store::space_ops::sift_maint_standby_streams,
+    sift_maint_standby_streams: space_ops::sift_maint_standby_streams,
     #[cfg(feature = "host-pg")]
-    sift_quar_table: crate::agg::plan::quarantine::pg_entry::sift_quar_table,
+    sift_quar_table: pg_entry::sift_quar_table,
     #[cfg(feature = "host-pg")]
-    slot_tid: crate::f1::dml::c_prims::scan_off::slot_tid,
+    slot_tid: c_prims::scan_off::slot_tid,
     #[cfg(feature = "host-pg")]
-    tupdesc_attr: crate::f1::dml::c_prims::tupdesc_attr,
+    tupdesc_attr: c_prims::tupdesc_attr,
 };

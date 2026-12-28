@@ -10,11 +10,14 @@ use crate::hooks::{
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_FUNCEXPR, TAG_RANGETBLREF, TAG_VAR, expr_type, list_append, list_len, list_nth, node_tag,
-    ptr_u64, u64_ptr,
+    u64_ptr,
 };
 use crate::ile_pg_entry;
+use crate::plan::host::client;
+use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{DATEOID, FIRST_NORMAL_OID, TEXTOID, VARHDRSZ};
 use sift_agg_vexpr::agg_root::agg_json_value_type_safe as json_value_type_safe;
 use sift_col_am::agg_heavy::tree::query_has_rls;
@@ -64,7 +67,7 @@ fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
         && (native_ast::type_flags(u32::from(t))? & 1) == 0)
 }
 fn cmp_raises(t: u32, sgc: *const c_void) -> Result<bool, SiftError> {
-    let w = fields::sort_group(ptr_u64(sgc));
+    let w = fields::sort_group((sgc.cast_mut()).cast());
     Ok(!builtin_scalar(t)?
         || (w[0] as u32) >= FIRST_NORMAL_OID
         || (w[1] as u32) >= FIRST_NORMAL_OID)
@@ -77,10 +80,7 @@ pub fn cast_raises_impl(c: *const c_void) -> Result<bool, SiftError> {
     }
     Ok(res_t != TEXTOID || !builtin_scalar(expr_type(u64_ptr(w[0]))?)?)
 }
-pub fn sort_raises_impl(
-    clauses: *mut sift_abi::PgList,
-    tlist: *mut sift_abi::PgList,
-) -> Result<bool, SiftError> {
+pub fn sort_raises_impl(clauses: *mut PgList, tlist: *mut PgList) -> Result<bool, SiftError> {
     for i in 0..list_len(clauses.cast())? {
         let sgc = list_nth(clauses.cast(), i)?;
         let ex = u64_ptr::<c_void>(native_ast::sort_expr(sgc.cast(), tlist.cast())?);
@@ -90,22 +90,19 @@ pub fn sort_raises_impl(
     }
     Ok(false)
 }
-pub unsafe extern "C" fn agg_sort_raises(
-    clauses: *mut sift_abi::PgList,
-    tlist: *mut sift_abi::PgList,
-) -> bool {
+pub unsafe extern "C" fn agg_sort_raises(clauses: *mut PgList, tlist: *mut PgList) -> bool {
     ile_pg_entry!(true, { sort_raises_impl(clauses, tlist) })
 }
 fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n)? == TAG_RANGETBLREF {
         return Ok(false);
     }
-    let w = fields::set_columns(ptr_u64(n));
+    let w = fields::set_columns((n.cast_mut()).cast());
     let ct = u64_ptr::<c_void>(w[0]);
     let gc = u64_ptr::<c_void>(w[1]);
     let nitems = list_len(ct)?.min(list_len(gc)?);
     for i in 0..nitems {
-        let oid = crate::plan::host::client::list_oid(ct.cast(), i as i64) as u32;
+        let oid = client::list_oid(ct.cast(), i as i64) as u32;
         if cmp_raises(oid, list_nth(gc, i)?)? {
             return Ok(true);
         }
@@ -113,11 +110,11 @@ fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
     Ok(set_op_sorts_raise(u64_ptr(w[2]))? || set_op_sorts_raise(u64_ptr(w[3]))?)
 }
 pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
-    let tl = u64_ptr::<c_void>(pg_fields::targets(q.cast()));
+    let tl = pg_fields::targets(q.cast());
     let wcs = pg_fields::windows(q.cast()).cast();
     for i in 0..list_len(wcs)? {
         let wc = list_nth(wcs, i)?;
-        let w = fields::window_clause(ptr_u64(wc));
+        let w = fields::window_clause((wc).cast());
         if window_frame_raises_impl(w[0] as u32 as i32, u64_ptr(w[1]), u64_ptr(w[2]))?
             || sort_raises_impl(u64_ptr(w[3]), tl.cast())?
             || sort_raises_impl(u64_ptr(w[4]), tl.cast())?
@@ -126,9 +123,9 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
         }
     }
     let grp = pg_fields::groups(q.cast());
-    let dst = u64_ptr::<c_void>(pg_fields::distinct(q.cast()));
-    let srt = u64_ptr::<c_void>(pg_fields::sort(q.cast()));
-    let sop = u64_ptr::<c_void>(fields::query(ptr_u64(q))[4]);
+    let dst = pg_fields::distinct(q.cast());
+    let srt = pg_fields::sort(q.cast()).cast::<c_void>();
+    let sop = u64_ptr::<c_void>(fields::query((q.cast_mut()).cast())[4]);
     Ok(sort_raises_impl(grp, tl.cast())?
         || sort_raises_impl(dst.cast(), tl.cast())?
         || sort_raises_impl(srt.cast(), tl.cast())?
@@ -141,10 +138,10 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     let kind = flags & 0xff;
     let star = ((flags >> 8) & 1) != 0;
     let variadic = ((flags >> 9) & 1) != 0;
-    let aw = fields::aggregate(ptr_u64(a));
+    let aw = fields::aggregate((a.cast_mut()).cast());
     let args = u64_ptr::<c_void>(aw[3]);
     let arg = if list_len(args)? == 1 {
-        u64_ptr::<c_void>(pg_fields::target_expr((list_nth(args, 0)?) as *const _))
+        pg_fields::target_expr((list_nth(args, 0)?) as *const _).cast::<c_void>()
     } else {
         ptr::null_mut()
     };
@@ -177,7 +174,7 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
         for i in 1..n {
             one &= (pg_fields::target_info((list_nth(args, i)?) as *const _) & 1) != 0;
         }
-        let ex0 = u64_ptr::<c_void>(pg_fields::target_expr(te0.cast()));
+        let ex0 = pg_fields::target_expr(te0.cast()).cast::<c_void>();
         return Ok(!one || !json_value_type_safe(expr_type(ex0)?, false));
     }
     Ok(agg_fn_raises(fnoid))
@@ -192,7 +189,7 @@ pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
             return aggref_raises_impl(a);
         }
         let kind = native_ast::agg_flags(a.cast()) & 0xff;
-        let aw = fields::aggregate(ptr_u64(a));
+        let aw = fields::aggregate((a.cast_mut()).cast());
         let args = u64_ptr::<c_void>(aw[3]);
         Ok(kind != AGGKIND_NORMAL
             || sort_raises_impl(u64_ptr(aw[1]), args.cast())?
@@ -200,7 +197,7 @@ pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
     })
 }
 pub fn winfunc_raises_impl(w: *const c_void) -> Result<bool, SiftError> {
-    let ww = fields::window_func(ptr_u64(w));
+    let ww = fields::window_func((w.cast_mut()).cast());
     let fid = ww[0] as u32;
     if sift_rs_agg_winfunc_always_safe(fid) {
         return Ok(false);
@@ -223,7 +220,7 @@ pub fn rte_has_rls_impl(
     if rte.is_null() {
         return Ok(true);
     }
-    let rw = fields::rte(ptr_u64(rte));
+    let rw = fields::rte((rte.cast_mut()).cast());
     if (rw[2] & 1) != 0 || (rw[2] & 8) != 0 {
         return Ok(true);
     }
@@ -231,7 +228,7 @@ pub fn rte_has_rls_impl(
         return Ok(false);
     }
     let perm_idx = rw[3] as i32;
-    let perms = u64_ptr::<c_void>(fields::query(ptr_u64(q))[2]);
+    let perms = u64_ptr::<c_void>(fields::query((q.cast_mut()).cast())[2]);
     let owner = if perm_idx > 0 && perm_idx <= list_len(perms)? {
         leaf::check_user(perms, rte)?
     } else {
@@ -249,7 +246,7 @@ pub fn root_rte_has_rls_impl(
     if root.is_null() {
         return Ok(true);
     }
-    let parse = u64_ptr::<c_void>(fields::planner(ptr_u64(root))[1]);
+    let parse = u64_ptr::<c_void>(fields::planner((root).cast())[1]);
     if parse.is_null() {
         return Ok(true);
     }
@@ -267,13 +264,13 @@ pub fn rel_security_ok_impl(
 ) -> Result<bool, SiftError> {
     let rel_id = native::rel_info_raw(rel as *mut _)?[0];
     let rte = native::rte_ptr(root as *mut _, rel_id)?;
-    let qsl = fields::planner(ptr_u64(root))[5];
+    let qsl = fields::planner((root).cast())[5];
     if root_rte_has_rls_impl(root, rte)? || qsl > 0 {
         return Ok(false);
     }
     let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
     for i in 0..list_len(br)? {
-        if fields::restriction(ptr_u64(list_nth(br, i)?))[0] > 0 {
+        if fields::restriction((list_nth(br, i)?).cast())[0] > 0 {
             return Ok(false);
         }
     }
@@ -289,7 +286,7 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     if root.is_null() {
         return Ok(true);
     }
-    let parse = u64_ptr::<c_void>(fields::planner(ptr_u64(root))[1]);
+    let parse = u64_ptr::<c_void>(fields::planner((root).cast())[1]);
     if parse.is_null() {
         return Ok(true);
     }
@@ -297,8 +294,8 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     if unsafe { sift_rs_rls_memo_get(root.cast(), parse, &mut has) } {
         return Ok(has);
     }
-    has = query_has_rls(&IleSafetyHost, ptr_u64(parse))?;
-    leaf::memoize_rls(root, rls_memo_cb as *const () as usize as u64)?;
+    has = query_has_rls(&IleSafetyHost, parse as usize as u64)?;
+    leaf::memoize_rls(root, (rls_memo_cb as *const ()).cast_mut().cast())?;
     sift_rs_rls_memo_put(root.cast(), parse, has);
     Ok(has)
 }
@@ -306,7 +303,7 @@ pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo)
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
 pub(crate) fn query_reads_rls_impl(q: *const c_void) -> Result<bool, SiftError> {
-    query_has_rls(&IleSafetyHost, ptr_u64(q))
+    query_has_rls(&IleSafetyHost, u64_p(q.cast_mut()))
 }
 pub fn agg_query_reads_rls(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_reads_rls_impl(q) })
@@ -318,17 +315,17 @@ pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
     Ok(leaf::row_security(u64::from(relid), 0)? != RLS_NONE)
 }
 /* ---- 3. safety_expr & safety primitives ---- */
-pub fn rinfos_may_raise_impl(rinfos: *const sift_abi::PgList) -> Result<bool, SiftError> {
+pub fn rinfos_may_raise_impl(rinfos: *const PgList) -> Result<bool, SiftError> {
     let mut r = false;
     for i in 0..list_len(rinfos.cast())? {
-        let riw = native::restriction_raw((ptr_u64(list_nth(rinfos.cast(), i)?)) as *mut _)?;
+        let riw = native::restriction_raw(list_nth(rinfos.cast(), i)?)?;
         if (riw[6] & 1) == 0 && node_may_raise_impl(u64_ptr(riw[0]))? {
             r = true;
         }
     }
     Ok(r)
 }
-pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const sift_abi::PgList) -> bool {
+pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const PgList) -> bool {
     ile_pg_entry!(true, { rinfos_may_raise_impl(rinfos) })
 }
 #[unsafe(no_mangle)]
@@ -342,12 +339,12 @@ pub unsafe extern "C" fn agg_planned_qual_may_raise(
 }
 pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
-    rinfos: *const sift_abi::PgList,
+    rinfos: *const PgList,
 ) -> bool {
     ile_pg_entry!(true, {
-        let mut cl: *mut sift_abi::PgList = ptr::null_mut();
+        let mut cl: *mut PgList = ptr::null_mut();
         for i in 0..list_len(rinfos.cast())? {
-            let riw = native::restriction_raw((ptr_u64(list_nth(rinfos.cast(), i)?)) as *mut _)?;
+            let riw = native::restriction_raw(list_nth(rinfos.cast(), i)?)?;
             if (riw[6] & 1) == 0 {
                 cl = list_append(cl, u64_ptr(riw[0]))?;
             }
@@ -359,11 +356,11 @@ pub fn initplan_of_impl(
     root: *mut sift_abi::HostPlannerInfo,
     prm: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let inits = u64_ptr::<c_void>(fields::planner(ptr_u64(root))[3]);
+    let inits = u64_ptr::<c_void>(fields::planner((root).cast())[3]);
     let pid = ((native_ast::param(prm.cast()) >> 8) & 0xffff) as i16 as i32;
     for i in 0..list_len(inits)? {
         let sp = list_nth(inits, i)?;
-        let set_p = fields::subplan(ptr_u64(sp))[7];
+        let set_p = fields::subplan((sp).cast())[7] as usize as *mut c_void;
         if native::expression_bool(set_p, 9, pid as i64 as u64)? {
             return Ok(sp);
         }

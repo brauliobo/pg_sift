@@ -48,79 +48,101 @@ pub(crate) fn f2s_pg_phase_visit(id: u32) {
         let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(50 + (id as i32)).query() };
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn f2s_pg_state_op(
+pub(crate) unsafe fn store_result_row(
     st: *mut sift_abi::PgCustomScanState,
-    op: i32,
     v: *mut Datum,
     n: *mut bool,
-    i0: i32,
-    f0: bool,
-    f1: bool,
-    s_out: *mut *const c_char,
-    oid_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut m = leaf::custom_scan::Spec::new(st.cast());
     unsafe { m.call(err) };
     let tail: *mut CScopeStateTail = m.arg0.cast();
     let scan_slot = m.arg8;
-    if op == 1 {
-        let mut sl = leaf::custom_scan::TtsValues::new(21, scan_slot);
-        unsafe { sl.call(err) };
-        let mut at = leaf::primitives::TupleDescAttr::new(9, i0 + 1, sl.arg2);
-        unsafe {
-            at.call(err);
-            *oid_out = at.oid0;
-        }
-        return SiftStatus::Ok;
-    }
-    if op == 2 {
-        let mut r = leaf::custom_scan::AggScopeRepairReason::new(f0, f1);
-        unsafe {
-            r.call(err);
-            *s_out = r.arg0.cast();
-        }
-        return SiftStatus::Ok;
-    }
+
     let tr = unsafe { &mut *tail };
-    if op == 0 {
-        let old = unsafe { pg_mcxt_switch(tr.rcx) };
-        let mut sl = leaf::custom_scan::TtsValues::new(21, scan_slot);
-        unsafe { sl.call(err) };
-        let td = sl.arg2;
-        if tr.ts.is_null() {
-            let mut ts = leaf::custom_scan::TuplestoreBeginHeap::default();
-            let st1 = unsafe { ts.call(err) };
-            if st1 != SiftStatus::Ok {
-                unsafe { pg_mcxt_switch(old) };
-                return st1;
-            }
-            tr.ts = ts.arg0;
-            let mut mk = leaf::custom_scan::MakeSingleTupleTableSlot {
-                flag0: true,
-                arg0: td,
-            };
-            let st2 = unsafe { mk.call(err) };
-            if st2 != SiftStatus::Ok {
-                unsafe { pg_mcxt_switch(old) };
-                return st2;
-            }
-            tr.ts_slot = mk.arg0;
+
+    let old = unsafe { pg_mcxt_switch(tr.rcx) };
+    let mut sl = leaf::custom_scan::TtsValues::new(21, scan_slot);
+    unsafe { sl.call(err) };
+    let td = sl.arg2;
+    if tr.ts.is_null() {
+        let mut ts = leaf::custom_scan::TuplestoreBeginHeap::default();
+        let st1 = unsafe { ts.call(err) };
+        if st1 != SiftStatus::Ok {
+            unsafe { pg_mcxt_switch(old) };
+            return st1;
         }
-        let mut pv = leaf::custom_scan::TuplestorePutvalues::new(tr.ts, td, v.cast(), n.cast());
-        let st3 = unsafe { pv.call(err) };
-        if st3 == SiftStatus::Ok {
-            tr.nrows += 1;
-            if (tr.nrows & 255) == 0 && tr.mt_init {
-                let mut mu = leaf::primitives::MemUsed::new((&raw mut tr.mt).cast());
-                unsafe { mu.call(err) };
-            }
+        tr.ts = ts.arg0;
+        let mut mk = leaf::custom_scan::MakeSingleTupleTableSlot {
+            flag0: true,
+            arg0: td,
+        };
+        let st2 = unsafe { mk.call(err) };
+        if st2 != SiftStatus::Ok {
+            unsafe { pg_mcxt_switch(old) };
+            return st2;
         }
-        unsafe { pg_mcxt_switch(old) };
-        return st3;
+        tr.ts_slot = mk.arg0;
     }
-    if op == 3 && !tr.mt_init {
+    let mut pv = leaf::custom_scan::TuplestorePutvalues::new(tr.ts, td, v.cast(), n.cast());
+    let st3 = unsafe { pv.call(err) };
+    if st3 == SiftStatus::Ok {
+        tr.nrows += 1;
+        if (tr.nrows & 255) == 0 && tr.mt_init {
+            let mut mu = leaf::primitives::MemUsed::new((&raw mut tr.mt).cast());
+            unsafe { mu.call(err) };
+        }
+    }
+    unsafe { pg_mcxt_switch(old) };
+    st3
+}
+pub(crate) unsafe fn scan_column_type(
+    st: *mut sift_abi::PgCustomScanState,
+    i0: i32,
+    oid_out: *mut u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut m = leaf::custom_scan::Spec::new(st.cast());
+    unsafe { m.call(err) };
+    let scan_slot = m.arg8;
+
+    let mut sl = leaf::custom_scan::TtsValues::new(21, scan_slot);
+    unsafe { sl.call(err) };
+    let mut at = leaf::primitives::TupleDescAttr::new(9, i0 + 1, sl.arg2);
+    unsafe {
+        at.call(err);
+        *oid_out = at.oid0;
+    }
+    SiftStatus::Ok
+}
+pub(crate) unsafe fn fallback_reason(
+    st: *mut sift_abi::PgCustomScanState,
+    f0: bool,
+    f1: bool,
+    s_out: *mut *const c_char,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut m = leaf::custom_scan::Spec::new(st.cast());
+    unsafe { m.call(err) };
+
+    let mut r = leaf::custom_scan::AggScopeRepairReason::new(f0, f1);
+    unsafe {
+        r.call(err);
+        *s_out = r.arg0.cast();
+    }
+    SiftStatus::Ok
+}
+pub(crate) unsafe fn start_memory_tracking(
+    st: *mut sift_abi::PgCustomScanState,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut m = leaf::custom_scan::Spec::new(st.cast());
+    unsafe { m.call(err) };
+    let tail: *mut CScopeStateTail = m.arg0.cast();
+
+    let tr = unsafe { &mut *tail };
+
+    if true && !tr.mt_init {
         let mut mi = leaf::primitives::MemInit {
             arg0: (&raw mut tr.mt).cast(),
             arg1: (c"agg_scope_summary".as_ptr().cast_mut()).cast(),
@@ -135,6 +157,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
     }
     SiftStatus::Ok
 }
+
 pub(crate) unsafe fn f2s_pg_merge_op(
     ptr_io: &mut *mut c_void,
     op: i32,

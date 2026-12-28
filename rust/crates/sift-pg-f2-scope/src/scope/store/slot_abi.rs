@@ -8,24 +8,26 @@ use crate::scope::store::cfg::structs::{CGranuleView, CRowBuf, CScopeCfgFull};
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_build_col_map,
-    sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps, sift_pg_w5a_cdi_read_tids,
-    sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info, sift_pg_w5a_dv_read_stream,
-    sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_granule_point_f8,
-    sift_pg_w5a_granule_point_ints, sift_pg_w5a_href_rows, sift_pg_w5a_in_xact_xid,
-    sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp,
-    sift_pg_w5a_latest_snap, sift_pg_w5a_mcxt_alloc_huge, sift_pg_w5a_note_decoded,
-    sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir,
-    sift_pg_w5a_part_granule_hdrlen, sift_pg_w5a_part_read_granule_into,
-    sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_read_ranges,
-    sift_pg_w5a_part_read_tstride, sift_pg_w5a_part_read_vers, sift_pg_w5a_part_set_read_page,
-    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pdel_may_hit_part,
-    sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head, sift_pg_w5a_proj_em_inc,
+    count_member_first_skip, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room,
+    sift_pg_w5a_build_col_map, sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps,
+    sift_pg_w5a_cdi_read_tids, sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info,
+    sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_stamp, sift_pg_w5a_dv_visible_rows,
+    sift_pg_w5a_granule_point_f8, sift_pg_w5a_granule_point_ints, sift_pg_w5a_href_rows,
+    sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_l0_slab_read,
+    sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_latest_snap, sift_pg_w5a_mcxt_alloc_huge,
+    sift_pg_w5a_note_decoded, sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check,
+    sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_granule_hdrlen,
+    sift_pg_w5a_part_read_granule_into, sift_pg_w5a_part_read_nonnull_rows,
+    sift_pg_w5a_part_read_ranges, sift_pg_w5a_part_read_tstride, sift_pg_w5a_part_read_vers,
+    sift_pg_w5a_part_set_read_page, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has,
+    sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pend_del_stamp, sift_pg_w5a_pending_dead_head,
     sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_new,
     sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_store_f2_rel,
     sift_pg_w5a_store_time_cols, sift_pg_w5a_tier_host_prime, sift_pg_w5a_tstride_build,
     sift_pg_w5a_xs_add, sift_pg_w5a_xs_bypass,
 };
+#[cfg(feature = "testing")]
+pub(crate) use crate::scope::store::pg::{count_nonmember_decode, count_sparse_cube_read};
 /// Exact C ABI mirror of `SiftChainStamp` (32 bytes).
 pub(crate) use crate::shared::CChainStamp;
 use crate::shared::CSiftPartitionEntry;

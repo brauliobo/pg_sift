@@ -13,9 +13,9 @@ use crate::scope::exec::run::core::{
 };
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
-    cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, list_str, pg_mcxt_create, pg_mcxt_delete,
-    pg_mcxt_reset, pg_pfree, scope_l2_find, scope_need, scope_root_at, scope_view, scube_free,
-    scube_none, state_tail,
+    EntityOp, cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, list_str, pg_mcxt_create,
+    pg_mcxt_delete, pg_mcxt_reset, pg_pfree, scope_l2_find, scope_need, scope_root_at, scope_view,
+    scube_free, scube_none, state_tail,
 };
 use crate::shared::{SCOPE_LAYOUT_LC_STR, SiftScopeCubeAccC};
 use core::ffi::c_void;
@@ -175,7 +175,7 @@ pub unsafe fn list_cube_run(
         let mut hdr_ok = false;
         crate::check_status(f2s_pg_entity_op(
             sc,
-            8,
+            EntityOp::ListCubeHeader,
             0,
             0,
             ScopeSpanC::ALL,
@@ -201,7 +201,7 @@ pub unsafe fn list_cube_run(
             let mut dict_data_p: *mut u8 = ptr::null_mut();
             crate::check_status(f2s_pg_entity_op(
                 sc,
-                9,
+                EntityOp::ListCubeStrings,
                 0,
                 0,
                 ScopeSpanC::ALL,
@@ -270,7 +270,7 @@ pub unsafe fn list_cube_run(
                             + (ki as u64) * (size_of::<CSiftScopeListCubeKeyEntry>() as u64);
                         crate::check_status(f2s_pg_entity_op(
                             sc,
-                            11,
+                            EntityOp::ListCubeKey,
                             off as i64,
                             size_of::<CSiftScopeListCubeKeyEntry>() as u32,
                             ScopeSpanC::ALL,
@@ -289,7 +289,7 @@ pub unsafe fn list_cube_run(
                     let mut read_ok = false;
                     crate::check_status(f2s_pg_entity_op(
                         sc,
-                        10,
+                        EntityOp::ListCubeCells,
                         sk,
                         0,
                         ScopeSpanC::ALL,

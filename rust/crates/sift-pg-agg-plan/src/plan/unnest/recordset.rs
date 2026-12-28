@@ -22,6 +22,7 @@ use crate::plan::unnest::host::{
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::slice;
 use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM};
 use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID,
@@ -174,7 +175,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     *rv.member.add(c as usize) = txt;
                     let mut dr = requests::Datum::default();
                     dr.i32s[0] = 5;
-                    dr.u64s[0] = txt as usize as u64;
+                    dr.u64s[0] = (txt) as usize as u64;
                     let det = dr.execute()?;
                     *rv.mkey.add(c as usize) = det.arg0.cast();
                     *rv.mkeylen.add(c as usize) = det.u32s[0] as c_int;
@@ -261,7 +262,7 @@ unsafe fn put_cell(
                     ptr::copy_nonoverlapping(det.arg0.cast::<u8>(), copy, len);
                 }
                 *v.data.cast::<CSiftStrView>().add(ku) =
-                    make_strview(core::slice::from_raw_parts(copy, len));
+                    make_strview(slice::from_raw_parts(copy, len));
             }
             NUMERICOID => *v.data.cast::<u64>().add(ku) = d,
             FLOAT8OID => *v.data.cast::<f64>().add(ku) = f64::from_bits(d),
@@ -435,7 +436,7 @@ unsafe fn recfn_next_inner(
                                     *v.valid.add(ku >> 6) |= 1u64 << (ku & 63);
                                     match ftype {
                                         JBV_STRING => {
-                                            let sl = core::slice::from_raw_parts(
+                                            let sl = slice::from_raw_parts(
                                                 kout.arg0.cast::<u8>(),
                                                 kout.i32s[1] as usize,
                                             );
@@ -785,7 +786,7 @@ unsafe fn each_value(
                 }
             } else {
                 let num_ptr = info.arg1;
-                let num_datum = num_ptr as usize as u64;
+                let num_datum = (num_ptr) as usize as u64;
                 let mut fr = requests::Array::default();
                 fr.i32s[0] = 3;
                 fr.arg0 = num_ptr;

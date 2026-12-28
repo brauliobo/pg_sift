@@ -39,7 +39,15 @@ import time
 LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
-RETIRED_DISPATCHERS = {"jpg4", "sift_rs_pl_cte_call", "pg_raw_ap", "scope_rw_ext_cb_rs", "sift_scope_pg_cb", "pred_full", "cte_predicate", "node_set", "node_get", "node_get_rest", "pg_cb_rs", "get_planner_path", "get_query_rte"}
+RETIRED_DISPATCHERS = {
+    "jpg4", "sift_rs_pl_cte_call", "pg_raw_ap", "scope_rw_ext_cb_rs", "sift_scope_pg_cb", "pred_full",
+    "cte_predicate", "node_set", "node_get", "node_get_rest", "pg_cb_rs", "get_planner_path", "get_query_rte",
+    "ast_leaf", "exec_leaf", "gen_leaf", "cat_ap", "cat_ap_part", "exec_ap", "scope_struct", "leaf_q", "exec_host",
+    "exec_host_fuse", "grp_host", "dk_host", "stream_host_rs", "pipe_pg_host_rs", "cb_scan", "cb_sql_stream",
+    "expr_plan_run", "expr_eval_dispatch", "expr_num_rewrite", "sift_rs_fuse_run", "f2s_pg_two_op", "f2s_pg_rel_op",
+    "f2s_pg_btree_op", "f2s_pg_state_op", "sift_pg_spill_op", "sift_pg_f2_gate", "sift_pg_chunk_stats_add",
+    "sift_pg_w6b_note_stat", "pt_list_dispatch_rs",
+}
 POINTER_BASELINE = "scripts/check/rust-pointer-casts.baseline"
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"

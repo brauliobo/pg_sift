@@ -6,13 +6,15 @@ use crate::abi::par::{
     PWT_TAG_PROJECTIONPATH, PWT_TAG_RELABEL, PWT_TAG_SORTPATH, PWT_TAG_VAR, SIFT_AGG_PARAM_ROWS,
     SIFT_TOURN_MAX_KEYS,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText,
     agg_enabled, alloc_null_safe_cstr, c_try, contain_volatile_functions, copyObjectImpl,
-    cstr_from_ptr, exprCollation, exprType, fast, get_equality_op_for_ordering_op, get_opcode,
-    get_sortgroupclause_expr, get_sortgroupref_clause_noerr, lappend, list_copy_head, list_len,
-    list_nth_ptr, makeString, mcxt_cur, node_fields, node_tag, p_u64, plan_op, pwt_pg_entry,
-    sift_path_disabled, sift_strip_relabel, u64_p,
+    cstr_from_ptr, exprCollation, exprType, fast_string, fast_window_tag,
+    get_equality_op_for_ordering_op, get_opcode, get_sortgroupclause_expr,
+    get_sortgroupref_clause_noerr, lappend, list_copy_head, list_len, list_nth_ptr, makeString,
+    mcxt_cur, node_fields, node_tag, p_u64, plan_op, pwt_pg_entry, sift_path_disabled,
+    sift_strip_relabel, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
 use crate::consts::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
@@ -110,7 +112,7 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
             let nk = list_len(keys);
             for i in 0..nk {
                 let k = list_nth_ptr(keys, i);
-                let s: *mut c_void = u64_p(fast(13, p_u64(k), 0, 0));
+                let s: *mut c_void = u64_p(fast_string(opaque(k)));
                 labels = c_try(|| lappend(labels.cast(), s))?.cast();
             }
             let prop = if prefix {
@@ -514,7 +516,7 @@ pub unsafe fn tlist_pos(
 pub unsafe fn compile_outputs(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let of = node_fields(18, p.out.cast())?;
     let rf = node_fields(17, p.rel)?;
-    let inv_tag = fast(10, 0, 1, 0) as i32;
+    let inv_tag = fast_window_tag(0) as i32;
     unsafe {
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, inv_tag))?.cast();
         let n = list_len(p.scan_tlist);

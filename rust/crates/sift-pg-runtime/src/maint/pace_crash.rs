@@ -28,7 +28,9 @@ use crate::shm::maint::types::{
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use core::sync::atomic;
 use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
+use sift_pg_base::guard;
 /// Mirror of `SiftParPace` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -62,12 +64,12 @@ sift_pg_base::pg_backend_local! {
     static PACE: RefCell<PaceState> = const {
         RefCell::new(PaceState {
             local_ring: CStandbyHorizon {
-                version: core::sync::atomic::AtomicU32::new(0),
-                head: core::sync::atomic::AtomicU32::new(0),
+                version: atomic::AtomicU32::new(0),
+                head: atomic::AtomicU32::new(0),
                 slot: [const {
                     crate::runtime::maint::policy::CHorizonSample {
-                        ts: core::sync::atomic::AtomicI64::new(0),
-                        horizon: core::sync::atomic::AtomicU64::new(0),
+                        ts: atomic::AtomicI64::new(0),
+                        horizon: atomic::AtomicU64::new(0),
                     }
                 }; 8],
             },
@@ -133,14 +135,14 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
 pub unsafe fn sift_maint_standby_info(lag_bytes: *mut u64, replay_floor: *mut u64) -> bool {
     let r = standby_eval(false, !lag_bytes.is_null());
     unsafe {
-        sift_pg_base::guard::write_opt(lag_bytes, r.max_lag_bytes);
-        sift_pg_base::guard::write_opt(replay_floor, r.replay_floor_lsn);
+        guard::write_opt(lag_bytes, r.max_lag_bytes);
+        guard::write_opt(replay_floor, r.replay_floor_lsn);
     }
     r.found
 }
 pub unsafe fn sift_maint_sync_standby_lag(lag_bytes: *mut u64) -> bool {
     let r = standby_eval(true, !lag_bytes.is_null());
-    unsafe { sift_pg_base::guard::write_opt(lag_bytes, r.max_lag_bytes) };
+    unsafe { guard::write_opt(lag_bytes, r.max_lag_bytes) };
     r.found
 }
 pub extern "C" fn sift_maint_standby_blocks_tail() -> bool {

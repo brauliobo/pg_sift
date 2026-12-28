@@ -1,12 +1,20 @@
+use crate::f2::scope::store::common;
 use crate::host::{p_list_len, p_list_nth};
+use crate::scope::store::cfg::api;
+use crate::scope::store::cfg::hooks;
+use crate::scope::store::cfg::maps;
 use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CScopeCfgFull};
 use crate::scope::store::map_cells::CSiftScopeMapMeasure;
+use crate::scope::store::pg::access;
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_list_append_int;
 use crate::scope::store::pg::phase_stats::{
     sift_pg_col_value_lanes, sift_pg_list_has_int, sift_pg_store_is_table,
 };
+use crate::scope::store::pg::reads;
+use crate::scope::store::pg::storage;
 use crate::scope::store::slot_abi::{CScopeRowsFull, CScopeSlotFull};
+use crate::scope::store::slot_meta_rt;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::CColView;
 use core::ffi::{CStr, c_char, c_void};
@@ -37,9 +45,8 @@ struct VariantExcEntry {
 const _: () = assert!(size_of::<VariantExcEntry>() == 8);
 /* ---- Indkey / List / Pull-Var / Map-Measure Matching ---- */
 pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att: i16) -> i32 {
-    let mut a_p1 = core::ptr::null_mut();
-    let _ =
-        unsafe { crate::scope::store::pg::reads::sift_f2s_pg_rel_indkey_find(base, &raw mut a_p1) };
+    let mut a_p1 = ptr::null_mut();
+    let _ = unsafe { reads::sift_f2s_pg_rel_indkey_find(base, &raw mut a_p1) };
     let vals = a_p1.cast::<i16>();
     for i in 0..natts.max(0) as usize {
         if unsafe { *vals.add(i) } == att {
@@ -50,9 +57,9 @@ pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att:
 }
 pub(crate) unsafe fn sift_pg_list_has_str(list: *const c_void, s: *const c_char) -> bool {
     let target = unsafe { CStr::from_ptr(s) }.to_bytes();
-    let n = p_list_len(list as usize as u64);
+    let n = p_list_len(list.cast_mut().cast());
     for i in 0..n {
-        let nm = p_list_nth(list as usize as u64, i) as usize as *const c_char;
+        let nm = p_list_nth(list.cast_mut().cast(), i) as usize as *const c_char;
         if !nm.is_null() && unsafe { CStr::from_ptr(nm) }.to_bytes() == target {
             return true;
         }
@@ -70,27 +77,18 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
 
     let mut a_p1 = core::ptr::null_mut();
     crate::try_status!(unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_pull_var_clause(
-            pred.cast_mut(),
-            &raw mut a_p1,
-            err,
-        )
+        storage::sift_f2s_pg_pull_var_clause(pred.cast_mut(), &raw mut a_p1, err)
     });
     let vars = a_p1;
-    let n = p_list_len(vars as usize as u64);
+    let n = p_list_len(vars.cast());
     if n > 0 {
-        let arr = unsafe {
-            crate::f2::scope::store::common::host_alloc_cur(n * size_of::<i32>(), false, err)
-        }
-        .cast::<i32>();
+        let arr = unsafe { common::host_alloc_cur(n * size_of::<i32>(), false, err) }.cast::<i32>();
         if arr.is_null() {
             return SiftStatus::ErrOom;
         }
         for i in 0..n {
-            let v = p_list_nth(vars as usize as u64, i) as usize as *mut c_void;
-            unsafe {
-                *arr.add(i) = crate::scope::store::pg::reads::sift_f2s_pg_pull_var_attnos(v) as i32
-            };
+            let v = p_list_nth(vars.cast(), i) as usize as *mut c_void;
+            unsafe { *arr.add(i) = reads::sift_f2s_pg_pull_var_attnos(v) as i32 };
         }
 
         *atts_out = arr;
@@ -107,11 +105,11 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
 ) -> SiftStatus {
     *ok_out = true;
     let cfg = c;
-    let n = p_list_len(ms as usize as u64);
+    let n = p_list_len(ms.cast_mut().cast());
     for i in 0..n {
-        let b = p_list_nth(ms as usize as u64, i);
-        let p0 = p_list_nth(b, 0) as usize as *mut c_void;
-        let sl = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_int_val(p0) as i32 };
+        let b = p_list_nth(ms.cast_mut().cast(), i);
+        let p0 = p_list_nth(b.cast(), 0) as usize as *mut c_void;
+        let sl = unsafe { reads::sift_f2s_pg_int_val(p0) as i32 };
         if sl < base_meas
             || sl >= cfg.shape.nmeas as i32
             || cfg.map_meas.is_null()
@@ -121,14 +119,12 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
             break;
         }
         let m = unsafe { &(*cfg.map_meas).entry[(sl - base_meas) as usize] };
-        let p1 = p_list_nth(b, 1) as usize as *mut c_void;
-        let p2 = p_list_nth(b, 2) as usize as *mut c_void;
-        let val_leaf_1 = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_int_val(p1) as i32 };
-        let mut q2_p1 = core::ptr::null_mut();
-        let key_str = unsafe {
-            crate::scope::store::pg::reads::sift_f2s_pg_str_val(p2, &raw mut q2_p1) as usize
-                as *const c_char
-        };
+        let p1 = p_list_nth(b.cast(), 1) as usize as *mut c_void;
+        let p2 = p_list_nth(b.cast(), 2) as usize as *mut c_void;
+        let val_leaf_1 = unsafe { reads::sift_f2s_pg_int_val(p1) as i32 };
+        let mut q2_p1 = ptr::null_mut();
+        let key_str =
+            unsafe { reads::sift_f2s_pg_str_val(p2, &raw mut q2_p1) as usize as *const c_char };
         if m.key[0] == 0
             || i32::from(m.val_leaf) + 1 != val_leaf_1
             || unsafe {
@@ -153,7 +149,7 @@ unsafe fn pred_lf(
     unsafe {
         let mut ph = -1i32;
         crate::try_status!(host_try_copy(err, || {
-            ph = crate::scope::store::slot_meta_rt::sift_f2s_slot_phys(p, s, lf);
+            ph = slot_meta_rt::sift_f2s_slot_phys(p, s, lf);
         }));
         let map = (*(s.cast::<CScopeSlotFull>())).map;
         let mut mode = 0i32;
@@ -171,8 +167,8 @@ unsafe fn pred_lf(
                 .cols
                 .add(lf as usize))
             .name;
-            return crate::scope::store::pg::access::sift_f2s_pg_error_pred_lf(
-                (c"column".as_ptr().cast() as *const core::ffi::c_void).cast_mut(),
+            return access::sift_f2s_pg_error_pred_lf(
+                (c"column".as_ptr().cast() as *const c_void).cast_mut(),
                 name.cast_mut().cast(),
                 err,
             );
@@ -191,7 +187,7 @@ unsafe fn pred_null_match(
     let pr = unsafe { &*p.predicate.cast::<ScopePredicate>() };
     let store = unsafe { &*p.store.cast::<CF2Store>() };
     let d = unsafe { &*(*store.schema).cols.add(pr.null_leaf as usize) };
-    let res = crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_null_match(
+    let res = hooks::sift_rs_f2b_cfg_null_match(
         d.r#type,
         unsafe { sift_pg_store_is_table(p.store) },
         pr.want_null,
@@ -200,9 +196,9 @@ unsafe fn pred_null_match(
     );
     if res < 0 {
         return unsafe {
-            crate::scope::store::pg::access::sift_f2s_pg_error_pred_lf(
-                (c"value in column".as_ptr().cast() as *const core::ffi::c_void).cast_mut(),
-                (d.name.cast() as *const core::ffi::c_void).cast_mut(),
+            access::sift_f2s_pg_error_pred_lf(
+                (c"value in column".as_ptr().cast() as *const c_void).cast_mut(),
+                (d.name.cast() as *const c_void).cast_mut(),
                 err,
             )
         };
@@ -222,20 +218,18 @@ unsafe fn pred_match(
 ) -> SiftStatus {
     unsafe {
         let pr = &*(*p).predicate.cast::<ScopePredicate>();
-        let mut ba_p2 = core::ptr::null_mut();
-        crate::try_status!(
-            crate::scope::store::pg::storage::sift_f2s_pg_exec_clear_tuple(
-                pr.slot,
-                pr.ctx,
-                &raw mut ba_p2,
-                err
-            )
-        );
+        let mut ba_p2 = ptr::null_mut();
+        crate::try_status!(storage::sift_f2s_pg_exec_clear_tuple(
+            pr.slot,
+            pr.ctx,
+            &raw mut ba_p2,
+            err
+        ));
         let old_cx = ba_p2;
-        let natts = p_list_len(pr.atts as usize as u64);
+        let natts = p_list_len(pr.atts.cast());
         let cols = (*(*(*p).store.cast::<CF2Store>()).schema).cols;
         for idx in 0..natts {
-            let att = crate::host::p_list_nth_int(pr.atts as usize as u64, idx);
+            let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
             let lf = *pr.leaves.add(att as usize);
             let mut ph = -1i32;
             let mut sb = [core::mem::zeroed::<CColView>(); 8];
@@ -265,7 +259,7 @@ unsafe fn pred_match(
                 vws.add(lf as usize)
             };
             let _da = match {
-                crate::check_status(crate::scope::store::pg::storage::sift_f2s_pg_pred_match(
+                crate::check_status(storage::sift_f2s_pg_pred_match(
                     i64::from(att),
                     i64::from(lf),
                     i64::from(ph),
@@ -288,7 +282,7 @@ unsafe fn pred_match(
             }
         }
         let mut qa_u1: u64 = 0;
-        let st_q = crate::scope::store::pg::storage::sift_f2s_pg_exec_store_virtual_tuple(
+        let st_q = storage::sift_f2s_pg_exec_store_virtual_tuple(
             pr.slot,
             pr.qual,
             pr.ctx,
@@ -320,13 +314,9 @@ pub(crate) unsafe fn sift_pg_pred_init(
             Ok(p) => p,
             Err(st) => return st,
         };
-        let natts = crate::scope::store::pg::reads::sift_f2s_pg_rel_natts(p.heap.cast()) as usize;
-        let leaves = crate::f2::scope::store::common::host_alloc_cur(
-            (natts + 1) * size_of::<i32>(),
-            true,
-            err,
-        )
-        .cast::<i32>();
+        let natts = reads::sift_f2s_pg_rel_natts(p.heap.cast()) as usize;
+        let leaves =
+            common::host_alloc_cur((natts + 1) * size_of::<i32>(), true, err).cast::<i32>();
         if leaves.is_null() {
             return SiftStatus::ErrOom;
         }
@@ -342,9 +332,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
         for &att in opt_slice(atts_arr, nvars.max(0) as usize) {
             let mut lf = -1i32;
             crate::try_status!(host_try_copy(err, || {
-                lf = crate::scope::store::cfg::api::sift_f2s_predicate_col(
-                    p.rel, p.store, att as i16,
-                );
+                lf = api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
             }));
             if !sift_pg_list_has_int((*pr).atts, att) {
                 crate::try_status!(sift_pg_list_append_int(
@@ -358,7 +346,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
         let mut nt_i0: i64 = 0;
         let mut nt_u1: u64 = 0;
         let mut nt_u2: u64 = 0;
-        crate::try_status!(crate::scope::store::pg::storage::sift_f2s_pg_null_test(
+        crate::try_status!(storage::sift_f2s_pg_null_test(
             sc.predicate.cast_mut(),
             &raw mut nt_i0,
             &raw mut nt_u1,
@@ -369,8 +357,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
         if nt_u1 != 0 {
             let lf = *leaves.add(nt_i0 as usize);
             let cols = (*(*(p.store.cast::<CF2Store>())).schema).cols;
-            let plain =
-                crate::scope::store::cfg::maps::sift_f2s_plain_leaf(cols.add(lf as usize).cast());
+            let plain = maps::sift_f2s_plain_leaf(cols.add(lf as usize).cast());
             if plain {
                 (*pr).null_leaf = lf;
                 (*pr).want_null = nt_u2 != 0;
@@ -378,26 +365,22 @@ pub(crate) unsafe fn sift_pg_pred_init(
             }
         }
         if !is_nt {
-            let mut td_q_p1 = core::ptr::null_mut();
-            let ds = crate::scope::store::pg::reads::sift_f2s_pg_tuple_desc(
-                p.heap.cast(),
-                &raw mut td_q_p1,
-            ) as usize as *mut c_void;
-            let mut ei_p2 = core::ptr::null_mut();
-            let mut ei_p3 = core::ptr::null_mut();
-            let mut ei_p4 = core::ptr::null_mut();
-            let mut ei_p5 = core::ptr::null_mut();
-            crate::try_status!(
-                crate::scope::store::pg::storage::sift_f2s_pg_create_executor_state(
-                    sc.predicate.cast_mut(),
-                    ds,
-                    &raw mut ei_p2,
-                    &raw mut ei_p3,
-                    &raw mut ei_p4,
-                    &raw mut ei_p5,
-                    err,
-                )
-            );
+            let mut td_q_p1 = ptr::null_mut();
+            let ds = reads::sift_f2s_pg_tuple_desc(p.heap.cast(), &raw mut td_q_p1) as usize
+                as *mut c_void;
+            let mut ei_p2 = ptr::null_mut();
+            let mut ei_p3 = ptr::null_mut();
+            let mut ei_p4 = ptr::null_mut();
+            let mut ei_p5 = ptr::null_mut();
+            crate::try_status!(storage::sift_f2s_pg_create_executor_state(
+                sc.predicate.cast_mut(),
+                ds,
+                &raw mut ei_p2,
+                &raw mut ei_p3,
+                &raw mut ei_p4,
+                &raw mut ei_p5,
+                err,
+            ));
             (*pr).null_leaf = -1;
             (*pr).es = ei_p2;
             (*pr).qual = ei_p3;
@@ -418,9 +401,9 @@ pub(crate) unsafe fn sift_pg_pred_want(
     let s = s_in;
     let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
     let cols = unsafe { (*(*(*p).store.cast::<CF2Store>()).schema).cols };
-    let n = p_list_len(pr.atts as usize as u64);
+    let n = p_list_len(pr.atts.cast());
     for idx in 0..n {
-        let att = crate::host::p_list_nth_int(pr.atts as usize as u64, idx);
+        let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
         let lf = unsafe { *pr.leaves.add(att as usize) };
         let ln = unsafe { sift_pg_col_value_lanes(cols.add(lf as usize)) };
         for k in 0..ln {
@@ -514,36 +497,31 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                 let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
                 (*chunks.add((ph + 1) as usize)).flags
             };
-            let fast = crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_null_filter_fast(
-                flags,
-                pr.want_null,
-            );
+            let fast = hooks::sift_rs_f2b_cfg_null_filter_fast(flags, pr.want_null);
             if fast >= 0 {
                 *any_out = fast != 0;
                 return SiftStatus::Ok;
             }
             let d = &*cols.add(pr.null_leaf as usize);
             let rn = r.n.max(1) as usize;
-            let ex = crate::f2::scope::store::common::host_alloc_cur(rn, false, err).cast::<u8>();
+            let ex = common::host_alloc_cur(rn, false, err).cast::<u8>();
             if ex.is_null() {
                 return SiftStatus::ErrOom;
             }
             let mut ch = [0u64; 11]; // SiftChunk (88 bytes)
             let oa = match {
                 let mut result_i1: i64 = 0;
-                let mut result_p2 = core::ptr::null_mut();
+                let mut result_p2 = ptr::null_mut();
                 let mut result_u1: u64 = 0;
-                crate::check_status(
-                    crate::scope::store::pg::storage::sift_f2s_pg_chunk_open_col(
-                        i64::from(ph),
-                        v.cast_mut().cast(),
-                        ch.as_mut_ptr().cast(),
-                        &raw mut result_i1,
-                        &raw mut result_p2,
-                        &raw mut result_u1,
-                        err,
-                    ),
-                )
+                crate::check_status(storage::sift_f2s_pg_chunk_open_col(
+                    i64::from(ph),
+                    v.cast_mut().cast(),
+                    ch.as_mut_ptr().cast(),
+                    &raw mut result_i1,
+                    &raw mut result_p2,
+                    &raw mut result_u1,
+                    err,
+                ))
                 .map(|()| (result_i1, result_p2, result_u1))
             } {
                 Ok(a) => a,
@@ -566,10 +544,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
             let mut rtg = tg.as_ref().map(|_| vec![0u8; rn]);
             let mut valid = vec![false; rn];
             let close_ch = |ch: &mut [u64; 11], err: *mut SiftErrBuf| {
-                crate::scope::store::pg::storage::sift_f2s_pg_chunk_close(
-                    ch.as_mut_ptr().cast(),
-                    err,
-                )
+                storage::sift_f2s_pg_chunk_close(ch.as_mut_ptr().cast(), err)
             };
             for i in 0..r.n as usize {
                 let rw = if at.is_null() {
@@ -578,7 +553,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                     u32::from(*at.add(i))
                 };
                 let mut va_u2: u64 = 0;
-                let st3 = crate::scope::store::pg::storage::sift_f2s_pg_chunk_row_valid(
+                let st3 = storage::sift_f2s_pg_chunk_row_valid(
                     ch.as_mut_ptr().cast(),
                     u64::from(rw),
                     &raw mut va_u2,
@@ -594,7 +569,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                 }
             }
             crate::try_status!(close_ch(&mut ch, err));
-            let fres = crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_null_filter_rows(
+            let fres = hooks::sift_rs_f2b_cfg_null_filter_rows(
                 d.r#type,
                 sift_pg_store_is_table((*p).store),
                 pr.want_null,
@@ -605,9 +580,9 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                 opt_slice_mut(ex, r.n as usize),
             );
             if fres < 0 {
-                return crate::scope::store::pg::access::sift_f2s_pg_error_pred_lf(
-                    (c"value in column".as_ptr().cast() as *const core::ffi::c_void).cast_mut(),
-                    (d.name.cast() as *const core::ffi::c_void).cast_mut(),
+                return access::sift_f2s_pg_error_pred_lf(
+                    (c"value in column".as_ptr().cast() as *const c_void).cast_mut(),
+                    (d.name.cast() as *const c_void).cast_mut(),
                     err,
                 );
             }
@@ -618,15 +593,14 @@ pub(crate) unsafe fn sift_pg_pred_filter(
         }
         let ncols = store.ncols.max(1) as usize;
         let mut vs = vec![core::mem::zeroed::<CColView>(); ncols];
-        let ex = crate::f2::scope::store::common::host_alloc_cur(r.n.max(1) as usize, false, err)
-            .cast::<u8>();
+        let ex = common::host_alloc_cur(r.n.max(1) as usize, false, err).cast::<u8>();
         if ex.is_null() {
             return SiftStatus::ErrOom;
         }
         let vnrows = i32::from((*(*v).hdr).nrows);
-        let natts = p_list_len(pr.atts as usize as u64);
+        let natts = p_list_len(pr.atts.cast());
         for idx in 0..natts {
-            let att = crate::host::p_list_nth_int(pr.atts as usize as u64, idx);
+            let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
             let lf = *pr.leaves.add(att as usize);
             let ln = sift_pg_col_value_lanes(cols.add(lf as usize));
             for k in 0..ln {
@@ -688,14 +662,10 @@ pub(crate) unsafe fn sift_pg_mm_sort_begin(
     out: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a_p0 = core::ptr::null_mut();
+    let mut a_p0 = ptr::null_mut();
     unsafe {
         *out = ptr::null_mut();
-        let st = crate::scope::store::pg::storage::sift_f2s_pg_tuplesort_begin_datum(
-            i64::from(work_kb),
-            &raw mut a_p0,
-            err,
-        );
+        let st = storage::sift_f2s_pg_tuplesort_begin_datum(i64::from(work_kb), &raw mut a_p0, err);
         *out = a_p0;
         st
     }
@@ -706,14 +676,7 @@ pub(crate) unsafe fn sift_pg_mm_sort_put_rec(
     cnt: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_scope_note_map_sort_put(
-            sort,
-            m.cast_mut().cast(),
-            cnt,
-            err,
-        )
-    }
+    unsafe { storage::sift_f2s_pg_scope_note_map_sort_put(sort, m.cast_mut().cast(), cnt, err) }
 }
 pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
     sort: *mut c_void,
@@ -736,7 +699,7 @@ pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
         let mut ga_u1: u64 = 0;
         let mut ga_u2: u64 = 0;
         crate::try_status!(unsafe {
-            crate::scope::store::pg::storage::sift_f2s_pg_tuplesort_getdatum(
+            storage::sift_f2s_pg_tuplesort_getdatum(
                 sort,
                 (&raw mut rec).cast(),
                 &raw mut ga_u1,
@@ -750,8 +713,6 @@ pub(crate) unsafe fn sift_pg_mm_sort_finish_all(
         im.push(rec);
         ic.push(ga_u2);
     }
-    crate::try_status!(unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_tuplesort_end(sort, err)
-    });
+    crate::try_status!(unsafe { storage::sift_f2s_pg_tuplesort_end(sort, err) });
     unsafe { crate::scope::store::pg::pg_alloc_pair_copy(&im, &ic, im_out, ic_out, n_out, err) }
 }

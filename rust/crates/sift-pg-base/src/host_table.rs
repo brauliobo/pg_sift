@@ -1,4 +1,21 @@
 #[macro_export]
+macro_rules! raw_enum {
+    ($name:ident { $($variant:ident = $raw:literal),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum $name {
+            $($variant,)+
+        }
+        impl $name {
+            pub const fn from_raw(raw: u32) -> Option<Self> {
+                match raw {
+                    $($raw => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+#[macro_export]
 macro_rules! host_type {
     (c_unsafe, ($($t:ty),*), $r:ty) => { unsafe extern "C" fn($($t),*) -> $r };
     (c_safe, ($($t:ty),*), $r:ty) => { extern "C" fn($($t),*) -> $r };

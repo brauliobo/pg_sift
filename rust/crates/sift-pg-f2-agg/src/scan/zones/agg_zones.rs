@@ -26,6 +26,7 @@ use sift_pg_agg_plan::plan::abi::star::{CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::abi::consts::{SSP_EXACT, SSP_RANGE_LIST};
 use sift_pg_base::abi::consts_shared::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
+use sift_pg_base::guard;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::root::col::abi::SiftColWTest;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
@@ -239,7 +240,7 @@ unsafe fn net_test(
                 false,
             )
             .cast::<CSiftColPrune>();
-            sift_pg_base::guard::write_slice(kids, ways.as_ref());
+            guard::write_slice(kids, ways.as_ref());
             let mut z = zero_prune();
             z.any = true;
             z.nkids = ways.len() as c_int;
@@ -277,7 +278,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
             0,
             0,
             0,
-            push.as_mut_ptr() as usize as u64,
+            (push.as_mut_ptr().cast::<c_void>()) as usize as u64,
             ptr::addr_of_mut!(np).cast(),
             dim.as_mut_ptr().cast(),
             key.as_mut_ptr().cast(),
@@ -321,10 +322,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
                 let kids =
                     host_alloc_in(ptr::null_mut(), nr * size_of::<CSiftColPrune>(), 8, false)
                         .cast::<CSiftColPrune>();
-                for (j, r) in sift_pg_base::guard::opt_slice(p.ranges, nr)
-                    .iter()
-                    .enumerate()
-                {
+                for (j, r) in guard::opt_slice(p.ranges, nr).iter().enumerate() {
                     let mut kz = zero_prune();
                     kz.preds = alloc_ge_le_preds(leaf, r.lo, r.hi).cast();
                     kz.npreds = 2;

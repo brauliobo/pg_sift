@@ -19,6 +19,10 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CAggAcc, CSiftHugeBytes};
 use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_core::sys::crt::osa_order::{
+    OSA_MODE_CMP, OSA_MODE_COPY, OSA_MODE_EQ, OSA_MODE_HASH, OSA_MODE_INTR, OSA_MODE_KEEP,
+    OSA_MODE_MEM, OSA_MODE_SPILL,
+};
 const F_MODE: u32 = 3984;
 const OSA_RECORD_BYTES: usize = 64 * 1024;
 /* ---- 7. OSA mode & ship (agg/osa/{mode,ship}.h) ---- */
@@ -65,7 +69,7 @@ unsafe extern "C" fn mode_cb(
             let ctx = &*arg.cast::<ModeCbCtx>();
             let (m, mut res) = (&*ctx.m, 0u64);
             match op {
-                1 => {
+                OSA_MODE_HASH => {
                     let mut ca = ca::ImageHash::default();
                     ca.oid1 = a as u32;
                     ca.value0 = mode_canonical(m, b as usize) as u64;
@@ -74,7 +78,7 @@ unsafe extern "C" fn mode_cb(
                     ca.execute()?;
                     res = ca.value0;
                 }
-                2 => {
+                OSA_MODE_EQ => {
                     let mut ca = ca::ImageEq::default();
                     ca.value0 = mode_canonical(m, a as usize) as u64;
                     ca.value1 = mode_canonical(m, b as usize) as u64;
@@ -83,7 +87,7 @@ unsafe extern "C" fn mode_cb(
                     ca.execute()?;
                     res = ca.value0;
                 }
-                3 => {
+                OSA_MODE_COPY => {
                     let old = sift_r3_mcxt_switch(m.cx);
                     let mut ca = ca::DatumStorage::default();
                     ca.oid0 = 0;
@@ -95,10 +99,10 @@ unsafe extern "C" fn mode_cb(
                     r?;
                     res = ca.value0;
                 }
-                4 => {
+                OSA_MODE_MEM => {
                     res = sift_cache_cx_bytes(m.cx) as u64;
                 }
-                5 => {
+                OSA_MODE_CMP => {
                     let mut ca = ca::Compare::default();
                     ca.arg0 = m.order;
                     ca.value0 = a;
@@ -106,10 +110,10 @@ unsafe extern "C" fn mode_cb(
                     ca.execute()?;
                     res = i64::from(ca.index0) as u64;
                 }
-                6 => {
+                OSA_MODE_INTR => {
                     sift_pg_base::pg::check_interrupts()?;
                 }
-                7 => {
+                OSA_MODE_SPILL => {
                     let mut ca = ca::Weighted::default();
                     ca.arg0 = ctx.ga;
                     ca.oid1 = a as u32;
@@ -118,7 +122,7 @@ unsafe extern "C" fn mode_cb(
                     ca.number0 = c;
                     ca.execute()?;
                 }
-                8 => {
+                OSA_MODE_KEEP => {
                     let acc = *ctx.accs.add(a as usize);
                     let mut ca = ca::Keep::default();
                     ca.arg0 = ctx.agen;

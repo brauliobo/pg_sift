@@ -60,97 +60,141 @@ struct PipeSeriesCur {
     nb: *mut CSiftAggPipeBatch,
 }
 const _: () = assert!(core::mem::size_of::<PipeSeriesCur>() <= 16 * 8);
-pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftError> {
+pub unsafe fn pipe_series_begin(a: &mut CPipePgArgs) -> Result<(), SiftError> {
     let p = a.pipe.cast::<CSiftAggPipe>();
     unsafe {
-        match op {
-            1 => {
-                let pr = &mut *p;
-                let xs = &(*(*pr.spec).ext).series;
-                let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
-                let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
-                if pr.series_b.is_null() {
-                    pr.series_b = crate::pipe::payload::batch_new(p, 0)?;
-                }
-                sc.nb = pr.series_b;
-                sc.cur = core::mem::zeroed();
-                sc.r#in = sift_series_in(xs.r#type, xs.step, xs.left);
-                sc.r#in.lo = direct::key_expr_derive(p, pr.series_lo, b, (*b).bs)?;
-                sc.r#in.hi = direct::key_expr_derive(p, pr.series_hi, b, (*b).bs)?;
-                sc.r#in.active = (*(*b).bs).mask.as_ptr();
-                sc.r#in.n = (*(*b).bs).n_raw;
-                Ok(())
-            }
-            2 => {
-                let pr = &mut *p;
-                let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
-                let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
-                let s = pr.pay_slot[PIPE_SERIES_DIM] as usize;
-                let nb = &mut *sc.nb;
-                let valid_ptr = nb.valid.add(s * VEC_WORDS);
-                let m = sift_series_expand(
-                    &sc.r#in,
-                    &mut sc.cur,
-                    pr.series_row,
-                    (*nb.data.add(s)).cast::<i64>(),
-                    valid_ptr,
-                    VEC_LEN as u32,
-                );
-                a.ptr_c = ptr::null_mut();
-                if m > 0 {
-                    check_interrupts()?;
-                    sift_agg_pipe_pairs_of(p, &mut *sc.nb, b, pr.nfact, pr.series_row, m);
-                    *nb.vec.add(s) = CSiftVec {
-                        data: (*nb.data.add(s)).cast::<c_void>(),
-                        valid: valid_ptr,
-                        nan: ptr::null_mut(),
-                        sel: ptr::null_mut(),
-                        dict: ptr::null(),
-                        len: m as u16,
-                        dense: true,
-                        all_valid: false,
-                        r#type: SVEC_I64,
-                        scale: 0,
-                        typid: 0,
-                        typlen: 0,
-                        typbyval: false,
-                    };
-                    a.ptr_c = sc.nb.cast::<c_void>();
-                }
-                Ok(())
-            }
-            3 | 4 => {
-                let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
-                let mut reach: CSiftBatchSel = core::mem::zeroed();
-                let target = if op == 3 && a.flag_a {
-                    reach.mask = (*(*b).bs).mask;
-                    reach.n_raw = (*(*b).bs).n_raw;
-                    &raw mut reach
-                } else {
-                    (*b).bs
+        let pr = &mut *p;
+        let xs = &(*(*pr.spec).ext).series;
+        let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
+        let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
+        if pr.series_b.is_null() {
+            pr.series_b = crate::pipe::payload::batch_new(p, 0)?;
+        }
+        sc.nb = pr.series_b;
+        sc.cur = core::mem::zeroed();
+        sc.r#in = sift_series_in(xs.r#type, xs.step, xs.left);
+        sc.r#in.lo = direct::key_expr_derive(p, pr.series_lo, b, (*b).bs)?;
+        sc.r#in.hi = direct::key_expr_derive(p, pr.series_hi, b, (*b).bs)?;
+        sc.r#in.active = (*(*b).bs).mask.as_ptr();
+        sc.r#in.n = (*(*b).bs).n_raw;
+        Ok(())
+    }
+}
+pub unsafe fn pipe_reach_groups(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe { pg_reach_groups_rs(p, a.ptr_a.cast::<CSiftAggPipeBatch>(), a.flag_a) }
+}
+pub unsafe fn pipe_evaluate_key(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe {
+        let b = a.ptr_b.cast::<CSiftAggPipeBatch>();
+        a.ptr_c = direct::key_expr_derive(p, a.ptr_a, b, (*b).bs)?.cast::<c_void>();
+        Ok(())
+    }
+}
+pub unsafe fn pipe_free_residuals(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe { direct::resid_free(&mut *p) }
+}
+pub unsafe fn pipe_series_next(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe {
+        {
+            let pr = &mut *p;
+            let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
+            let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
+            let s = pr.pay_slot[PIPE_SERIES_DIM] as usize;
+            let nb = &mut *sc.nb;
+            let valid_ptr = nb.valid.add(s * VEC_WORDS);
+            let m = sift_series_expand(
+                &sc.r#in,
+                &mut sc.cur,
+                pr.series_row,
+                (*nb.data.add(s)).cast::<i64>(),
+                valid_ptr,
+                VEC_LEN as u32,
+            );
+            a.ptr_c = ptr::null_mut();
+            if m > 0 {
+                check_interrupts()?;
+                sift_agg_pipe_pairs_of(p, nb, b, pr.nfact, pr.series_row, m);
+                *nb.vec.add(s) = CSiftVec {
+                    data: (*nb.data.add(s)).cast::<c_void>(),
+                    valid: valid_ptr,
+                    nan: ptr::null_mut(),
+                    sel: ptr::null_mut(),
+                    dict: ptr::null(),
+                    len: m as u16,
+                    dense: true,
+                    all_valid: false,
+                    r#type: SVEC_I64,
+                    scale: 0,
+                    typid: 0,
+                    typlen: 0,
+                    typbyval: false,
                 };
-                direct::resid_filter(p, b, target, a.i32_a, a.i32_b, op == 3)?;
-                let (act, all) =
-                    sift_agg_vexpr::pipe::count_active(&(*target).mask, (*target).n_raw);
-                (*target).n_active = act;
-                (*target).all_active = all;
-                (*target).has_sel = false;
-                a.u32_a = u32::from(act);
-                Ok(())
+                a.ptr_c = sc.nb.cast::<c_void>();
             }
-            5..=8 => direct::gate_op(p, a.ptr_a, a.i32_a, op - 4),
-            9 => pg_check_filter_raises_rs(p, a.ptr_a.cast::<CSiftAggPipeBatch>()),
-            10 => pg_reach_groups_rs(p, a.ptr_a.cast::<CSiftAggPipeBatch>(), a.flag_a),
-            11 => {
-                let b = a.ptr_b.cast::<CSiftAggPipeBatch>();
-                a.ptr_c = direct::key_expr_derive(p, a.ptr_a, b, (*b).bs)?.cast::<c_void>();
-                Ok(())
-            }
-            12 => direct::resid_free(&mut *p),
-            _ => Ok(()),
+            Ok(())
         }
     }
 }
+pub unsafe fn pipe_filter_residual_head(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe {
+        let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
+        let mut reach: CSiftBatchSel = core::mem::zeroed();
+        let target = if true && a.flag_a {
+            reach.mask = (*(*b).bs).mask;
+            reach.n_raw = (*(*b).bs).n_raw;
+            &raw mut reach
+        } else {
+            (*b).bs
+        };
+        direct::resid_filter(p, b, target, a.i32_a, a.i32_b, true)?;
+        let (act, all) = sift_agg_vexpr::pipe::count_active(&(*target).mask, (*target).n_raw);
+        (*target).n_active = act;
+        (*target).all_active = all;
+        (*target).has_sel = false;
+        a.u32_a = u32::from(act);
+        Ok(())
+    }
+}
+pub unsafe fn pipe_filter_residual(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe {
+        let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
+        let target = { (*b).bs };
+        direct::resid_filter(p, b, target, a.i32_a, a.i32_b, false)?;
+        let (act, all) = sift_agg_vexpr::pipe::count_active(&(*target).mask, (*target).n_raw);
+        (*target).n_active = act;
+        (*target).all_active = all;
+        (*target).has_sel = false;
+        a.u32_a = u32::from(act);
+        Ok(())
+    }
+}
+pub unsafe fn pipe_raise_gate(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe { direct::gate_raise(p, a.i32_a) }
+}
+pub unsafe fn pipe_raise_expression_gate(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe { direct::gate_raise_expression(p, a.ptr_a) }
+}
+pub unsafe fn pipe_raise_late_row(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe { direct::gate_raise_late_row(p) }
+}
+pub unsafe fn pipe_raise_exists(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe { direct::gate_raise_exists(p) }
+}
+pub unsafe fn pipe_check_filter_raises(a: &mut CPipePgArgs) -> Result<(), SiftError> {
+    let p = a.pipe.cast::<CSiftAggPipe>();
+    unsafe { pg_check_filter_raises_rs(p, a.ptr_a.cast::<CSiftAggPipeBatch>()) }
+}
+
 #[inline]
 unsafe fn spec_nvec(spec: &CSiftAggSpec) -> usize {
     let mut n = 2 * spec.naggs.max(0) as usize;
@@ -281,7 +325,7 @@ pub unsafe fn pg_check_filter_raises_rs(
                     bits.as_mut_ptr(),
                 );
                 if mask_any_active(&bits, &bs.mask, bs.n_raw) {
-                    direct::gate_op(p, ptr::null_mut(), col, 1)?;
+                    direct::gate_raise(p, col)?;
                 }
             }
             for v in 0..fvec {
@@ -297,7 +341,7 @@ pub unsafe fn pg_check_filter_raises_rs(
                         bits.as_mut_ptr(),
                     );
                     if mask_any_active(&bits, &bs.mask, bs.n_raw) {
-                        direct::gate_op(p, ptr::null_mut(), *gate.filter_col.add(v), 1)?;
+                        direct::gate_raise(p, *gate.filter_col.add(v))?;
                     }
                 }
             }

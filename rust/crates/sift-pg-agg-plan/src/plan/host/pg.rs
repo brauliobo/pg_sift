@@ -1,19 +1,26 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt;
 type Ptr = *mut c_void;
 macro_rules! pg_call {
-    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+    (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+        pg_call!(@emit pub, $name, $ffi, ($($arg: $ty),*), $ret);
+    };
+    (@emit $vis:vis, $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
         unsafe extern "C" {
             fn $ffi($($arg: $ty,)* result: *mut $ret, err: *mut SiftErrBuf) -> SiftStatus;
         }
         #[inline]
-        pub(crate) fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+        $vis fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
             let mut result = Default::default();
             // SAFETY: the host writes the typed output on success and traps PostgreSQL errors.
             unsafe { sift_pg_base::host_result!($ffi($($arg,)* &raw mut result)) }?;
             Ok(result)
         }
+    };
+    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*), $ret:ty) => {
+        pg_call!(@emit pub(crate), $name, $ffi, ($($arg: $ty),*), $ret);
     };
 }
 
@@ -27,12 +34,12 @@ pub(crate) fn stack_ok() -> bool {
     unsafe { sift_ap_stack_ok() }
 }
 
-pg_call!(append, sift_ap_append, (list: Ptr, item: Ptr), Ptr);
+pg_call!(pub append, sift_ap_append, (list: Ptr, item: Ptr), Ptr);
 pg_call!(append_int, sift_ap_append_int, (list: Ptr, index: i64), Ptr);
 pg_call!(append_oid, sift_ap_append_oid, (list: Ptr, oid: u64), Ptr);
 pg_call!(prepend, sift_ap_prepend, (list: Ptr, item: Ptr), Ptr);
-pg_call!(list1, sift_ap_list1, (a: Ptr), Ptr);
-pg_call!(list2, sift_ap_list2, (a: Ptr, b: Ptr), Ptr);
+pg_call!(pub list1, sift_ap_list1, (a: Ptr), Ptr);
+pg_call!(pub list2, sift_ap_list2, (a: Ptr, b: Ptr), Ptr);
 pg_call!(list3, sift_ap_list3, (a: Ptr, b: Ptr, c: Ptr), Ptr);
 pg_call!(list4, sift_ap_list4, (a: Ptr, b: Ptr, c: Ptr, d: Ptr), Ptr);
 pg_call!(list5, sift_ap_list5, (a: Ptr, b: Ptr, c: Ptr, d: Ptr, e: Ptr), Ptr);
@@ -73,24 +80,24 @@ pg_call!(make_ints, sift_ap_make_ints, (values: Ptr, count: u64), Ptr);
 pg_call!(alloc, sift_ap_alloc, (bytes: u64), Ptr);
 pg_call!(alloc_zero, sift_ap_alloc_zero, (bytes: u64), Ptr);
 pg_call!(resize, sift_ap_resize, (value: Ptr, bytes: u64), Ptr);
-pg_call!(free, sift_ap_free, (value: Ptr), Ptr);
+pg_call!(pub free, sift_ap_free, (value: Ptr), Ptr);
 pg_call!(duplicate, sift_ap_duplicate, (value: Ptr), Ptr);
 pg_call!(duplicate_n, sift_ap_duplicate_n, (value: Ptr, bytes: u64), Ptr);
-pub(crate) fn switch(context: Ptr) -> Ptr {
-    unsafe { sift_pg_base::pg::mcxt::mcxt_switch(context.cast()).cast() }
+pub fn switch(context: Ptr) -> Ptr {
+    unsafe { mcxt::mcxt_switch(context.cast()).cast() }
 }
-pg_call!(context_alloc, sift_ap_context_alloc, (context: Ptr, bytes: u64), Ptr);
-pg_call!(context_zero, sift_ap_context_zero, (context: Ptr, bytes: u64), Ptr);
+pg_call!(pub context_alloc, sift_ap_context_alloc, (context: Ptr, bytes: u64), Ptr);
+pg_call!(pub context_zero, sift_ap_context_zero, (context: Ptr, bytes: u64), Ptr);
 pg_call!(aligned, sift_ap_aligned, (context: Ptr, bytes: u64, align: u64, flags: i64), Ptr);
-pg_call!(delete_context, sift_ap_delete_context, (context: Ptr), Ptr);
-pg_call!(reset_context, sift_ap_reset_context, (context: Ptr), Ptr);
+pg_call!(pub delete_context, sift_ap_delete_context, (context: Ptr), Ptr);
+pg_call!(pub reset_context, sift_ap_reset_context, (context: Ptr), Ptr);
 pg_call!(create_context, sift_ap_create_context, (context: Ptr, label: Ptr), Ptr);
-pg_call!(own, sift_ap_own, (context: Ptr, value: Ptr, dropper: Ptr), Ptr);
+pg_call!(pub own, sift_ap_own, (context: Ptr, value: Ptr, dropper: Ptr), Ptr);
 pg_call!(drop_owned, sift_ap_drop_owned, (owned: Ptr), Ptr);
 pg_call!(on_reset, sift_ap_on_reset, (context: Ptr, callback: Ptr, arg: Ptr), Ptr);
 pg_call!(huge_zero, sift_ap_huge_zero, (context: Ptr, bytes: u64), Ptr);
-pg_call!(allocated, sift_ap_allocated, (context: Ptr, recurse: u64), u64);
-pg_call!(small_context, sift_ap_small_context, (context: Ptr, label: Ptr), Ptr);
+pg_call!(pub allocated, sift_ap_allocated, (context: Ptr, recurse: u64), u64);
+pg_call!(pub small_context, sift_ap_small_context, (context: Ptr, label: Ptr), Ptr);
 unsafe extern "C" {
     #[link_name = "sift_pg_mcxt_chunk_ctx"]
     fn sift_ap_chunk_context(p: Ptr) -> Ptr;
@@ -105,15 +112,21 @@ pg_call!(relid_is_sift_table, sift_ap_relid_is_sift_table, (oid: u32), bool);
 pg_call!(make_or_copy, sift_ap_make_or_copy, (kind: u64, src: Ptr), Ptr);
 
 macro_rules! pg_action {
-    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+    (pub $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+        pg_action!(@emit pub, $name, $ffi, ($($arg: $ty),*));
+    };
+    (@emit $vis:vis, $name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
         unsafe extern "C" {
             fn $ffi($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus;
         }
         #[inline]
-        pub(crate) fn $name($($arg: $ty),*) -> Result<(), SiftError> {
+        $vis fn $name($($arg: $ty),*) -> Result<(), SiftError> {
             // SAFETY: the host traps errors raised while processing live planner arguments.
             unsafe { sift_pg_base::host_result!($ffi($($arg),*)) }
         }
+    };
+    ($name:ident, $ffi:ident, ($($arg:ident: $ty:ty),*)) => {
+        pg_action!(@emit pub(crate), $name, $ffi, ($($arg: $ty),*));
     };
 }
 
@@ -148,7 +161,7 @@ pub(crate) fn ast_is_not(n: Ptr) -> u64 {
     // SAFETY: the caller supplies the PostgreSQL node type required by this accessor.
     unsafe { sift_ap_ast_is_not(n) }
 }
-pg_call!(ast_has_vars, sift_ap_ast_has_vars, (n: Ptr), u64);
+pg_call!(pub ast_has_vars, sift_ap_ast_has_vars, (n: Ptr), u64);
 pg_call!(ast_vars_at_level, sift_ap_ast_vars_at_level, (n: Ptr, index: i64), u64);
 pg_call!(ast_volatile, sift_ap_ast_volatile, (n: Ptr), u64);
 pg_call!(ast_mutable, sift_ap_ast_mutable, (n: Ptr), u64);
@@ -183,7 +196,7 @@ pg_action!(ast_increment_levels, sift_ap_ast_increment_levels, (n: Ptr, index: i
 pg_action!(ast_offset_vars, sift_ap_ast_offset_vars, (n: Ptr, index: i64, level: i64));
 pg_action!(ast_fix_ops, sift_ap_ast_fix_ops, (n: Ptr));
 pg_action!(ast_set_op, sift_ap_ast_set_op, (n: Ptr));
-pg_action!(ast_check_stack, sift_ap_ast_check_stack, ());
+pg_action!(pub ast_check_stack, sift_ap_ast_check_stack, ());
 pg_call!(ast_varattnos, sift_ap_ast_varattnos, (n: Ptr, first: u64), Ptr);
 pg_action!(ast_combine_tables, sift_ap_ast_combine_tables, (query: Ptr, source: Ptr));
 pg_call!(ast_map_attnos, sift_ap_ast_map_attnos, (n: Ptr, other: Ptr, first: u64, index: i64, level: i64), Ptr);
@@ -209,7 +222,7 @@ pub(crate) fn ast_strip_relabel(n: Ptr) -> Ptr {
 pg_call!(ast_func_args, sift_ap_ast_func_args, (n: Ptr), Ptr);
 pg_call!(ast_varnos, sift_ap_ast_varnos, (n: Ptr, other: Ptr), Ptr);
 pg_call!(ast_varnos_at_level, sift_ap_ast_varnos_at_level, (n: Ptr, other: Ptr, index: i64), Ptr);
-pg_call!(ast_var_clause, sift_ap_ast_var_clause, (n: Ptr, index: i64), Ptr);
+pg_call!(pub ast_var_clause, sift_ap_ast_var_clause, (n: Ptr, index: i64), Ptr);
 pg_call!(ast_vars_of_level, sift_ap_ast_vars_of_level, (n: Ptr, index: i64), Ptr);
 pg_call!(ast_nonnullable, sift_ap_ast_nonnullable, (n: Ptr), Ptr);
 pg_call!(ast_jointree_relids, sift_ap_ast_jointree_relids, (n: Ptr, first: u64, second: u64), Ptr);
@@ -229,24 +242,19 @@ pg_call!(ast_actual_clauses, sift_ap_ast_actual_clauses, (n: Ptr, first: u64), P
 pg_call!(ast_adjust_appendrel, sift_ap_ast_adjust_appendrel, (n: Ptr, other: Ptr, parent: Ptr, child: Ptr), Ptr);
 pg_call!(quote_name, sift_ap_quote_name, (name: Ptr), Ptr);
 pg_call!(format_string, sift_ap_format_string, (fmt: Ptr, value: Ptr), Ptr);
-pg_call!(format_int, sift_ap_format_int, (fmt: Ptr, value: i32), Ptr);
 pg_action!(report_error, sift_ap_report_error, (code: i32, msg: Ptr));
 pg_call!(mutate_expr_buffer, sift_ap_mutate_expr_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool), u64);
 pg_call!(walk_expr_children, sift_ap_walk_expr_children, (node: Ptr), Ptr);
 pg_call!(walk_expr, sift_ap_walk_expr, (node: Ptr, callback: Ptr, context: Ptr), u64);
-pg_call!(mutate_expr_children, sift_ap_mutate_expr_children, (node: Ptr), Ptr);
 pg_call!(mutate_expr, sift_ap_mutate_expr, (node: Ptr, callback: Ptr, context: Ptr), Ptr);
 pg_call!(deep_expr_children, sift_ap_deep_expr_children, (node: Ptr, callback: Ptr, context: Ptr, skip: bool, target: u64), u64);
 pg_call!(deep_mutate, sift_ap_deep_mutate, (node: Ptr, is_query: bool, flags: i32, callback: Ptr, context: Ptr), Ptr);
 pg_call!(raw_walk_expr, sift_ap_raw_walk_expr, (node: Ptr, callback: Ptr, context: Ptr), u64);
 pg_call!(mutate_query_buffer, sift_ap_mutate_query_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool, flags: i32), u64);
-pg_call!(walk_query_children, sift_ap_walk_query_children, (node: Ptr, flags: i32), Ptr);
 pg_call!(walk_query, sift_ap_walk_query, (node: Ptr, callback: Ptr, context: Ptr, flags: i32), u64);
-pg_call!(mutate_query_children, sift_ap_mutate_query_children, (node: Ptr, flags: i32), Ptr);
 pg_call!(mutate_query, sift_ap_mutate_query, (node: Ptr, callback: Ptr, context: Ptr, flags: i32), Ptr);
 pg_call!(deep_query, sift_pg_walk_query_tree, (node: Ptr, callback: Ptr, context: Ptr, skip: bool, target: u64, flags: i32), u64);
 pg_call!(raw_walk_query, sift_ap_raw_walk_query, (node: Ptr, callback: Ptr, context: Ptr), u64);
-pg_call!(walk_rte_children, sift_ap_walk_rte_children, (node: Ptr, flags: i32), Ptr);
 pg_call!(short_mutate, sift_ap_short_mutate, (node: Ptr, callback: Ptr, context: Ptr, root: Ptr, count: Ptr), Ptr);
 pg_call!(raw_mutate_expr, sift_ap_raw_mutate_expr, (node: Ptr, callback: Ptr, context: Ptr), Ptr);
 pg_call!(make_var, sift_ap_make_var, (varno: u64, attno: i64, ty: u64, typmod: i64, coll: u64, level: u64), Ptr);
@@ -535,7 +543,7 @@ pub(crate) struct ApPacked {
     pub(crate) len: u64,
 }
 pg_call!(constant_value, sift_ap_constant_value, (node:Ptr, mode:i64), ApConstant);
-pg_call!(copy_datum, sift_ap_copy_datum, (value:u64, byval:i64, len:i64), u64);
+pg_call!(pub copy_datum, sift_ap_copy_datum, (value:u64, byval:i64, len:i64), u64);
 pg_call!(datum_equal, sift_ap_datum_equal, (lhs:u64, rhs:u64, byval:i64, len:i64), u64);
 pg_call!(image_hash, sift_ap_image_hash, (value:u64, byval:i64, len:i64), u64);
 pg_call!(image_equal, sift_ap_image_equal, (lhs:u64, rhs:u64, byval:i64, len:i64), u64);
@@ -552,10 +560,10 @@ pg_call!(call_binary_bool, sift_ap_call_binary_bool, (fn_oid:u64, coll:u64, lhs:
 pg_call!(compare_range, sift_ap_compare_range, (cache:Ptr, lhs:u64, rhs:u64), i64);
 pg_call!(timezone, sift_ap_timezone, (name:Ptr), Ptr);
 pg_call!(pages_fetched, sift_ap_pages_fetched, (tuples:f64, pages:f64, index_pages:f64, root:Ptr), f64);
-pg_call!(datum_size, sift_ap_datum_size, (value:u64, byval:u64, len:i64), u64);
+pg_call!(pub datum_size, sift_ap_datum_size, (value:u64, byval:u64, len:i64), u64);
 pg_call!(expanded, sift_ap_expanded, (value:u64), u64);
 pg_call!(float4, sift_ap_float4, (value:f64), u64);
-pg_call!(float8, sift_ap_float8, (value:f64), u64);
+pg_call!(pub float8, sift_ap_float8, (value:f64), u64);
 pg_call!(numeric, sift_ap_numeric, (value:i64), u64);
 #[repr(C)]
 #[derive(Default)]
@@ -717,7 +725,7 @@ pg_call!(json_path, sift_ap_json_path, (datum:u64), ApJsonPath);
 #[derive(Default)]
 pub(crate) struct ApJsonFind {
     pub(crate) value: Ptr,
-    pub(crate) size: u64,
+    pub(crate) size: *mut c_void,
 }
 pg_call!(json_find, sift_ap_json_find, (json:Ptr, name:Ptr), ApJsonFind);
 pg_call!(json_iter, sift_ap_json_iter, (root:Ptr), Ptr);
@@ -874,14 +882,14 @@ unsafe extern "C" {
     pub(crate) fn sift_ap_raise_reader() -> Ptr;
 }
 pg_call!(init_node, sift_ap_init_node, (plan:Ptr, estate:Ptr, flags:i64), Ptr);
-pg_call!(init_expr, sift_ap_init_expr, (expr:Ptr, state:Ptr), Ptr);
+pg_call!(pub init_expr, sift_ap_init_expr, (expr:Ptr, state:Ptr), Ptr);
 pg_call!(init_qual, sift_ap_init_qual, (qual:Ptr, state:Ptr), Ptr);
-pg_call!(store_virtual, sift_ap_store_virtual, (slot:Ptr), Ptr);
+pg_call!(pub store_virtual, sift_ap_store_virtual, (slot:Ptr), Ptr);
 pg_call!(copy_slot, sift_ap_copy_slot, (dest:Ptr, src:Ptr), Ptr);
 pg_call!(project, sift_ap_project, (projection:Ptr), Ptr);
-pg_call!(single_slot, sift_ap_single_slot, (desc:Ptr, minimal:i64), Ptr);
+pg_call!(pub single_slot, sift_ap_single_slot, (desc:Ptr, minimal:i64), Ptr);
 pg_call!(null_tuple, sift_ap_null_tuple, (slot:Ptr), Ptr);
-pg_call!(template_desc, sift_ap_template_desc, (natts:i64), Ptr);
+pg_call!(pub template_desc, sift_ap_template_desc, (natts:i64), Ptr);
 pg_call!(create_estate, sift_ap_create_estate, (), Ptr);
 pg_call!(expr_context, sift_ap_expr_context, (estate:Ptr), Ptr);
 pg_call!(result_desc, sift_ap_result_desc, (state:Ptr), Ptr);
@@ -890,8 +898,8 @@ pg_action!(end_node, sift_ap_end_node, (state:Ptr));
 pg_action!(rescan, sift_ap_rescan, (state:Ptr));
 pg_action!(runtime_keys, sift_ap_runtime_keys, (context:Ptr, keys:Ptr, count:i64));
 pg_action!(custom_rescan, sift_ap_custom_rescan, (state:Ptr));
-pg_action!(clear_tuple, sift_ap_clear_tuple, (slot:Ptr));
-pg_action!(drop_slot, sift_ap_drop_slot, (slot:Ptr));
+pg_action!(pub clear_tuple, sift_ap_clear_tuple, (slot:Ptr));
+pg_action!(pub drop_slot, sift_ap_drop_slot, (slot:Ptr));
 pg_action!(store_minimal, sift_ap_store_minimal, (tuple:Ptr, slot:Ptr));
 pg_action!(init_attribute, sift_ap_init_attribute, (desc:Ptr, att:i64, ty:u64));
 pg_action!(free_estate, sift_ap_free_estate, (estate:Ptr));
@@ -899,7 +907,7 @@ pg_action!(free_estate, sift_ap_free_estate, (estate:Ptr));
 #[derive(Default)]
 pub(crate) struct ApProcNode {
     pub(crate) slot: Ptr,
-    pub(crate) is_null: u64,
+    pub(crate) is_null: *mut c_void,
 }
 pg_call!(proc_node, sift_ap_proc_node, (state:Ptr), ApProcNode);
 #[repr(C)]
@@ -927,7 +935,7 @@ pg_call!(slot_attr, sift_ap_slot_attr, (slot:Ptr, att:i64), ApEvalValue);
 #[derive(Default)]
 pub(crate) struct ApMinimalTuple {
     pub(crate) tuple: Ptr,
-    pub(crate) len: u64,
+    pub(crate) len: *mut c_void,
 }
 pg_call!(minimal_tuple, sift_ap_minimal_tuple, (slot:Ptr), ApMinimalTuple);
 pg_call!(result_count, sift_ap_result_count, (state:Ptr), u64);

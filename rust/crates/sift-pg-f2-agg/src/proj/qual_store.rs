@@ -48,6 +48,7 @@ use crate::source::store_schema::{sift_f2_attr_lossless_str, sift_f2_store_attr_
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::slice;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
@@ -55,7 +56,11 @@ use sift_abi::col::{
 };
 use sift_abi::pg::{BLCKSZ, FLOAT4OID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_agg_exec::abi::win_topn;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
+use sift_pg_agg_plan::plan::expr::lower;
+use sift_pg_base::guard;
+use sift_pg_col::am::index_options;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::root::rel::rel::{sift_f2_def_hint, sift_f2_def_kind};
@@ -131,7 +136,7 @@ pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
             if len > 0 {
                 ptr::copy_nonoverlapping(p.cast::<u8>(), dst.cast::<u8>(), len as usize);
             }
-            sift_pg_base::guard::write_opt(out, dst as usize as u64);
+            guard::write_opt(out, (dst) as usize as u64);
         }
         crate::common::err_status(eb)
     }
@@ -436,7 +441,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                 if fl == 0 || nl == 0 {
                     continue;
                 }
-                let needle = core::slice::from_raw_parts(ns, nl);
+                let needle = slice::from_raw_parts(ns, nl);
                 let mut td_n = 0;
                 if natts > 0 {
                     let (_, ar0) = f2_attr_info(desc, 0, &mut *eb);
@@ -602,8 +607,8 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
             } else {
                 ptr::null_mut()
             };
-            out.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema>()
-                .write(sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema {
+            out.cast::<win_topn::CSiftStoreSchema>()
+                .write(win_topn::CSiftStoreSchema {
                     natts,
                     is_table,
                     has_jsonb: (*store).has_jsonb,
@@ -636,8 +641,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_in
             let mut cr = SiftF2AsPgReq::sub(1).p(0, ir);
             if f2_op_err(3, &mut cr, eb) == SiftStatus::Ok {
                 let r_rel = cr.p[1];
-                let natts: c_int =
-                    (*r_rel.cast::<sift_pg_col::am::index_options::CSiftColRel>()).natts;
+                let natts: c_int = (*r_rel.cast::<index_options::CSiftColRel>()).natts;
                 if col >= 0 && col < natts {
                     let first: *const c_int = (*r_rel.cast::<CSiftColRelPrefix>()).first;
                     lf = *first.add((col + 1) as usize);
@@ -770,8 +774,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_open(
     s: bool,
 ) -> *mut c_void {
     unsafe {
-        let is_table: bool =
-            (*in_p.cast::<sift_pg_agg_plan::plan::expr::lower::CSiftAggInput>()).is_table;
+        let is_table: bool = (*in_p.cast::<lower::CSiftAggInput>()).is_table;
         let mut r =
             SiftF2AsPgReq::sub(13)
                 .b(0, is_table)

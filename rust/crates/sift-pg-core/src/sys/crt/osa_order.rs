@@ -6,14 +6,14 @@ use sift_col_am::osa::{
 };
 use sift_host::SiftError;
 /* ---- 1. agg/osa/mode.c ---- */
-const OSA_MODE_HASH: u32 = 1;
-const OSA_MODE_EQ: u32 = 2;
-const OSA_MODE_COPY: u32 = 3;
-const OSA_MODE_MEM: u32 = 4;
-const OSA_MODE_CMP: u32 = 5;
-const OSA_MODE_INTR: u32 = 6;
-const OSA_MODE_SPILL: u32 = 7;
-const OSA_MODE_KEEP: u32 = 8;
+pub const OSA_MODE_HASH: u32 = 1;
+pub const OSA_MODE_EQ: u32 = 2;
+pub const OSA_MODE_COPY: u32 = 3;
+pub const OSA_MODE_MEM: u32 = 4;
+pub const OSA_MODE_CMP: u32 = 5;
+pub const OSA_MODE_INTR: u32 = 6;
+pub const OSA_MODE_SPILL: u32 = 7;
+pub const OSA_MODE_KEEP: u32 = 8;
 struct CModeHost(PgHost);
 impl ModeHost for CModeHost {
     fn pair_hash(&mut self, sid: u32, value: u64) -> Result<u32, SiftError> {

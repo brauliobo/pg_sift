@@ -2,6 +2,7 @@
 #![cfg(feature = "host-pg")]
 
 use core::ffi::c_void;
+use core::slice;
 
 macro_rules! getter {
     ($name:ident, $field:ident, $owner:ident, $result:ty) => {
@@ -149,8 +150,7 @@ pub fn pg_ap_tables() -> (&'static [ApField], &'static [[u8; 3]], u8) {
 #[inline(always)]
 pub fn pg_ap_field(id: u16) -> ApField {
     // SAFETY: the immutable host table and length come from the same C array.
-    let fields =
-        unsafe { core::slice::from_raw_parts(sift_ap_layout.fields, sift_ap_layout.nfields) };
+    let fields = unsafe { slice::from_raw_parts(sift_ap_layout.fields, sift_ap_layout.nfields) };
     fields
         .get(usize::from(id))
         .copied()
@@ -218,6 +218,18 @@ impl ApField {
     }
 
     /// # Safety
+    /// The field at a non-null base must be a writable pointer slot.
+    #[inline(always)]
+    pub unsafe fn write_pointer<T, U>(self, base: *mut T, value: *mut U) {
+        if base.is_null() {
+            return;
+        }
+        assert_eq!(usize::from(self.size), size_of::<*mut U>());
+        let address = base.wrapping_byte_add(self.offset as usize);
+        unsafe { address.cast::<*mut U>().write_unaligned(value) }
+    }
+
+    /// # Safety
     /// A non-null base must have initialized storage for this field.
     #[inline(always)]
     pub unsafe fn read(self, base: *const c_void) -> u64 {
@@ -276,7 +288,7 @@ pub unsafe fn pg_bitmap_words<'a>(set: *const Bitmapset) -> &'a [usize] {
     }
     // SAFETY: PostgreSQL stores nwords machine words inline in each live set.
     unsafe {
-        core::slice::from_raw_parts(
+        slice::from_raw_parts(
             set.byte_add(pg_layout().bitmap_words).cast(),
             pg_bitmap_nwords(set) as usize,
         )

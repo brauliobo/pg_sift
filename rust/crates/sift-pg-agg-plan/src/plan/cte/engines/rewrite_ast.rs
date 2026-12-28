@@ -2,8 +2,13 @@ use super::*;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pt::{PlanRestHost, plan_bridge_dispatch};
+use crate::plan::cte::leaf::fd_ptr;
+use crate::plan::host::client;
 use crate::plan::host::cte::expressions;
+use crate::plan::host::fields;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::join::pg::u64_p;
+use core::ffi::c_void;
 use sift_planner::plan_rewrites::{
     ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead,
 };
@@ -17,29 +22,29 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         Ok((r[0] == NT_NOT).then_some(r[1]))
     }
     fn len_of(&self, list: u64) -> Result<usize, Self::Error> {
-        Ok(p_list_len(list))
+        Ok(p_list_len(list as usize as *mut c_void))
     }
     fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error> {
-        Ok(p_list_nth(list, idx))
+        Ok(u64_p(p_list_nth(list as usize as *mut c_void, idx)))
     }
     fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error> {
-        Ok(p_list_nth_oid(list, idx))
+        Ok(p_list_nth_oid(list as usize as *mut c_void, idx))
     }
     fn push_ptr(&self, list: u64, elem: u64) -> Result<u64, Self::Error> {
         p_lappend(list, elem)
     }
     fn drop_list(&self, list: u64) -> Result<(), Self::Error> {
-        p_list_free(list);
+        p_list_free(list as usize as *mut c_void);
         Ok(())
     }
     fn bms_member(&self, bms: u64, member: i32) -> Result<bool, Self::Error> {
-        Ok(p_bms_member(bms, member))
+        Ok(p_bms_member(bms as usize as *mut sift_abi::PgNode, member))
     }
     fn bms_count(&self, bms: u64) -> Result<usize, Self::Error> {
         Ok(expressions::bitmap_count(pg_ptr(bms))? as usize)
     }
     fn drop_bms(&self, bms: u64) -> Result<(), Self::Error> {
-        p_bms_free(bms);
+        p_bms_free(bms as usize as *mut c_void);
         Ok(())
     }
     fn query_head(&self, q: u64) -> Result<QueryHead, Self::Error> {
@@ -47,22 +52,22 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
             return Ok(QueryHead::default());
         }
         Ok(QueryHead {
-            flags: pack_qflags_rs(q),
-            rtable: read::query_rtable(q),
-            jointree: fd_get(q, FD_Q_JOINTREE),
-            tlist: read::query_target_list(q),
+            flags: pack_qflags_rs(q as usize as *mut c_void),
+            rtable: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_RTABLE),
+            jointree: fd_get(q as usize as *mut c_void, FD_Q_JOINTREE),
+            tlist: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_TARGETLIST),
         })
     }
     fn query_tail(&self, q: u64) -> Result<QueryTail, Self::Error> {
         Ok(QueryTail {
-            setops: read::query_set_operations(q),
-            ctes: read::query_cte_list(q),
-            having: read::query_having_qual(q),
-            sort: read::query_sort_clause(q),
+            setops: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_SETOPERATIONS),
+            ctes: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_CTELIST),
+            having: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_HAVINGQUAL),
+            sort: client::fd_get(q as usize as *mut c_void, fields::FD_QUERY_SORTCLAUSE),
         })
     }
     fn rte_head(&self, rte: u64) -> Result<RteHead, Self::Error> {
-        let r = rewrite_rte(rte)?;
+        let r = rewrite_rte(rte as usize as *mut c_void)?;
         Ok(RteHead {
             kind: (r[0] & 0xF) as u8,
             flags: r[0] as u16,
@@ -71,13 +76,16 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         })
     }
     fn ref_rtindex(&self, node: u64) -> Result<u32, Self::Error> {
-        Ok(fd_get(node, FD_RTR_RTI) as u32)
+        Ok(fd_get(node as usize as *mut c_void, FD_RTR_RTI) as u32)
     }
     fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
-        Ok((fd_get(node, FD_FROM_LIST), fd_get(node, FD_FROM_QUALS)))
+        Ok((
+            fd_get(node as usize as *mut c_void, FD_FROM_LIST),
+            fd_get(node as usize as *mut c_void, FD_FROM_QUALS),
+        ))
     }
     fn join_head(&self, node: u64) -> Result<JoinHead, Self::Error> {
-        let r = rewrite_join(node)?;
+        let r = rewrite_join(node as usize as *mut c_void)?;
         Ok(JoinHead {
             kind: r[0] as u8,
             larg: r[1],
@@ -87,22 +95,25 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     }
     fn tle_head(&self, node: u64) -> Result<TleHead, Self::Error> {
         Ok(TleHead {
-            expr: read::tle_expr(node),
-            resno: read::tle_resno(node) as i16,
-            resjunk: read::tle_resjunk(node) != 0,
-            sortgroupref: fd_get(node, FD_TE_SGREF) as u32,
+            expr: client::fd_get(node as usize as *mut c_void, fields::FD_TARGETENTRY_EXPR),
+            resno: read::tle_resno(node as usize as *mut c_void) as i16,
+            resjunk: read::tle_resjunk(node as usize as *mut c_void) != 0,
+            sortgroupref: fd_get(node as usize as *mut c_void, FD_TE_SGREF) as u32,
         })
     }
     fn var_head(&self, node: u64) -> Result<VarHead, Self::Error> {
         Ok(VarHead {
-            varno: read::var_no(node) as u32,
-            attno: read::var_attno(node) as i16,
-            levelsup: read::var_levelsup(node) as u32,
-            nullingrels: read::var_nulling(node),
+            varno: read::var_no(node as usize as *mut c_void) as u32,
+            attno: read::var_attno(node as usize as *mut c_void) as i16,
+            levelsup: read::var_levelsup(node as usize as *mut c_void) as u32,
+            nullingrels: client::fd_get(
+                node as usize as *mut c_void,
+                fields::FD_VAR_VARNULLINGRELS,
+            ),
         })
     }
     fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
-        let r = rewrite_const(node)?;
+        let r = rewrite_const(node as usize as *mut c_void)?;
         Ok(ConstHead {
             is_null: r[0] != 0,
             typid: r[1] as u32,
@@ -111,19 +122,19 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         })
     }
     fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_operator(node)
+        rewrite_operator(node as usize as *mut c_void)
     }
     fn nulltest_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
-        let nt = fd_get(node, FD_NTEST_TYPE);
+        let nt = fd_get(node as usize as *mut c_void, FD_NTEST_TYPE);
         Ok((
-            fd_get(node, FD_NTEST_ARG),
+            fd_get(node as usize as *mut c_void, FD_NTEST_ARG),
             u64::from(nt == PG_NTEST_IS_NOT_NULL)
                 | (u64::from(nt == PG_NTEST_IS_NULL) << 1)
-                | (u64::from(fd_get(node, FD_NTEST_ISROW) != 0) << 2),
+                | (u64::from(fd_get(node as usize as *mut c_void, FD_NTEST_ISROW) != 0) << 2),
         ))
     }
     fn func_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_function(node)
+        rewrite_function(node as usize as *mut c_void)
     }
     fn nodes_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
         Ok(expressions::equal(pg_ptr(a), pg_ptr(b))? != 0)
@@ -147,21 +158,21 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         expressions::implicit_ands(pg_ptr(node)).map(ptr_u)
     }
     fn join_index(&self, node: u64) -> Result<u32, Self::Error> {
-        Ok(fd_get(node, FD_JOIN_RTI) as u32)
+        Ok(fd_get(node as usize as *mut c_void, FD_JOIN_RTI) as u32)
     }
     fn cte_matches(&self, cte: u64, rte: u64) -> Result<bool, Self::Error> {
         Ok(crate::plan::cte::leaf::cstr_eq_u64(
-            fd_get(cte, FD_CTE_NAME),
-            fd_get(rte, FD_RTE_CTENAME),
+            fd_ptr(cte as usize as *mut c_void, FD_CTE_NAME),
+            fd_ptr(rte as usize as *mut c_void, FD_RTE_CTENAME),
         ))
     }
     fn cte_query(&self, cte: u64) -> Result<u64, Self::Error> {
-        Ok(fd_get(cte, FD_CTE_QUERY))
+        Ok(fd_get(cte as usize as *mut c_void, FD_CTE_QUERY))
     }
     fn set_children(&self, node: u64) -> Result<(u64, u64), Self::Error> {
         Ok((
-            fd_get(node, FD_SET_COMBINE_LARG),
-            fd_get(node, FD_SET_COMBINE_RARG),
+            fd_get(node as usize as *mut c_void, FD_SET_COMBINE_LARG),
+            fd_get(node as usize as *mut c_void, FD_SET_COMBINE_RARG),
         ))
     }
     fn contains_var(&self, node: u64) -> Result<bool, Self::Error> {

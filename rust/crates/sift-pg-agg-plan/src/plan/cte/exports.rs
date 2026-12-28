@@ -1,4 +1,4 @@
-use crate::pg::p2u;
+use crate::guard;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_append};
 use crate::plan::bridge::pg_ast::{from_ptr, to_ptr};
 use crate::plan::cte::adaptive_keys::{
@@ -7,11 +7,9 @@ use crate::plan::cte::adaptive_keys::{
 };
 use crate::plan::cte::cols::plan_unnest_keys_rs;
 use crate::plan::cte::cols_api::{
-    derived_col_rs, doc_nulls_as_presence_rs, gen_raises_rs, member_vatt_rs, pg_derived_col_rs,
-    piped_keeps_fact_rs, plan_column_rs, plan_doc_column_rs, plan_expr_column_rs, plan_index_rs,
-    plan_json_vars_or_test_rs, plan_opfamily_rs, plan_read_column_rs, plan_rows_notnull_rs,
-    plan_table_rs, read_numeric_path_rs, read_of_rs, resolve_column_rs, resolve_datum_col_rs,
-    single_refused_rs,
+    member_vatt_rs, pg_derived_col_rs, plan_doc_column_rs, plan_index_rs,
+    plan_json_vars_or_test_rs, plan_read_column_rs, plan_table_rs, read_of_rs, resolve_column_rs,
+    resolve_datum_col_rs,
 };
 use crate::plan::cte::engines::run_resolve_rte_values_rows_rs;
 use crate::plan::cte::fold::folded_query_cached_rs;
@@ -28,6 +26,9 @@ use crate::plan::cte::scan::{plan_has_repeated_lateral_work_rs, tuplestore_cost_
 use crate::plan::cte::tree::{child_cols_read, planner_replaces};
 use crate::plan::pb::exports::planner_entry;
 use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::PgList;
+use sift_abi::PgNode;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::hoist_driver::{
@@ -39,16 +40,14 @@ use sift_plan_ir::cte::join_order_driver::{run_join_orders_match, run_test_unmap
 use sift_plan_ir::cte::join_pin_driver::{
     run_mark_join_origins, run_restore_join_origins, run_tag_join_inputs,
 };
-use sift_plan_ir::cte::policy_driver::{
-    run_fact_has_competing_index, run_keep_shared_non_scope_dim,
-};
+use sift_plan_ir::cte::policy_driver::run_fact_has_competing_index;
 use sift_plan_ir::cte::projection_driver::{run_prepare_filters, run_prune_materialized_outputs};
 use sift_plan_ir::cte::props_driver::{
     SPINE_NONEMPTY, run_func_series_nonempty, run_series_nonempty_ex,
 };
 use sift_plan_ir::cte::read_eval_driver::{run_cte_inlined, run_cte_union_all, run_float_agg_ok};
 use sift_plan_ir::cte::scan_driver::{
-    run_discover_scans, run_lateral_share_eligible, run_move_readers, run_reads_scannable_walk,
+    run_discover_scans, run_move_readers, run_reads_scannable_walk,
 };
 use sift_plan_ir::cte::scope_driver::{
     run_cte_dimension_candidate, run_cte_quiet_dimension, run_cte_scope_key,
@@ -61,7 +60,7 @@ unsafe fn store<T>(out: *mut T, value: T) {
     }
 }
 pub unsafe fn sift_agg_adaptive_branch(r: *mut c_void) -> u32 {
-    planner_entry(|| Ok(adaptive_branch_rs(p2u(r))))
+    planner_entry(|| Ok(adaptive_branch_rs(r)))
 }
 pub unsafe extern "C" fn sift_agg_pg_derived_col(
     p: *mut c_void,
@@ -69,17 +68,17 @@ pub unsafe extern "C" fn sift_agg_pg_derived_col(
     k: bool,
     c: *mut c_void,
 ) -> bool {
-    planner_entry(|| pg_derived_col_rs(p2u(p), p2u(e), k, p2u(c)))
+    planner_entry(|| pg_derived_col_rs(p, e, k, c))
 }
 pub unsafe extern "C" fn sift_agg_plan_doc_column(
     p: *mut c_void,
     e: *mut c_void,
     o: *mut c_void,
 ) -> bool {
-    planner_entry(|| plan_doc_column_rs(p2u(p), p2u(e), p2u(o)))
+    planner_entry(|| plan_doc_column_rs(p, (e) as usize as u64, o))
 }
 pub unsafe extern "C" fn sift_agg_plan_index(p: *mut c_void, r: *mut c_void) {
-    planner_entry(|| plan_index_rs(p2u(p), p2u(r)))
+    planner_entry(|| plan_index_rs(p, r))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_plan_json_vars(
@@ -87,7 +86,7 @@ pub unsafe extern "C" fn sift_agg_plan_json_vars(
     e: *mut c_void,
     v: bool,
 ) -> *mut c_void {
-    planner_entry(|| Ok(plan_json_vars_or_test_rs(p2u(p), p2u(e), v, false)? as *mut _))
+    planner_entry(|| Ok(plan_json_vars_or_test_rs(p, (e) as usize as u64, v, false)? as *mut _))
 }
 pub unsafe extern "C" fn sift_agg_plan_read_column(
     p: *mut c_void,
@@ -95,13 +94,13 @@ pub unsafe extern "C" fn sift_agg_plan_read_column(
     n: bool,
     o: *mut c_void,
 ) -> bool {
-    planner_entry(|| plan_read_column_rs(p2u(p), p2u(e), n, p2u(o)))
+    planner_entry(|| plan_read_column_rs(p, e, n, o))
 }
 pub unsafe extern "C" fn sift_agg_plan_table(p: *mut c_void, r: u32) -> bool {
-    planner_entry(|| plan_table_rs(p2u(p), r))
+    planner_entry(|| plan_table_rs(p, r))
 }
 pub unsafe extern "C" fn sift_agg_plan_unnest_keys(p: *mut c_void) -> bool {
-    planner_entry(|| plan_unnest_keys_rs(p2u(p)))
+    planner_entry(|| plan_unnest_keys_rs(p))
 }
 pub unsafe extern "C" fn sift_agg_read_of(
     p: *mut c_void,
@@ -109,7 +108,7 @@ pub unsafe extern "C" fn sift_agg_read_of(
     n: bool,
     o: *mut c_void,
 ) -> bool {
-    planner_entry(|| read_of_rs(p2u(p), p2u(e), n, p2u(o)))
+    planner_entry(|| read_of_rs(p, e, n, o))
 }
 pub unsafe extern "C" fn sift_agg_resolve_column(
     c: *mut c_void,
@@ -117,26 +116,26 @@ pub unsafe extern "C" fn sift_agg_resolve_column(
     n: bool,
     o: *mut c_void,
 ) -> bool {
-    planner_entry(|| resolve_column_rs(p2u(c), p2u(e), n, p2u(o)))
+    planner_entry(|| resolve_column_rs(c, (e) as usize as u64, n, o))
 }
 pub unsafe extern "C" fn sift_agg_drop_unused_laterals(q: *mut c_void) {
-    planner_entry(|| lateral_drop_unused_rs(p2u(q)))
+    planner_entry(|| lateral_drop_unused_rs((q) as usize as u64))
 }
 pub unsafe extern "C" fn sift_agg_inline_laterals(q: *mut c_void) -> bool {
-    planner_entry(|| lateral_inline_laterals_rs(p2u(q)))
+    planner_entry(|| lateral_inline_laterals_rs((q) as usize as u64))
 }
 pub unsafe extern "C" fn sift_agg_inline_mappings(q: *mut c_void) -> bool {
-    planner_entry(|| lateral_inline_mappings_rs(p2u(q)))
+    planner_entry(|| lateral_inline_mappings_rs((q) as usize as u64))
 }
 pub unsafe extern "C" fn sift_agg_lateral_raising_ok(
     q: *mut c_void,
     rti: u32,
     r: *mut c_void,
 ) -> bool {
-    planner_entry(|| lateral_raising_ok_rs(p2u(q), rti, p2u(r)))
+    planner_entry(|| lateral_raising_ok_rs((q) as usize as u64, rti, r))
 }
 pub unsafe extern "C" fn sift_agg_place_dimension_unnests(q: *mut c_void) -> bool {
-    planner_entry(|| lateral_place_dimension_unnests_rs(p2u(q)))
+    planner_entry(|| lateral_place_dimension_unnests_rs((q) as usize as u64))
 }
 pub unsafe extern "C" fn sift_agg_plain_grouping_sets(q: *mut c_void) {
     planner_entry(|| run_plain_grouping_sets(&mut PgCteHost, from_ptr(q)))
@@ -149,7 +148,7 @@ pub unsafe extern "C" fn sift_agg_window_isolates_key(
     r: u32,
     k: *mut c_void,
 ) -> bool {
-    planner_entry(|| window_isolates_key_rs(p2u(q), r, p2u(k)))
+    planner_entry(|| window_isolates_key_rs(q, r, k.cast()))
 }
 pub unsafe extern "C" fn sift_cte_collect_deferred_fences(
     r: *mut c_void,
@@ -167,11 +166,11 @@ pub unsafe extern "C" fn sift_cte_cols_read(
     ao: *mut c_void,
 ) -> *mut c_void {
     planner_entry(|| {
-        let (columns, read_all) = child_cols_read(p2u(q), rti, all, p2u(u), 0, false)?;
+        let (columns, read_all) = child_cols_read(q, rti, all, u, ptr::null_mut(), false)?;
         unsafe {
             store(ao.cast(), read_all);
         }
-        Ok(columns as *mut _)
+        Ok(columns.cast::<c_void>())
     })
 }
 pub unsafe extern "C" fn sift_cte_dimension_candidate(c: *mut c_void, t: *mut c_void) -> u32 {
@@ -201,13 +200,13 @@ pub unsafe extern "C" fn sift_cte_folded_query_cached(
     fc: *mut c_void,
     q: *mut c_void,
 ) -> *mut c_void {
-    planner_entry(|| Ok(folded_query_cached_rs(p2u(fc), p2u(q))? as *mut _))
+    planner_entry(|| Ok(folded_query_cached_rs(fc.cast(), q.cast())?))
 }
 pub unsafe extern "C" fn sift_cte_func_series_nonempty(r: *mut c_void) -> bool {
     planner_entry(|| run_func_series_nonempty(&mut PgCteHost, from_ptr(r)))
 }
 pub unsafe extern "C" fn sift_cte_hit_deferred_fences(s: *mut c_void, n: c_int) -> *mut c_void {
-    planner_entry(|| Ok(hit_deferred_fences_rs(p2u(s), n)? as *mut _))
+    planner_entry(|| Ok(hit_deferred_fences_rs(s, n)?))
 }
 pub unsafe extern "C" fn sift_cte_hoist_in_body_and_deps(
     t: *mut c_void,
@@ -252,10 +251,10 @@ pub unsafe extern "C" fn sift_cte_needs_materialization(
     planner_entry(|| run_needs_materialization(&mut PgCteHost, from_ptr(b), from_ptr(d), sm))
 }
 pub fn sift_cte_plan_has_repeated_lateral_work(s: *mut c_void, m: *mut c_void) -> bool {
-    planner_entry(|| plan_has_repeated_lateral_work_rs(p2u(s), p2u(m)))
+    planner_entry(|| plan_has_repeated_lateral_work_rs(s, m))
 }
 pub unsafe extern "C" fn sift_cte_planner_replaces(n: *mut c_void, _cx: *mut c_void) -> bool {
-    planner_entry(|| planner_replaces(p2u(n)))
+    planner_entry(|| planner_replaces(n))
 }
 pub unsafe extern "C" fn sift_cte_prepare_filters(q: *mut c_void, pr: bool) -> *mut c_void {
     planner_entry(|| {
@@ -310,8 +309,8 @@ pub unsafe extern "C" fn sift_cte_prune_materialized_outputs(q: *mut c_void) -> 
 }
 pub unsafe extern "C" fn sift_cte_quals_ec_safe(q: *mut c_void, fl: u8) -> bool {
     planner_entry(|| {
-        let (ok, seen) = run_quals_ec_safe_seen_rs(p2u(q), fl, 0)?;
-        p_list_free(seen);
+        let (ok, seen) = run_quals_ec_safe_seen_rs(q, fl, ptr::null_mut())?;
+        p_list_free(seen as usize as *mut c_void);
         Ok(ok)
     })
 }
@@ -352,13 +351,13 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
 ) -> bool {
     planner_entry(|| {
         let res = run_cte_readers_raise_alike_rs(
-            p2u(t),
-            p2u(ow),
-            p2u(c),
-            p2u(fc),
+            t.cast::<PgNode>(),
+            ow.cast::<PgNode>(),
+            c.cast::<PgNode>(),
+            fc,
             pr,
             mc,
-            p2u(sq),
+            sq.cast::<PgNode>(),
             fw,
             !fj.is_null(),
             !mb.is_null(),
@@ -372,11 +371,11 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
                 if let Some(full_join) = fj.cast::<bool>().as_mut() {
                     *full_join |= res.full_join_order;
                 }
-                store(fr.cast(), res.fence_rtes as *mut sift_abi::PgList);
-                store(dr.cast(), res.deferred_fence_rtes as *mut sift_abi::PgList);
+                store(fr.cast(), res.fence_rtes as *mut PgList);
+                store(dr.cast(), res.deferred_fence_rtes as *mut PgList);
             }
             if res.keep_mat {
-                store(mb.cast(), res.mat_barriers as *mut sift_abi::PgList);
+                store(mb.cast(), res.mat_barriers as *mut PgList);
             }
         }
         Ok(res.ok)
@@ -390,12 +389,12 @@ pub unsafe extern "C" fn sift_cte_resolve_rte_values_rows(
     ro: *mut c_void,
 ) -> bool {
     planner_entry(|| {
-        let outer = p_list_vec(p2u(oq));
-        let rows = run_resolve_rte_values_rows_rs(p2u(q), p2u(r), &outer, d)?;
+        let outer = p_list_vec(oq);
+        let rows = run_resolve_rte_values_rows_rs(q, r, &outer, d)? as usize as *mut PgList;
         unsafe {
-            store(ro.cast(), rows as *mut sift_abi::PgList);
+            store(ro.cast(), rows);
         }
-        Ok(rows != 0)
+        Ok(!rows.is_null())
     })
 }
 pub unsafe extern "C" fn sift_cte_restore_deferred_fences(f: *mut c_void) {
@@ -464,7 +463,7 @@ pub unsafe extern "C" fn sift_cte_tag_join_inputs(q: *mut c_void, o: *mut c_void
     planner_entry(|| run_tag_join_inputs(&mut PgCteHost, from_ptr(q), from_ptr(o)))
 }
 pub unsafe extern "C" fn sift_cte_tuplestore_cost(s: *mut c_void, sn: *mut c_void) -> f64 {
-    planner_entry(|| tuplestore_cost_rs(p2u(s), p2u(sn)))
+    planner_entry(|| tuplestore_cost_rs(s, sn))
 }
 pub unsafe extern "C" fn sift_cte_union_all(n: *mut c_void) -> bool {
     planner_entry(|| run_cte_union_all(&mut PgCteHost, from_ptr(n)))
@@ -473,36 +472,36 @@ pub unsafe extern "C" fn sift_cte_wrap_deferred_fences(f: *mut c_void, w: *mut c
     planner_entry(|| run_wrap_deferred_fences(&mut PgCteHost, from_ptr(f), from_ptr(w)))
 }
 pub unsafe extern "C" fn sift_cte_wrap_rte_offset_zero(r: *mut c_void) {
-    planner_entry(|| wrap_rte_offset_zero_rs(p2u(r)))
+    planner_entry(|| wrap_rte_offset_zero_rs(r.cast()))
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_5_exports: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
-    sift_agg_drop_unused_laterals as *const core::ffi::c_void,
-    sift_agg_plain_grouping_sets as *const core::ffi::c_void,
-    sift_agg_prune_grouping_sets as *const core::ffi::c_void,
-    sift_cte_mark_join_origins as *const core::ffi::c_void,
-    sift_cte_probe_once_end as *const core::ffi::c_void,
-    sift_cte_probe_once_open as *const core::ffi::c_void,
-    sift_cte_restore_join_origins as *const core::ffi::c_void,
+    sift_agg_drop_unused_laterals as *const c_void,
+    sift_agg_plain_grouping_sets as *const c_void,
+    sift_agg_prune_grouping_sets as *const c_void,
+    sift_cte_mark_join_origins as *const c_void,
+    sift_cte_probe_once_end as *const c_void,
+    sift_cte_probe_once_open as *const c_void,
+    sift_cte_restore_join_origins as *const c_void,
 ]);
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cte_adaptive_plan(
-    cx: *mut sift_abi::PgNode,
-    parse: *mut sift_abi::PgNode,
-    alt: *const sift_abi::PgNode,
-    plain: *const sift_abi::PgNode,
-    rewritten: *const sift_abi::PgNode,
-    out: *mut *mut sift_abi::PgNode,
+    cx: *mut PgNode,
+    parse: *mut PgNode,
+    alt: *const PgNode,
+    plain: *const PgNode,
+    rewritten: *const PgNode,
+    out: *mut *mut PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        guard::run_ffi(err, || {
             *out = try_adaptive_key_plan_rs(
-                p2u(cx),
-                p2u(parse),
-                p2u(alt),
-                p2u(plain),
-                p2u(rewritten),
+                cx.cast(),
+                parse.cast(),
+                alt.cast_mut().cast(),
+                plain.cast_mut().cast(),
+                rewritten.cast_mut().cast(),
             )? as *mut _;
             Ok(())
         })
@@ -510,15 +509,15 @@ pub unsafe extern "C" fn sift_rs_cte_adaptive_plan(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cte_discover_scans(
-    node: *mut sift_abi::PgNode,
-    memo: *mut sift_abi::PgNode,
+    node: *mut PgNode,
+    memo: *mut PgNode,
     has_cte: *mut bool,
     scannable: *mut bool,
     found: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        guard::run_ffi(err, || {
             *found = run_discover_scans(
                 &mut PgCteHost,
                 PgPtr { raw: node },
@@ -531,68 +530,10 @@ pub unsafe extern "C" fn sift_rs_cte_discover_scans(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cte_keep_shared(
-    cte: *const sift_abi::PgNode,
-    top: *const sift_abi::PgNode,
-    scope_only: bool,
-    raises: bool,
-    below: bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = run_keep_shared_non_scope_dim(
-                &mut PgCteHost,
-                PgPtr {
-                    raw: cte.cast_mut(),
-                },
-                PgPtr {
-                    raw: top.cast_mut(),
-                },
-                scope_only,
-                raises,
-                below,
-            )?;
-            Ok(())
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cte_lateral_share(
-    cte: *const sift_abi::PgNode,
-    owner: *const sift_abi::PgNode,
-    top: *const sift_abi::PgNode,
-    raises: bool,
-    below: bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = run_lateral_share_eligible(
-                &mut PgCteHost,
-                PgPtr {
-                    raw: cte.cast_mut(),
-                },
-                PgPtr {
-                    raw: owner.cast_mut(),
-                },
-                PgPtr {
-                    raw: top.cast_mut(),
-                },
-                raises,
-                below,
-            )?;
-            Ok(())
-        })
-    }
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cte_reads_scannable(
-    node: *mut sift_abi::PgNode,
-    memo: *mut sift_abi::PgNode,
-    walk: *mut sift_abi::PgNode,
+    node: *mut PgNode,
+    memo: *mut PgNode,
+    walk: *mut PgNode,
     scannable: *mut bool,
     producer: *mut bool,
     copies: *mut i32,
@@ -600,7 +541,7 @@ pub unsafe extern "C" fn sift_rs_cte_reads_scannable(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        guard::run_ffi(err, || {
             (*scannable, *producer, *copies, *raises) = run_reads_scannable_walk(
                 &mut PgCteHost,
                 PgPtr { raw: node },
@@ -613,13 +554,13 @@ pub unsafe extern "C" fn sift_rs_cte_reads_scannable(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cte_test_unmapped(
-    plan: *mut sift_abi::PgNode,
-    stmt: *mut sift_abi::PgNode,
+    plan: *mut PgNode,
+    stmt: *mut PgNode,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        guard::run_ffi(err, || {
             *out = run_test_unmapped_cte_scan(
                 &mut PgCteHost,
                 PgPtr { raw: plan },
@@ -632,15 +573,16 @@ pub unsafe extern "C" fn sift_rs_cte_test_unmapped(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cte_member_att(
-    arg: *mut sift_abi::PgNode,
-    expr: *const sift_abi::PgNode,
+    arg: *mut PgNode,
+    expr: *const PgNode,
     att: *mut i32,
     typid: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let (number, ty) = member_vatt_rs(p2u(arg), p2u(expr))?;
+        guard::run_ffi(err, || {
+            let (number, ty) =
+                member_vatt_rs((arg) as usize as u64, (expr.cast_mut()) as usize as u64)?;
             *att = number;
             if number != 0 {
                 *typid = ty;
@@ -652,31 +594,41 @@ pub unsafe extern "C" fn sift_rs_cte_member_att(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cte_probe_stats(
     root: *mut sift_abi::HostPlannerInfo,
-    rte: *mut sift_abi::PgNode,
+    rte: *mut PgNode,
     att: i16,
-    stats: *mut sift_abi::PgNode,
+    stats: *mut PgNode,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = probe_once_stats_hook_rs(p2u(root), p2u(rte), att, p2u(stats))?;
+        guard::run_ffi(err, || {
+            *out = probe_once_stats_hook_rs(
+                (root) as usize as u64,
+                rte.cast(),
+                att,
+                (stats) as usize as u64,
+            )?;
             Ok(())
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_cte_resolve_datum(
-    cx: *mut sift_abi::PgNode,
-    expr: *const sift_abi::PgNode,
+    cx: *mut PgNode,
+    expr: *const PgNode,
     numeric: bool,
-    column: *mut sift_abi::PgNode,
+    column: *mut PgNode,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = resolve_datum_col_rs(p2u(cx), p2u(expr), numeric, p2u(column))?;
+        guard::run_ffi(err, || {
+            *out = resolve_datum_col_rs(
+                cx.cast(),
+                (expr.cast_mut()) as usize as u64,
+                numeric,
+                column.cast(),
+            )?;
             Ok(())
         })
     }

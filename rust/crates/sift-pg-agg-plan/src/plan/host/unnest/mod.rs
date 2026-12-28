@@ -2,14 +2,15 @@
 pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
+use crate::plan::host::client::fd_flags;
+use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::{fd_batch, fd_get, list_length, node_tags, read};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::unnest::host::SiftUnPgNode;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 #[inline]
@@ -42,12 +43,9 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
         _ => 0,
     };
     if hint == 1 || plan_sk != 0 {
-        read_fields!(
-            n,
-            cost = FD_PLAN_TOTAL_COST,
-            tl = FD_PLAN_TARGETLIST,
-            ql = FD_PLAN_QUAL
-        );
+        let cost = fd_get(n, FD_PLAN_TOTAL_COST);
+        let tl = fd_ptr(n, FD_PLAN_TARGETLIST);
+        let ql = fd_ptr(n, FD_PLAN_QUAL);
         let a1 = match plan_sk {
             1..=4 | 8 => fd_get(n, FD_SCAN_SCANRELID) as i32,
             5 => fd_get(n, FD_JOIN_JOINTYPE) as i32,
@@ -57,10 +55,8 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
         let p2 = match plan_sk {
             2 => field_ptr(FD_INDEXSCAN_INDEXQUALORIG),
             3 => {
-                let [rc, iq] = fd_batch(
-                    n,
-                    [FD_INDEXONLYSCAN_RECHECKQUAL, FD_INDEXONLYSCAN_INDEXQUAL],
-                );
+                let rc = fd_get(n, FD_INDEXONLYSCAN_RECHECKQUAL);
+                let iq = fd_get(n, FD_INDEXONLYSCAN_INDEXQUAL);
                 u2p(if rc != 0 { rc } else { iq })
             }
             4 => field_ptr(FD_BITMAPHEAPSCAN_BITMAPQUALORIG),
@@ -78,14 +74,11 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
         out.tag = 42;
         out.f64 = f64::from_bits(cost);
         pack!(out, i32s = [plan_sk, a1]);
-        pack!(out, ptrs = [u2p(tl), u2p(ql), p2, p3]);
+        pack!(out, ptrs = [tl, ql, p2, p3]);
     } else if hint == 2 || state_sk != 0 {
-        read_fields!(
-            n,
-            pl = FD_PLANSTATE_PLAN,
-            lt = FD_PLANSTATE_LEFTTREE,
-            rt = FD_PLANSTATE_RIGHTTREE
-        );
+        let pl = fd_ptr(n, FD_PLANSTATE_PLAN);
+        let lt = fd_ptr(n, FD_PLANSTATE_LEFTTREE);
+        let rt = fd_ptr(n, FD_PLANSTATE_RIGHTTREE);
         let p3 = match state_sk {
             1 => field_ptr(FD_SUBQUERYSCANSTATE_SUBPLAN),
             2 => {
@@ -115,7 +108,7 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
         };
         out.tag = 43;
         out.i32s[0] = state_sk;
-        pack!(out, ptrs = [u2p(pl), u2p(lt), u2p(rt), p3, p4, p5]);
+        pack!(out, ptrs = [pl, lt, rt, p3, p4, p5]);
     } else {
         out.tag = 44;
     }
@@ -130,7 +123,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         inspect_plan_or_state(n, hint, plan_tag, &mut out);
         return Ok(out);
     }
-    let nu = n as usize as u64;
+    let nu = n.cast_mut();
     match ast_tag {
         6 => {
             out.tag = 1;
@@ -140,7 +133,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.i32s[3] = read::var_typmod(nu) as i32;
             out.u32s[0] = read::var_type(nu) as u32;
             out.u32s[1] = read::var_collid(nu) as u32;
-            out.ptrs[0] = u2p(read::var_nulling(nu));
+            out.ptrs[0] = read::var_nulling(nu);
         }
         7 => {
             out.tag = 2;
@@ -160,7 +153,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.u32s[1] = read::op_funcid(nu) as u32;
             out.u32s[2] = read::op_resulttype(nu) as u32;
             out.u32s[3] = read::op_inputcollid(nu) as u32;
-            out.ptrs[0] = u2p(read::op_args(nu));
+            out.ptrs[0] = read::op_args(nu).cast();
         }
         10 => {
             out.tag = 5;
@@ -170,13 +163,13 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.u32s[0] = read::func_id(nu) as u32;
             out.u32s[1] = read::func_resulttype(nu) as u32;
             out.u32s[2] = read::func_inputcollid(nu) as u32;
-            out.ptrs[0] = u2p(read::func_args(nu));
+            out.ptrs[0] = read::func_args(nu).cast();
         }
         12 => {
             out.tag = 6;
             out.i32s[0] = read::bool_op(nu) as i32;
             out.i32s[1] = fd_get(n, FD_BOOLEXPR_LOCATION) as i32;
-            out.ptrs[0] = u2p(read::bool_args(nu));
+            out.ptrs[0] = read::bool_args(nu).cast();
         }
         11 => decode(n, &mut out, 7, NULLTEST_NODE),
         13 => decode(n, &mut out, 8, BOOLEANTEST_NODE),
@@ -204,32 +197,43 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.tag = 22;
             out.i32s[0] = read::tle_resno(nu) as i32;
             out.i32s[1] = read::tle_resjunk(nu) as i32;
-            out.ptrs[0] = u2p(read::tle_expr(nu));
+            out.ptrs[0] = read::tle_expr(nu).cast();
         }
         42 => decode(n, &mut out, 23, RESTRICTINFO_NODE),
         1 => {
-            let [cmd, jt, rt, tl, hv, cte, pm, gc] = fd_batch(n, UNNEST_QUERY_TREE_FIELDS);
-            let [ha, hw, hs, hf, hm, hsl, gs, lc] = fd_batch(n, UNNEST_QUERY_FLAGS_FIELDS);
-            let [lo, dc, rm, so] = fd_batch(n, QUERY_LIMITS_FIELDS);
-            let fl = (u32::from(ha != 0))
-                | (u32::from(hw != 0) << 1)
-                | (u32::from(hs != 0) << 2)
-                | (u32::from(hf != 0) << 3)
-                | (u32::from(hm != 0) << 4)
-                | (u32::from(hsl != 0) << 5)
-                | (u32::from(gc != 0) << 6)
-                | (u32::from(gs != 0) << 7)
-                | (u32::from(hv != 0) << 8)
-                | (u32::from(lc != 0) << 9)
-                | (u32::from(lo != 0) << 10)
-                | (u32::from(dc != 0) << 11)
-                | (u32::from(rm != 0) << 12)
-                | (u32::from(so != 0) << 13)
-                | (u32::from(cte != 0) << 14);
+            let cmd = fd_get(n, FD_QUERY_COMMANDTYPE);
+            let jt = fd_ptr(n, FD_QUERY_JOINTREE);
+            let rt = fd_ptr(n, FD_QUERY_RTABLE);
+            let tl = fd_ptr(n, FD_QUERY_TARGETLIST);
+            let hv = fd_ptr(n, FD_QUERY_HAVINGQUAL);
+            let cte = fd_ptr(n, FD_QUERY_CTELIST);
+            let pm = fd_ptr(n, FD_QUERY_RTEPERMINFOS);
+            let gc = fd_ptr(n, FD_QUERY_GROUPCLAUSE);
+            let fl = fd_flags(
+                n,
+                [
+                    FD_QUERY_HASAGGS,
+                    FD_QUERY_HASWINDOWFUNCS,
+                    FD_QUERY_HASTARGETSRFS,
+                    FD_QUERY_HASFORUPDATE,
+                    FD_QUERY_HASMODIFYINGCTE,
+                    FD_QUERY_HASSUBLINKS,
+                    FD_QUERY_GROUPCLAUSE,
+                    FD_QUERY_GROUPINGSETS,
+                    FD_QUERY_HAVINGQUAL,
+                    FD_QUERY_LIMITCOUNT,
+                    FD_QUERY_LIMITOFFSET,
+                    FD_QUERY_DISTINCTCLAUSE,
+                    FD_QUERY_ROWMARKS,
+                    FD_QUERY_SETOPERATIONS,
+                    FD_QUERY_CTELIST,
+                ],
+            );
             out.tag = 24;
             out.i32s[0] = cmd as i32;
             out.u32s[0] = fl;
-            out.ptrs[0..7].copy_from_slice(&[jt, rt, tl, hv, cte, pm, gc].map(u2p));
+            out.ptrs[0..7]
+                .copy_from_slice(&[jt, rt, tl, hv, cte, pm, gc].map(|p| p.cast::<c_void>()));
         }
         3 => {
             decode(
@@ -241,8 +245,22 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         4 => decode(n, &mut out, 26, JOINEXPR_NODE),
         23 => {
-            let [rk, rkd, fo, sb, inh, lat, ifc, pi] = fd_batch(n, UNNEST_RTE_FLAGS_FIELDS);
-            let [rid, jt, fns, sq, ts, sqls, al, er] = fd_batch(n, RTE_CONTENT_FIELDS);
+            let rk = fd_get(n, FD_RANGETBLENTRY_RTEKIND);
+            let rkd = fd_get(n, FD_RANGETBLENTRY_RELKIND);
+            let fo = fd_get(n, FD_RANGETBLENTRY_FUNCORDINALITY);
+            let sb = fd_get(n, FD_RANGETBLENTRY_SECURITY_BARRIER);
+            let inh = fd_get(n, FD_RANGETBLENTRY_INH);
+            let lat = fd_get(n, FD_RANGETBLENTRY_LATERAL);
+            let ifc = fd_get(n, FD_RANGETBLENTRY_INFROMCL);
+            let pi = fd_get(n, FD_RANGETBLENTRY_PERMINFOINDEX);
+            let rid = fd_get(n, FD_RANGETBLENTRY_RELID);
+            let jt = fd_get(n, FD_RANGETBLENTRY_JOINTYPE);
+            let fns = fd_ptr(n, FD_RANGETBLENTRY_FUNCTIONS);
+            let sq = fd_ptr(n, FD_RANGETBLENTRY_SUBQUERY);
+            let ts = fd_ptr(n, FD_RANGETBLENTRY_TABLESAMPLE);
+            let sqls = fd_ptr(n, FD_RANGETBLENTRY_SECURITYQUALS);
+            let al = fd_ptr(n, FD_RANGETBLENTRY_ALIAS);
+            let er = fd_ptr(n, FD_RANGETBLENTRY_EREF);
             out.tag = 27;
             out.i32s = [
                 rk as i32,
@@ -255,7 +273,8 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
                 pi as i32,
             ];
             out.u32s[0..2].copy_from_slice(&[rid as u32, jt as u32]);
-            out.ptrs[0..6].copy_from_slice(&[fns, sq, ts, sqls, al, er].map(u2p));
+            out.ptrs[0..6]
+                .copy_from_slice(&[fns, sq, ts, sqls, al, er].map(|p| p.cast::<c_void>()));
         }
         26 => decode(n, &mut out, 28, RANGETBLFUNCTION_NODE),
         2 => {
@@ -268,7 +287,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         43 => {
             out.tag = 31;
-            out.cstr = inspect::string_value(n) as usize as *const c_char;
+            out.cstr = inspect::string_value(n).cast();
         }
         18 => {
             out.tag = 32;
@@ -284,23 +303,20 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             );
         }
         45 => {
-            read_fields!(
-                n,
-                fe = FD_JSONEXPR_FORMATTED_EXPR,
-                ps = FD_JSONEXPR_PATH_SPEC,
-                pv = FD_JSONEXPR_PASSING_VALUES,
-                oe = FD_JSONEXPR_ON_EMPTY,
-                oer = FD_JSONEXPR_ON_ERROR
-            );
+            let fe = fd_ptr(n, FD_JSONEXPR_FORMATTED_EXPR);
+            let ps = fd_ptr(n, FD_JSONEXPR_PATH_SPEC);
+            let pv = fd_ptr(n, FD_JSONEXPR_PASSING_VALUES);
+            let oe = fd_ptr(n, FD_JSONEXPR_ON_EMPTY);
+            let oer = fd_ptr(n, FD_JSONEXPR_ON_ERROR);
             out.tag = 35;
-            pack!(out, ptrs = [u2p(fe), u2p(ps), u2p(pv)]);
-            out.ptrs[3] = if oe != 0 {
-                field_pointer(u2p(oe), FD_JSONBEHAVIOR_EXPR)
+            pack!(out, ptrs = [fe, ps, pv]);
+            out.ptrs[3] = if !oe.is_null() {
+                field_pointer(oe, FD_JSONBEHAVIOR_EXPR)
             } else {
                 ptr::null_mut()
             };
-            out.ptrs[4] = if oer != 0 {
-                field_pointer(u2p(oer), FD_JSONBEHAVIOR_EXPR)
+            out.ptrs[4] = if !oer.is_null() {
+                field_pointer(oer, FD_JSONBEHAVIOR_EXPR)
             } else {
                 ptr::null_mut()
             };
@@ -311,16 +327,11 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         37 => out.tag = 37,
         47 => {
-            let [jt, mr] = fd_batch(
-                n,
-                [
-                    FD_SPECIALJOININFO_JOINTYPE,
-                    FD_SPECIALJOININFO_MIN_RIGHTHAND,
-                ],
-            );
+            let jt = fd_get(n, FD_SPECIALJOININFO_JOINTYPE);
+            let mr = fd_ptr(n, FD_SPECIALJOININFO_MIN_RIGHTHAND);
             out.tag = 38;
             out.i32s[0] = jt as i32;
-            out.ptrs[0] = u2p(mr);
+            out.ptrs[0] = mr;
         }
         25 => {
             out.tag = 39;
@@ -331,10 +342,11 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.i32s[0] = fd_get(n, FD_PLANNERPARAMITEM_PARAMID) as i32;
         }
         49 => {
-            let [no, val] = fd_batch(n, [FD_NESTLOOPPARAM_PARAMNO, FD_NESTLOOPPARAM_PARAMVAL]);
+            let no = fd_get(n, FD_NESTLOOPPARAM_PARAMNO);
+            let val = fd_ptr(n, FD_NESTLOOPPARAM_PARAMVAL);
             out.tag = 41;
             out.i32s[0] = no as i32;
-            out.ptrs[0] = u2p(val);
+            out.ptrs[0] = val;
         }
         _ => inspect_plan_or_state(n, 0, plan_tag, &mut out),
     }
@@ -369,52 +381,6 @@ fn decode<const N: usize>(
         }
     }
 }
-const UNNEST_QUERY_TREE_FIELDS: [u16; 8] = [
-    FD_QUERY_COMMANDTYPE,
-    FD_QUERY_JOINTREE,
-    FD_QUERY_RTABLE,
-    FD_QUERY_TARGETLIST,
-    FD_QUERY_HAVINGQUAL,
-    FD_QUERY_CTELIST,
-    FD_QUERY_RTEPERMINFOS,
-    FD_QUERY_GROUPCLAUSE,
-];
-const UNNEST_QUERY_FLAGS_FIELDS: [u16; 8] = [
-    FD_QUERY_HASAGGS,
-    FD_QUERY_HASWINDOWFUNCS,
-    FD_QUERY_HASTARGETSRFS,
-    FD_QUERY_HASFORUPDATE,
-    FD_QUERY_HASMODIFYINGCTE,
-    FD_QUERY_HASSUBLINKS,
-    FD_QUERY_GROUPINGSETS,
-    FD_QUERY_LIMITCOUNT,
-];
-const QUERY_LIMITS_FIELDS: [u16; 4] = [
-    FD_QUERY_LIMITOFFSET,
-    FD_QUERY_DISTINCTCLAUSE,
-    FD_QUERY_ROWMARKS,
-    FD_QUERY_SETOPERATIONS,
-];
-const UNNEST_RTE_FLAGS_FIELDS: [u16; 8] = [
-    FD_RANGETBLENTRY_RTEKIND,
-    FD_RANGETBLENTRY_RELKIND,
-    FD_RANGETBLENTRY_FUNCORDINALITY,
-    FD_RANGETBLENTRY_SECURITY_BARRIER,
-    FD_RANGETBLENTRY_INH,
-    FD_RANGETBLENTRY_LATERAL,
-    FD_RANGETBLENTRY_INFROMCL,
-    FD_RANGETBLENTRY_PERMINFOINDEX,
-];
-const RTE_CONTENT_FIELDS: [u16; 8] = [
-    FD_RANGETBLENTRY_RELID,
-    FD_RANGETBLENTRY_JOINTYPE,
-    FD_RANGETBLENTRY_FUNCTIONS,
-    FD_RANGETBLENTRY_SUBQUERY,
-    FD_RANGETBLENTRY_TABLESAMPLE,
-    FD_RANGETBLENTRY_SECURITYQUALS,
-    FD_RANGETBLENTRY_ALIAS,
-    FD_RANGETBLENTRY_EREF,
-];
 use NodeField::*;
 const PARAM_NODE: [NodeField; 5] = [
     Int(FD_PARAM_PARAMKIND),

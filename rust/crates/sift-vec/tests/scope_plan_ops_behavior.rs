@@ -340,9 +340,6 @@ impl ScopeHost for MockHost {
     fn equivalence(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
         unreachable!()
     }
-    fn plan_fields(&self, _: u64, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
-        unreachable!()
-    }
     fn ext(
         &self,
         op: u32,

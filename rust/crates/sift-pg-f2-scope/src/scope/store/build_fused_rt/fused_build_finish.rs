@@ -174,27 +174,25 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
             }
             let mut lz4w = [0u64; 172];
             let mut disk_len = 0u64;
-            {
-                pg_rs_call(fz.index, |eb| {
-                    sift_pg_w6b_lz4w_init(lz4w.as_mut_ptr().cast(), f, fcx.cast(), eb)
-                });
-                wb.out = core::mem::zeroed();
-                wb.out.append = sift_lz4w_write as *const c_void;
-                wb.out.arg = lz4w.as_mut_ptr().cast();
-                sift_scope_build_end(wb.b.cast(), ptr::null_mut(), ptr::null_mut());
-                wb.b = ptr::null_mut();
-                close_probe(&wb.pm);
-                pg_rs_call(fz.index, |eb| {
-                    sift_pg_w6b_lz4w_finish(lz4w.as_mut_ptr().cast(), &mut disk_len, eb)
-                });
-                let _ = sift_pg_mcxt_switch(old);
-                if !fz.fs.is_null() {
-                    sift_pg_w6b_buffile_close(&mut f, false);
-                }
-                sift_pg_w6b_write_barrier();
-                *fuse_lens(fz.h).add((s * stride + fz.who) as usize) = disk_len;
-                pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(fcx.cast(), eb));
+            pg_rs_call(fz.index, |eb| {
+                sift_pg_w6b_lz4w_init(lz4w.as_mut_ptr().cast(), f, fcx.cast(), eb)
+            });
+            wb.out = core::mem::zeroed();
+            wb.out.append = sift_lz4w_write as *const c_void;
+            wb.out.arg = lz4w.as_mut_ptr().cast();
+            sift_scope_build_end(wb.b.cast(), ptr::null_mut(), ptr::null_mut());
+            wb.b = ptr::null_mut();
+            close_probe(&wb.pm);
+            pg_rs_call(fz.index, |eb| {
+                sift_pg_w6b_lz4w_finish(lz4w.as_mut_ptr().cast(), &mut disk_len, eb)
+            });
+            let _ = sift_pg_mcxt_switch(old);
+            if !fz.fs.is_null() {
+                sift_pg_w6b_buffile_close(&mut f, false);
             }
+            sift_pg_w6b_write_barrier();
+            *fuse_lens(fz.h).add((s * stride + fz.who) as usize) = disk_len;
+            pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(fcx.cast(), eb));
         }
         builders_close(fz, false);
     }
@@ -506,7 +504,9 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             let mut pm = SiftScopePairMapC::default();
             let p = manifest_parts(fz, store.cast(), &mr, s, flags, &mut cfg, &mut pm);
             if !refs.is_empty() {
-                pg_rs_call(fz.index, |eb| sift_pg_w6b_gate(0, eb));
+                pg_rs_call(fz.index, |eb| {
+                    crate::scope::store::types::gate_scope_next(eb)
+                });
             }
             let (fs, pn) = (&mut *fuse_scope_ptr(fz.h, s), (*p).n.max(0) as usize);
             let mut parts: Vec<SiftScopePartMapEntryC> = Vec::with_capacity(pn.max(1));
@@ -641,10 +641,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             built_ref.flags = flags;
             refs.push(built_ref);
             fused |= 1u32 << fs.ord;
-            {
-                let _ = sift_pg_mcxt_switch(prev);
-                pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(scx, eb));
-            }
+            let _ = sift_pg_mcxt_switch(prev);
+            pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(scx, eb));
         }
         let _ = sift_f2s_commit_scopes(
             fz.index,

@@ -1,9 +1,16 @@
 use super::*;
-use crate::plan::scope::pg as scope_pg;
+use crate::plan::host::scope::summary;
+use crate::plan::scope::pg::cat;
+use crate::plan::scope::pg::cat::tail;
+use crate::plan::scope::pg::exec;
+use crate::plan::scope::pg::nodes;
+use core::ffi::c_void;
+use core::mem;
+use sift_pg_base::raw_enum;
 /* ---- ScopeScanState CustomScan lifecycle ---- */
 pub fn price_f64(prices: u64, idx: i32) -> Result<f64, SiftError> {
-    let sp = scope_pg::node_fields(list_nth(prices, idx)?, 0, 30)?[0];
-    let s = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(sp)) };
+    let sp = nodes::string_value(list_nth(prices, idx)?)?;
+    let s = unsafe { crate::guard::cstr_or_empty(sp.cast::<c_char>()) };
     Ok(s.parse::<f64>().unwrap_or(0.0))
 }
 #[inline]
@@ -11,31 +18,41 @@ pub fn spec_is_unnest(spec: *const CSiftAggSpec) -> Result<bool, SiftError> {
     if spec.is_null() {
         return Ok(false);
     }
-    Ok(exec(2, p2u(spec), 8, 1, &[])?[0] != 0)
+    Ok(exec::spec_unnest(spec.cast_mut().cast::<c_void>())? != 0)
 }
 pub fn scan_source_unpack(
     src: &mut ScopeScanSource,
-    ps: u64,
+    ps: *mut c_void,
     scope: u64,
     scan: u64,
     prices: u64,
 ) -> Result<(), SiftError> {
-    src.spec = u2p(cat(5, scope, 8, 3, &[])?[0]);
-    let params = exec(2, ps, 7, 1, &[])?[0];
-    src.scan_spec = u2p(cat(5, scan, 14, 4, &[params])?[0]);
-    let _ = exec(4, p2u(src.scan_spec), 9, 0, &[ps])?;
+    src.spec = summary::scope_spec_unpack(scope as usize as *mut c_void)?.cast();
+    let params = exec::parameters(ps)?;
+    src.scan_spec = summary::spec_unpack(
+        scan as usize as *mut core::ffi::c_void,
+        params as usize as *mut core::ffi::c_void,
+    )?
+    .cast();
+    let _ = exec::host_operation(
+        exec::HostOperation::Group,
+        src.scan_spec.cast::<c_void>(),
+        9,
+        [ps as usize as u64],
+    )?[0];
     src.open = price_f64(prices, 0)?;
     src.body = price_f64(prices, 1)?;
     src.out = price_f64(prices, 2)?;
     src.parts = price_f64(prices, 5)?;
     src.part_cost = price_f64(prices, 6)?;
     let sp = unsafe { &*src.spec };
-    src.ops = cat(5, u64::from(sp.relid), 15, 4, &[u64::from(sp.is_table)])?[0];
+    src.ops =
+        summary::store_ops_require(u64::from(sp.relid), u64::from(sp.is_table))? as usize as u64;
     Ok(())
 }
 pub fn scan_source_begin(
     src: &mut ScopeScanSource,
-    ps: u64,
+    ps: *mut c_void,
     scope: u64,
     scan: u64,
     prices: u64,
@@ -43,44 +60,53 @@ pub fn scan_source_begin(
     unsafe {
         scan_source_unpack(src, ps, scope, scan, prices)?;
         let sp = &*src.spec;
-        src.rel = cat(3, u64::from(sp.relid), 5, 0, &[u64::from(sp.is_table)])?[0];
+        src.rel = (cat::source_open(u64::from(sp.relid), u64::from(sp.is_table))?) as usize as u64;
         if sp.is_table {
             src.heap = src.rel;
-            let qcx = exec(2, ps, 0, 1, &[])?[2];
+            let qcx = exec::plan_state(ps)?.2;
             let ss = &*src.scan_spec;
-            let iqual = exec(2, p2u(src.scan_spec), 9, 1, &[1])?[0];
-            src.table_quals = exec(5, src.ops, 14, 1, &[src.rel, iqual, p2u(ss.jsonqual), qcx])?[0];
+            let iqual = exec::spec_index_qual(src.scan_spec.cast::<c_void>())?;
+            src.table_quals = exec::host_operation(
+                exec::HostOperation::Scope,
+                src.ops as usize as *mut c_void,
+                14,
+                [
+                    src.rel,
+                    iqual as usize as u64,
+                    (ss.jsonqual) as usize as u64,
+                    qcx as usize as u64,
+                ],
+            )?[0];
         } else {
-            let indrelid = cat(3, src.rel, 5, 2, &[1])?[3];
-            src.heap = cat(3, indrelid, 0, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
-            let _ = exec(
-                4,
+            let indrelid = tail::relation_attr(src.rel, 1)?.3;
+            src.heap = (cat::table_open(indrelid)?) as usize as u64;
+            let _ = exec::host_operation(
+                exec::HostOperation::Group,
                 ps,
                 11,
-                0,
-                &[
-                    p2u(src.scan_spec),
+                [
+                    (src.scan_spec.cast::<c_void>()) as usize as u64,
                     src.rel,
-                    p2u(&mut src.keys),
-                    p2u(&mut src.nkeys),
-                    p2u(&mut src.rtkeys),
-                    p2u(&mut src.nrt),
+                    ((&raw mut src.keys).cast::<c_void>()) as usize as u64,
+                    ((&raw mut src.nkeys).cast::<c_void>()) as usize as u64,
+                    ((&raw mut src.rtkeys).cast::<c_void>()) as usize as u64,
+                    ((&raw mut src.nrt).cast::<c_void>()) as usize as u64,
                 ],
-            )?;
+            )?[0];
         }
         Ok(())
     }
 }
-pub fn scan_begin(node: u64, estate: u64, eflags: i32) -> Result<(), SiftError> {
+pub fn scan_begin(node: *mut c_void, estate: *mut c_void, eflags: i32) -> Result<(), SiftError> {
     unsafe {
-        let ps0 = exec(2, node, 0, 1, &[])?;
-        let cs = ps0[3];
-        let priv_l = scope_pg::plan_fields(cs, 0, 6)?[3];
+        let ps0 = exec::plan_state(node)?;
+        let cs = ps0.3;
+        let priv_l = nodes::plan_initplan_fields(cs)?.3;
         let scopes = list_nth(priv_l, 0)?;
         let scans = list_nth(priv_l, 1)?;
         let prices = list_nth(priv_l, 2)?;
         let first_price = list_nth(prices, 0)?;
-        let kept = p2u(sift_agg_scope_parts_kept(u2p(cs), u2p(node), eflags));
+        let kept = (sift_agg_scope_parts_kept(cs, node, eflags)) as usize as u64;
         let nkept = bms_count(kept)?.max(1) as usize;
         let mut rt = Box::new(ScopeScanRt {
             sources: vec![ScopeScanSource::default(); nkept],
@@ -104,9 +130,9 @@ pub fn scan_begin(node: u64, estate: u64, eflags: i32) -> Result<(), SiftError> 
             pairs: price_f64(first_price, 3)?,
             fallback: ptr::null(),
         });
-        let psafe = scope_pg::node_fields(list_nth(first_price, 7)?, 1, 30)?[0] != 0;
+        let psafe = nodes::integer_value(list_nth(first_price, 7)?)? != 0;
         let pw_plan = if list_len(first_price)? > 8 {
-            scope_pg::node_fields(list_nth(first_price, 8)?, 1, 30)?[0] as i32
+            nodes::integer_value(list_nth(first_price, 8)?)? as i32
         } else {
             0
         };
@@ -139,66 +165,58 @@ pub fn scan_begin(node: u64, estate: u64, eflags: i32) -> Result<(), SiftError> 
                 first_price,
             )?;
         }
-        let cplans = scope_pg::plan_fields(cs, 0, 7)?[0];
+        let cplans = nodes::scan_flags(cs)?.0;
         let mut cps = 0u64;
         for i in 0..list_len(cplans)? {
-            let ch = exec(
-                2,
-                list_nth(cplans, i)?,
+            let ch = exec::init_node(
+                list_nth(cplans, i)? as usize as *mut c_void,
                 estate,
-                0,
-                &[eflags as u64, 0, 0, 0, 0, 0, 0, 0],
-            )?[0];
+                eflags as u64,
+            )?;
             cps = lappend(cps, ch)?;
         }
-        let _ = exec(2, node, 2, 1, &[cps, 0])?;
-        let cexpr0 = list_nth(scope_pg::plan_fields(cs, 0, 7)?[1], 0)?;
-        rt.key = exec(2, cexpr0, node, 0, &[0, 0, 0, 0, 0, 0, 0, 4])?[0];
+        let _ = exec::set_child_states(node, cps as usize as *mut c_void)?;
+        let cexpr0 = list_nth(nodes::scan_flags(cs)?.1, 0)?;
+        rt.key = exec::init_expression(cexpr0 as usize as *mut c_void, node)?;
         let kty = expr_type_mod_coll(cexpr0)?.0;
         rt.key_type = if (*rt.sources[0].spec).key_array {
-            scope_pg::expression(u64::from(kty), 0, 21)?[0] as u32
+            nodes::type_element(u64::from(kty))? as u32
         } else {
             kty
         };
         let raw = Box::into_raw(rt);
-        let _ = exec(
-            1,
-            ps0[2],
-            8,
-            1,
-            &[p2u(raw), drop_scope_scan_rt as *const () as usize as u64],
+        let _ = exec::own(
+            ps0.2,
+            raw.cast::<c_void>(),
+            (drop_scope_scan_rt as *const ())
+                .cast_mut()
+                .cast::<c_void>(),
         )?;
-        let _ = exec(2, node, 5, 1, &[1, p2u(raw)])?;
+        let _ = exec::scope_shell(node, 1, raw.cast::<c_void>())?;
         Ok(())
     }
 }
-pub fn run_keys(st: &ScopeScanRt, econtext: u64) -> Result<(Vec<u64>, i32), SiftError> {
+pub fn run_keys(st: &ScopeScanRt, econtext: *mut c_void) -> Result<(Vec<u64>, i32), SiftError> {
     unsafe {
-        let ev = exec(2, st.key, econtext, 0, &[0, 0, 0, 0, 0, 0, 0, 6])?;
-        if ev[1] != 0 {
+        let ev = exec::evaluate(st.key as usize as *mut c_void, econtext)?;
+        if ev.1 != 0 {
             return Ok((Vec::new(), 0));
         }
         if !((*st.sources[0].spec).key_array) {
-            return Ok((vec![ev[0]], 1));
+            return Ok((vec![ev.0], 1));
         }
-        let tyi = cat(3, u64::from(st.key_type), 1, 1, &[])?;
-        let dec = cat(
-            4,
-            ev[0],
-            2,
-            3,
-            &[u64::from(st.key_type), tyi[0], tyi[1], tyi[2]],
-        )?;
-        let m = dec[1] as usize;
-        let els = crate::guard::opt_slice(u2p::<u64>(dec[2]), m);
-        let nls = crate::guard::opt_slice(u2p::<bool>(dec[3]), m);
+        let tyi = tail::type_layout(u64::from(st.key_type))?;
+        let dec = tail::array_values(ev.0, u64::from(st.key_type), tyi.0, tyi.1, tyi.2)?;
+        let m = dec.0 as usize;
+        let els = crate::guard::opt_slice(u2p::<u64>(dec.1), m);
+        let nls = crate::guard::opt_slice(u2p::<bool>(dec.2), m);
         let mut vals: Vec<u64> = Vec::with_capacity(m);
         for i in 0..m {
             if !nls[i] {
                 vals.push(els[i]);
             }
         }
-        let cmp_finfo = cat(3, u64::from(st.key_type), 13, 1, &[0x40])?[2];
+        let cmp_finfo = tail::type_operators(u64::from(st.key_type), 0x40)?.2;
         let mut err_slot: Option<SiftError> = None;
         sift_host::sort::sort_by(&mut vals[..], &mut |&a, &b| {
             if err_slot.is_some() {
@@ -230,19 +248,24 @@ pub fn run_keys(st: &ScopeScanRt, econtext: u64) -> Result<(Vec<u64>, i32), Sift
 }
 pub fn member_ndv(src: &ScopeScanSource, hatt: i16) -> Result<f64, SiftError> {
     let sp = unsafe { &*src.spec };
-    let vr = cat(5, u64::from(sp.relid), 0, 2, &[sp.member_col as u64, 1])?;
+    let vr = crate::plan::scope::pg::cat_ops::rel_card_view(
+        u64::from(sp.relid),
+        false,
+        sp.member_col as u64,
+        true,
+    )?;
     let ndv = f64::from_bits(vr[3]);
     if vr[0] != 0 && ndv > 0.0 {
         return Ok(ndv);
     }
-    let h_oid = cat(3, src.heap, 12, 1, &[])?[0];
-    let st = cat(3, h_oid, 3, 3, &[hatt as u64, src.heap])?;
-    if st[0] != 0 {
-        let d = f64::from_bits(st[1]);
+    let h_oid = tail::relation_info(src.heap as usize as *mut c_void)?[0];
+    let st = tail::column_statistics(h_oid, hatt as u64, src.heap as usize as *mut c_void)?;
+    if st.0 != 0 {
+        let d = f64::from_bits(st.1);
         let rows = if vr[0] != 0 && vr[2] > 0 {
             vr[2] as f64
         } else {
-            f64::from_bits(st[2])
+            f64::from_bits(st.2)
         };
         return Ok(if d < 0.0 { -d * rows.max(1.0) } else { d });
     }
@@ -250,22 +273,17 @@ pub fn member_ndv(src: &ScopeScanSource, hatt: i16) -> Result<f64, SiftError> {
 }
 pub fn array_bytes(src: &ScopeScanSource) -> Result<usize, SiftError> {
     let sp = unsafe { &*src.spec };
-    Ok(cat(
-        4,
-        src.rel,
-        4,
-        3,
-        &[
-            p2u(src.members.member),
-            u64::from(src.members.n),
-            sp.member_col as u64,
-        ],
-    )?[0] as usize)
+    Ok(tail::member_array_bytes(
+        src.rel as usize as *mut c_void,
+        src.members.member.cast(),
+        u64::from(src.members.n),
+        sp.member_col as u64,
+    )? as usize)
 }
 pub fn use_hash_filter(src: &ScopeScanSource) -> Result<bool, SiftError> {
     let sp = unsafe { &*src.spec };
     let unnest = spec_is_unnest(src.scan_spec)?;
-    let max_bytes = exec(1, 0, 2, 0, &[])?[2] as usize;
+    let max_bytes = exec::setup_costs()?.2 as usize;
     let ab = if !src.members.member.is_null() {
         array_bytes(src)?
     } else {
@@ -300,15 +318,26 @@ pub fn source_scan_price_calc(
         let sp = &*src.spec;
         let (mut kept, mut total, mut rparts, mut ndv) = (0i64, 0i64, 0.0f64, 0.0f64);
         if src.router != 0 {
-            let rc = exec(5, src.ops, 3, 0, &[src.router])?;
+            let rc = exec::host_operation(
+                exec::HostOperation::Store,
+                src.ops as usize as *mut c_void,
+                3,
+                [src.router],
+            )?;
             kept = rc[0] as i64;
             total = rc[1] as i64;
             rparts = f64::from_bits(rc[2]);
             if total > 0 && !sp.is_table {
-                let lead = exec(5, src.ops, 12, 1, &[u64::from(sp.relid), 0])?[0] as i64 as i32;
+                let lead = exec::host_operation(
+                    exec::HostOperation::Scope,
+                    src.ops as usize as *mut c_void,
+                    12,
+                    [u64::from(sp.relid)],
+                )?[0] as i64 as i32;
                 if lead == sp.member_col {
-                    let ik = cat(3, src.rel, 4, 2, &[])?[3];
-                    let hatt = *u2p::<i16>(ik).add((sp.member_col - 1) as usize);
+                    let ik = tail::relation_shape(src.rel as usize as *mut c_void)?.3 as usize
+                        as *mut c_void;
+                    let hatt = *ik.cast::<i16>().add((sp.member_col - 1) as usize);
                     ndv = member_ndv(src, hatt)?;
                 }
             }
@@ -338,30 +367,25 @@ pub fn source_scan_price_calc(
 }
 pub fn member_bytes(src: &ScopeScanSource) -> Result<usize, SiftError> {
     let sp = unsafe { &*src.spec };
-    let pairs =
-        src.members.n as usize * (core::mem::size_of::<u64>() + core::mem::size_of::<u32>());
+    let pairs = src.members.n as usize * (mem::size_of::<u64>() + mem::size_of::<u32>());
     if src.members.n > 0 && src.members.member.is_null() {
         return Ok(pairs);
     }
-    let att = cat(3, src.rel, 5, 2, &[sp.member_col as u64])?;
-    let byval = (att[2] & 1) != 0;
+    let att = tail::relation_attr(src.rel, sp.member_col as u64)?;
+    let byval = (att.2 & 1) != 0;
     let ab = if byval { 0 } else { array_bytes(src)? };
-    Ok(
-        pairs
-            + ab
-            + weight_capacity(src)? as usize * core::mem::size_of::<CSiftScopeMemberWeight>(),
-    )
+    Ok(pairs + ab + weight_capacity(src)? as usize * mem::size_of::<CSiftScopeMemberWeight>())
 }
 pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), SiftError> {
     unsafe {
         let src = st.sources[si];
         let sp = &*src.spec;
-        let att = cat(3, src.rel, 5, 2, &[sp.member_col as u64])?;
-        let typid = att[0] as u32;
-        let attlen = att[1] as i64 as i16;
-        let byval = (att[2] & 1) != 0;
-        let align = (att[2] >> 8) as u8;
-        let scale = if scope_pg::expression(u64::from(typid), 0, 61)?[0] == 0 {
+        let att = tail::relation_attr(src.rel, sp.member_col as u64)?;
+        let typid = att.0 as u32;
+        let attlen = att.1 as i64 as i16;
+        let byval = (att.2 & 1) != 0;
+        let align = (att.2 >> 8) as u8;
+        let scale = if nodes::type_native(u64::from(typid))? == 0 {
             SIFT_AGG_SCALE_DATUM
         } else {
             0
@@ -382,13 +406,13 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
         let unnest = spec_is_unnest(src.scan_spec)?;
         if cap > 0 {
             if !byval {
-                let tc = cat(3, u64::from(typid), 13, 1, &[0xC0])?;
-                weights.cmp = u2p(tc[2]);
-                weights.hash = u2p(tc[3]);
+                let tc = tail::type_operators(u64::from(typid), 0xC0)?;
+                weights.cmp = u2p(tc.2);
+                weights.hash = u2p(tc.3);
             }
-            let cur_cx = exec(1, 0, 0, 1, &[])?[0];
-            let bytes = cap as usize * core::mem::size_of::<CSiftScopeMemberWeight>();
-            weights.entries = u2p(exec(1, cur_cx, 7, 1, &[bytes as u64])?[0]);
+            let cur_cx = exec::current_context()?;
+            let bytes = cap as usize * mem::size_of::<CSiftScopeMemberWeight>();
+            weights.entries = exec::huge_zero(cur_cx, bytes as u64)?.cast();
             weights.mask = (cap - 1) as u32;
             for i in 0..src.members.n as usize {
                 let mv = (*src.members.member.add(i)) as u64;
@@ -406,59 +430,55 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
             }
             let new_sp = pg_alloc_typed::<CSiftAggSpec>(1, false)?;
             ptr::copy_nonoverlapping(src.scan_spec, new_sp, 1);
-            let _ = exec(2, p2u(new_sp), 9, 1, &[2, p2u(&weights)])?;
+            let _ = exec::set_aggspec_scope_weights(
+                new_sp.cast::<c_void>(),
+                (&raw const weights).cast_mut().cast::<c_void>(),
+            )?;
             spec_ptr = new_sp;
         }
         if sp.is_table {
             if unnest {
-                let _ = exec(
-                    5,
-                    src.ops,
+                let _ = exec::host_operation(
+                    exec::HostOperation::Scope,
+                    src.ops as usize as *mut c_void,
                     17,
-                    1,
-                    &[
-                        p2u(spec_ptr),
+                    [
+                        (spec_ptr.cast::<c_void>()) as usize as u64,
                         st.group,
                         src.rel,
                         snap,
                         src.router,
-                        p2u(&mut st.stats),
+                        ((&raw mut st.stats).cast::<c_void>()) as usize as u64,
                     ],
-                )?;
+                )?[0];
             } else {
-                let _ = exec(
-                    5,
-                    src.ops,
+                let _ = exec::host_operation(
+                    exec::HostOperation::Scope,
+                    src.ops as usize as *mut c_void,
                     16,
-                    1,
-                    &[
-                        p2u(spec_ptr),
+                    [
+                        (spec_ptr.cast::<c_void>()) as usize as u64,
                         st.group,
                         src.rel,
                         src.table_quals,
                         snap,
-                        p2u(&mut st.stats),
+                        ((&raw mut st.stats).cast::<c_void>()) as usize as u64,
                     ],
-                )?;
+                )?[0];
             }
             return Ok(());
         }
         let members_arr = if use_hash_filter(&src)? {
-            0
+            core::ptr::null_mut::<c_void>()
         } else {
-            cat(
-                4,
-                p2u(src.members.member),
-                3,
-                3,
-                &[
-                    u64::from(typid),
-                    i64::from(attlen) as u64,
-                    u64::from(byval),
-                    u64::from(align),
-                    u64::from(src.members.n),
-                ],
-            )?[0]
+            tail::construct_array(
+                src.members.member.cast(),
+                u64::from(typid),
+                i64::from(attlen) as u64,
+                u64::from(byval),
+                u64::from(align),
+                u64::from(src.members.n),
+            )?
         };
         let (_, _, max_pw, _) = guc_snapshot()?;
         st.serial_because = if max_pw > 0 {
@@ -466,26 +486,25 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
         } else {
             ptr::null()
         };
-        let r = exec(
-            4,
-            p2u(spec_ptr),
+        let r = exec::host_operation(
+            exec::HostOperation::Cache,
+            spec_ptr.cast::<c_void>(),
             src.heap,
-            2,
-            &[
+            [
                 src.rel,
                 src.ops,
-                members_arr,
+                (members_arr) as usize as u64,
                 src.router,
                 src.nkeys as u64,
-                p2u(src.keys),
-                p2u(src.rtkeys),
+                (src.keys) as usize as u64,
+                (src.rtkeys) as usize as u64,
                 src.nrt as u64,
                 sp.member_col as u64,
                 st.group,
                 snap,
-                p2u(st.serial_because),
+                (st.serial_because.cast_mut().cast::<c_void>()) as usize as u64,
                 u64::from(unnest),
-                p2u(&mut st.stats),
+                ((&raw mut st.stats).cast::<c_void>()) as usize as u64,
                 u64::from(!st.serial_why.is_null()),
             ],
         )?;
@@ -499,10 +518,10 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
 pub fn scan_run_groups(
     st: &mut ScopeScanRt,
     snap: u64,
-    qcx: u64,
+    qcx: *mut c_void,
     keys_in: &[u64],
     by_key: bool,
-    desc: u64,
+    desc: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let n = keys_in.len() as i32;
@@ -521,47 +540,58 @@ pub fn scan_run_groups(
             ng * ns
         ];
         let keys_ptr = if by_key {
-            let kb = exec(1, st.gcx, 4, 1, &[(keys_in.len().max(1) * 8) as u64])?[0];
-            crate::guard::opt_slice_mut(u2p::<u64>(kb), keys_in.len()).copy_from_slice(keys_in);
-            st.scope_keys = u2p(kb);
-            st.groups = u2p(exec(1, st.gcx, 5, 1, &[(keys_in.len().max(1) * 8) as u64])?[0]);
+            let kb = exec::context_alloc(
+                st.gcx as usize as *mut c_void,
+                (keys_in.len().max(1) * 8) as u64,
+            )?;
+            crate::guard::opt_slice_mut(kb.cast::<u64>(), keys_in.len()).copy_from_slice(keys_in);
+            st.scope_keys = kb.cast();
+            st.groups = exec::context_zero(
+                st.gcx as usize as *mut c_void,
+                (keys_in.len().max(1) * 8) as u64,
+            )?
+            .cast();
             kb
         } else {
-            p2u(keys_in.as_ptr())
+            keys_in.as_ptr().cast_mut().cast::<c_void>()
         };
         for i in 0..ns {
             let src = st.sources[i];
             let sp = &*src.spec;
-            let mty = cat(3, src.rel, 5, 2, &[sp.member_col as u64])?[0];
+            let mty = tail::relation_attr(src.rel, sp.member_col as u64)?.0;
             if n > 0 {
-                let _ = exec(
-                    5,
-                    src.ops,
+                let _ = exec::host_operation(
+                    exec::HostOperation::Scope,
+                    src.ops as usize as *mut c_void,
                     18,
-                    1,
-                    &[
+                    [
                         src.heap,
                         src.rel,
                         sp.ord as u64,
                         snap,
                         u64::from(st.key_type),
-                        keys_ptr,
+                        (keys_ptr) as usize as u64,
                         n as u64,
                         mty,
-                        p2u(src.keys),
+                        (src.keys) as usize as u64,
                         src.nkeys as u64,
                         st.gcx,
                         u64::from(by_key),
-                        p2u(km.as_mut_ptr().add(i * ng)),
-                        p2u(kr.as_mut_ptr().add(i * ng)),
+                        (km.as_mut_ptr().add(i * ng).cast::<c_void>()) as usize as u64,
+                        (kr.as_mut_ptr().add(i * ng).cast::<c_void>()) as usize as u64,
                     ],
-                )?;
+                )?[0];
             }
             for g in 0..ng {
                 let idx = i * ng + g;
                 st.sources[i].members = km[idx];
                 st.sources[i].router = kr[idx];
-                let _ = exec(4, 0, 12, 0, &[])?;
+                let _ = exec::host_operation(
+                    exec::HostOperation::Group,
+                    core::ptr::null_mut(),
+                    12,
+                    [],
+                )?[0];
                 let nk_sl = if km[idx].nkeys.is_null() {
                     None
                 } else {
@@ -598,7 +628,12 @@ pub fn scan_run_groups(
             ))?;
         } else {
             for g in 0..ng {
-                st.group = exec(4, p2u(st.sources[0].scan_spec), 0, 0, &[st.gcx, desc])?[0];
+                st.group = exec::host_operation(
+                    exec::HostOperation::Group,
+                    st.sources[0].scan_spec.cast::<c_void>(),
+                    0,
+                    [st.gcx, desc as usize as u64],
+                )?[0];
                 if by_key {
                     *st.groups.add(g) = st.group;
                 }
@@ -611,40 +646,50 @@ pub fn scan_run_groups(
                         scan_members(st, i, snap)?;
                     }
                 }
-                let _ = exec(1, qcx, 1, 1, &[])?;
-                let _ = exec(4, st.group, 1, 0, &[])?;
-                let _ = exec(1, st.gcx, 1, 1, &[])?;
+                let _ = exec::switch_context(qcx)?;
+                let _ = exec::host_operation(
+                    exec::HostOperation::Group,
+                    st.group as usize as *mut c_void,
+                    1,
+                    [],
+                )?[0];
+                let _ = exec::switch_context(st.gcx as usize as *mut c_void)?;
             }
         }
         Ok(())
     }
 }
-pub fn scan_run(node: u64, st: &mut ScopeScanRt) -> Result<(), SiftError> {
+pub fn scan_run(node: *mut c_void, st: &mut ScopeScanRt) -> Result<(), SiftError> {
     unsafe {
-        let ps0 = exec(2, node, 0, 1, &[])?;
-        let ps1 = exec(2, node, 1, 1, &[])?;
-        let old = exec(1, ps0[2], 1, 1, &[])?[0];
-        let desc = exec(2, ps1[0], 4, 1, &[0])?[0];
+        let ps0 = exec::plan_state(node)?;
+        let ps1 = exec::scan_state(node)?;
+        let old = exec::switch_context(ps0.2)?;
+        let desc = exec::slot_desc(ps1.0)?;
         let by_key = (*st.sources[0].spec).by_key;
         st.started = true;
-        st.gcx = exec(1, ps0[2], 2, 1, &[p2u(c"sift agg scope groups".as_ptr())])?[0];
-        let (keys, n) = run_keys(st, ps0[0])?;
+        st.gcx = exec::create_context(
+            ps0.2,
+            c"sift agg scope groups"
+                .as_ptr()
+                .cast_mut()
+                .cast::<c_void>(),
+        )? as usize as u64;
+        let (keys, n) = run_keys(st, ps0.0)?;
         st.nscope_keys = i64::from(n);
-        let _ = exec(1, st.gcx, 1, 1, &[])?;
+        let _ = exec::switch_context(st.gcx as usize as *mut c_void)?;
         for i in 0..st.nsources {
             let src = st.sources[i];
             let is_tab = (*src.spec).is_table;
-            let _ = cat(3, src.rel, 10, 0, &[u64::from(is_tab), ps0[1]])?;
+            let _ = cat::source_enter(src.rel, u64::from(is_tab), ps0.1)?;
             if is_tab {
-                let _ = exec(5, src.ops, 15, 1, &[src.rel, src.table_quals, ps0[0]])?;
+                let _ = exec::host_operation(
+                    exec::HostOperation::Scope,
+                    src.ops as usize as *mut c_void,
+                    15,
+                    [src.rel, src.table_quals, ps0.0 as usize as u64],
+                )?[0];
             } else if src.nrt > 0 {
-                let _ = exec(
-                    2,
-                    ps0[0],
-                    p2u(src.rtkeys),
-                    0,
-                    &[src.nrt as u64, 0, 0, 0, 0, 0, 0, 8],
-                )?;
+                let _ = exec::runtime_keys(ps0.0, src.rtkeys, src.nrt as u64)?;
             }
         }
         if scan_run_verdict(
@@ -662,39 +707,46 @@ pub fn scan_run(node: u64, st: &mut ScopeScanRt) -> Result<(), SiftError> {
         {
             st.fallback = c"the statement names too many scope keys".as_ptr();
         } else if !by_key || n > 0 {
-            scan_run_groups(st, ps0[1], ps0[2], &keys, by_key, desc)?;
+            scan_run_groups(st, ps0.1 as usize as u64, ps0.2, &keys, by_key, desc)?;
         }
-        let _ = exec(1, old, 1, 1, &[])?;
+        let _ = exec::switch_context(old)?;
         Ok(())
     }
 }
-pub fn scan_next(node: u64, st: &mut ScopeScanRt) -> Result<u64, SiftError> {
+pub fn scan_next(node: *mut c_void, st: &mut ScopeScanRt) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let ps1 = exec(2, node, 1, 1, &[])?;
-        let slot = ps1[0];
-        let _ = exec(2, slot, 0, 2, &[])?;
-        let _ = exec(1, ps1[3], 1, 1, &[])?;
-        let sl = exec(2, slot, 3, 1, &[])?;
+        let ps1 = exec::scan_state(node)?;
+        let slot = ps1.0;
+        let _ = exec::clear_tuple(slot)?;
+        let _ = exec::switch_context(ps1.3)?;
+        let sl = exec::slot_cells(slot)?;
         if !((*st.sources[0].spec).by_key) {
-            if exec(4, st.group, 3, 0, &[sl[2], sl[3]])?[0] != 0 {
-                return Ok(exec(2, slot, 1, 2, &[])?[0]);
+            if exec::host_operation(
+                exec::HostOperation::Group,
+                st.group as usize as *mut c_void,
+                3,
+                [sl.2, sl.3],
+            )?[0]
+                != 0
+            {
+                return Ok(exec::store_virtual(slot)?);
             }
-            return Ok(0);
+            return Ok(core::ptr::null_mut());
         }
-        let natts = sl[1] as usize;
+        let natts = sl.1 as usize;
         while st.key_at < st.nscope_keys {
-            let grp = *st.groups.add(st.key_at as usize);
-            if grp == 0 {
+            let grp = (*st.groups.add(st.key_at as usize)) as usize as *mut c_void;
+            if grp.is_null() {
                 break;
             }
-            if exec(4, grp, 3, 0, &[sl[2], sl[3]])?[0] != 0 {
-                *u2p::<u64>(sl[2]).add(natts - 1) = *st.scope_keys.add(st.key_at as usize);
-                *u2p::<bool>(sl[3]).add(natts - 1) = false;
-                return Ok(exec(2, slot, 1, 2, &[])?[0]);
+            if exec::host_operation(exec::HostOperation::Group, grp, 3, [sl.2, sl.3])?[0] != 0 {
+                *u2p::<u64>(sl.2).add(natts - 1) = *st.scope_keys.add(st.key_at as usize);
+                *u2p::<bool>(sl.3).add(natts - 1) = false;
+                return Ok(exec::store_virtual(slot)?);
             }
             st.key_at += 1;
         }
-        Ok(0)
+        Ok(core::ptr::null_mut())
     }
 }
 pub fn scan_reset(st: &mut ScopeScanRt) -> Result<(), SiftError> {
@@ -702,16 +754,26 @@ pub fn scan_reset(st: &mut ScopeScanRt) -> Result<(), SiftError> {
         if !st.groups.is_null() {
             for &grp in sift_pg_base::guard::opt_slice(st.groups, st.nscope_keys.max(0) as usize) {
                 if grp != 0 {
-                    let _ = exec(4, grp, 2, 0, &[])?;
+                    let _ = exec::host_operation(
+                        exec::HostOperation::Group,
+                        grp as usize as *mut c_void,
+                        2,
+                        [],
+                    )?[0];
                 }
             }
         } else if st.group != 0 {
-            let _ = exec(4, st.group, 2, 0, &[])?;
+            let _ = exec::host_operation(
+                exec::HostOperation::Group,
+                st.group as usize as *mut c_void,
+                2,
+                [],
+            )?[0];
         }
         st.group = 0;
         st.groups = ptr::null_mut();
         if st.gcx != 0 {
-            let _ = exec(1, st.gcx, 3, 1, &[])?;
+            let _ = exec::delete_context(st.gcx as usize as *mut c_void)?;
             st.gcx = 0;
         }
         st.scope_keys = ptr::null_mut();
@@ -724,64 +786,70 @@ pub fn scan_reset(st: &mut ScopeScanRt) -> Result<(), SiftError> {
         st.started = false;
         st.fallback = ptr::null();
         for i in 0..st.nsources {
-            let _ = exec(4, p2u(st.sources[i].scan_spec), 10, 0, &[])?;
+            let _ = exec::host_operation(
+                exec::HostOperation::Group,
+                st.sources[i].scan_spec.cast::<c_void>(),
+                10,
+                [],
+            )?[0];
         }
         Ok(())
     }
 }
-pub fn scan_end(node: u64, st: &mut ScopeScanRt) -> Result<(), SiftError> {
+pub fn scan_end(node: *mut c_void, st: &mut ScopeScanRt) -> Result<(), SiftError> {
     scan_reset(st)?;
-    let cps = exec(2, node, 1, 1, &[])?[1];
+    let cps = exec::scan_state(node)?.1 as usize as u64;
     for i in 0..list_len(cps)? {
-        let _ = exec(2, list_nth(cps, i)?, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 1])?;
+        let _ = exec::end_node(list_nth(cps, i)? as usize as *mut c_void)?;
     }
     for i in 0..st.nsources {
         let src = st.sources[i];
         let is_tab = unsafe { (*src.spec).is_table };
         if !is_tab {
-            let _ = cat(3, src.heap, 6, 0, &[PG_LOCK_NO_LOCK])?;
+            let _ = cat::table_close(src.heap as usize as *mut c_void, PG_LOCK_NO_LOCK)?;
         }
-        let _ = cat(3, src.rel, 9, 0, &[u64::from(is_tab), PG_LOCK_NO_LOCK])?;
+        let _ = cat::source_close(src.rel as usize as *mut c_void, u64::from(is_tab))?;
     }
     Ok(())
 }
-pub fn scan_explain(node: u64, st: &ScopeScanRt, ancestors: u64, es: u64) -> Result<(), SiftError> {
+pub fn scan_explain(
+    node: *mut c_void,
+    st: &ScopeScanRt,
+    ancestors: *mut c_void,
+    es: *mut c_void,
+) -> Result<(), SiftError> {
     let src = &st.sources[0];
     let sp = unsafe { &*src.spec };
-    let cs = exec(2, node, 0, 1, &[])?[3];
-    let expr0 = list_nth(scope_pg::plan_fields(cs, 0, 7)?[1], 0)?;
+    let cs = exec::plan_state(node)?.3;
+    let expr0 = list_nth(nodes::scan_flags(cs)?.1, 0)?;
     let lbl = if sp.is_table {
         c"Table".as_ptr()
     } else {
         c"Index".as_ptr()
     };
-    let rname = cat(3, u64::from(sp.relid), 4, 1, &[])?[0];
-    let _ = exec(2, es, 11, 2, &[p2u(lbl), rname])?;
+    let rname = tail::relation_name(u64::from(sp.relid))?;
+    let _ = exec::explain_label(es, lbl.cast_mut().cast::<c_void>(), rname)?;
     if st.nsources != 1 {
-        let _ = exec(
-            2,
+        let _ = exec::explain_count(
             es,
-            12,
-            2,
-            &[p2u(c"Partitions Considered".as_ptr()), st.nsources as u64],
+            c"Partitions Considered"
+                .as_ptr()
+                .cast_mut()
+                .cast::<c_void>(),
+            st.nsources as u64,
         )?;
     }
     if src.rel != 0 {
         let nk = if st.started { st.nscope_keys } else { -1 };
-        let _ = exec(
-            2,
+        let _ = exec::explain_scan(
             es,
-            14,
-            2,
-            &[
-                src.rel,
-                p2u(src.spec),
-                expr0,
-                nk as u64,
-                p2u(st.fallback),
-                node,
-                ancestors,
-            ],
+            src.rel,
+            src.spec.cast::<c_void>(),
+            expr0,
+            nk as u64,
+            st.fallback.cast_mut().cast::<c_void>(),
+            node,
+            ancestors,
         )?;
     }
     let src_lbl = if !st.fallback.is_null() {
@@ -789,43 +857,48 @@ pub fn scan_explain(node: u64, st: &ScopeScanRt, ancestors: u64, es: u64) -> Res
     } else {
         c"Member scan".as_ptr()
     };
-    let _ = exec(2, es, 11, 2, &[p2u(c"Scope Source".as_ptr()), p2u(src_lbl)])?;
+    let _ = exec::explain_label(
+        es,
+        c"Scope Source".as_ptr().cast_mut().cast::<c_void>(),
+        src_lbl.cast_mut().cast::<c_void>(),
+    )?;
     if !st.started || !st.fallback.is_null() {
         return Ok(());
     }
-    let _ = exec(
-        2,
+    let _ = exec::explain_count(
         es,
-        12,
-        2,
-        &[p2u(c"Scope Members".as_ptr()), st.members as u64],
+        c"Scope Members".as_ptr().cast_mut().cast::<c_void>(),
+        st.members as u64,
     )?;
     if st.nsources == 1 && src.router != 0 {
-        let rc = exec(5, src.ops, 3, 0, &[src.router])?;
-        let _ = exec(2, es, 12, 2, &[p2u(c"Scope Granules Kept".as_ptr()), rc[0]])?;
-        let _ = exec(
-            2,
+        let rc = exec::host_operation(
+            exec::HostOperation::Store,
+            src.ops as usize as *mut c_void,
+            3,
+            [src.router],
+        )?;
+        let _ = exec::explain_count(
             es,
-            12,
-            2,
-            &[p2u(c"Scope Granules Total".as_ptr()), rc[1]],
+            c"Scope Granules Kept".as_ptr().cast_mut().cast::<c_void>(),
+            rc[0],
+        )?;
+        let _ = exec::explain_count(
+            es,
+            c"Scope Granules Total".as_ptr().cast_mut().cast::<c_void>(),
+            rc[1],
         )?;
     }
     let unnest = spec_is_unnest(src.scan_spec)?;
-    let _ = exec(
-        2,
+    let _ = exec::explain_union(
         es,
-        15,
-        2,
-        &[
-            p2u(&st.stats),
-            st.workers as u64,
-            p2u(st.serial_because),
-            u64::from(unnest),
-        ],
+        (&raw const st.stats).cast_mut().cast::<c_void>(),
+        st.workers as u64,
+        st.serial_because.cast_mut().cast::<c_void>(),
+        u64::from(unnest),
     )?;
     Ok(())
 }
+raw_enum!(ScopeScanStep { Next = 1, ChooseJoin = 2, End = 3, Rescan = 4, Explain = 5 });
 pub unsafe extern "C" fn sift_rs_scope_scan_cb(
     op: u32,
     node: *mut c_void,
@@ -837,18 +910,18 @@ pub unsafe extern "C" fn sift_rs_scope_scan_cb(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let nd = p2u(node);
+            let nd = node;
             if op == 0 {
-                return scan_begin(nd, p2u(a), c);
+                return scan_begin(nd, a, c);
             }
-            let rs_ptr = u2p::<ScopeScanRt>(exec(2, nd, 5, 1, &[0, 0])?[0]);
+            let rs_ptr = exec::scope_shell(nd, 0, core::ptr::null_mut())?.cast::<ScopeScanRt>();
             let st = &mut *rs_ptr;
-            match op {
-                1 => {
+            match ScopeScanStep::from_raw(op) {
+                Some(ScopeScanStep::Next) => {
                     let sl = scan_next(nd, st)?;
-                    *out_ptr = u2p(sl);
+                    *out_ptr = sl;
                 }
-                2 => {
+                Some(ScopeScanStep::ChooseJoin) => {
                     if !st.started {
                         scan_run(nd, st)?;
                     }
@@ -858,12 +931,12 @@ pub unsafe extern "C" fn sift_rs_scope_scan_cb(
                         u2p(1)
                     };
                 }
-                3 => scan_end(nd, st)?,
-                4 => {
+                Some(ScopeScanStep::End) => scan_end(nd, st)?,
+                Some(ScopeScanStep::Rescan) => {
                     scan_reset(st)?;
-                    let _ = exec(2, nd, 0, 0, &[0, 0, 0, 0, 0, 0, 0, 9])?;
+                    let _ = exec::custom_rescan(nd)?;
                 }
-                5 => scan_explain(nd, st, p2u(a), p2u(b))?,
+                Some(ScopeScanStep::Explain) => scan_explain(nd, st, a, b)?,
                 _ => {}
             }
             Ok(())

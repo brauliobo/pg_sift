@@ -1,16 +1,26 @@
 pub use crate::abi::sift_types::SiftApArgs;
 use crate::plan::host::pg as host_pg;
+use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_sys as pg;
 pub(crate) mod read {
+    macro_rules! pointers {
+        ($target:ty; $($name:ident => $getter:ident);* $(;)?) => {$(
+            #[inline]
+            pub(crate) fn $name<T>(ptr: *const T) -> *mut $target {
+                if ptr.is_null() { return core::ptr::null_mut(); }
+                unsafe { sift_pg_sys::$getter(ptr.cast()).cast() }
+            }
+        )*};
+    }
     macro_rules! fields {
         ($($name:ident => $getter:ident $(, $convert:ident)?);* $(;)?) => {$(
             #[inline]
-            pub(crate) fn $name(ptr: u64) -> u64 {
-                if ptr == 0 { return 0; }
-                unsafe { fields!(@value sift_pg_sys::$getter(ptr as *const _) $(, $convert)?) }
+            pub(crate) fn $name<T>(ptr: *const T) -> u64 {
+                if ptr.is_null() { return 0; }
+                unsafe { fields!(@value sift_pg_sys::$getter(ptr.cast()) $(, $convert)?) }
             }
         )*};
         (@value $value:expr) => { $value as u64 };
@@ -20,61 +30,25 @@ pub(crate) mod read {
     fields! {
         path_safe => pg_path_safe;
         path_aware => pg_path_aware;
-        path_keys => pg_path_keys;
         path_type => pg_path_type;
-        path_target => pg_path_target;
-        planner_joins => pg_planner_joins;
-        planner_classes => pg_planner_classes;
-        planner_parent => pg_planner_parent;
-        planner_baserels => pg_planner_baserels;
-        planner_groups => pg_planner_groups;
-        planner_group_keys => pg_planner_group_keys;
-        planner_sort_keys => pg_planner_sort_keys;
         special_join_type => pg_special_join_type;
         join_type => pg_join_type;
         join_index => pg_join_index;
-        join_left => pg_join_left;
-        join_right => pg_join_right;
-        join_quals => pg_join_quals;
-        from_list => pg_from_list;
         range_index => pg_range_index;
         sublink_type => pg_sublink_type;
-        sublink_test => pg_sublink_test;
-        sublink_select => pg_sublink_select;
         sublink_location => pg_sublink_location;
         param_id => pg_param_id;
         param_type => pg_param_type;
         relopt_eclass => pg_relopt_eclass;
-        path_param => pg_path_param;
         relopt_parallel => pg_relopt_parallel;
-        relopt_partial_paths => pg_relopt_partial_paths;
-        relopt_subroot => pg_relopt_subroot;
-        relopt_scheme => pg_relopt_scheme;
         relopt_visible => pg_relopt_visible, to_bits;
         relopt_startup => pg_relopt_startup, to_bits;
         relopt_per_tuple => pg_relopt_per_tuple, to_bits;
-        target_exprs => pg_target_exprs;
         target_width => pg_target_width;
-        from_quals => pg_from_quals;
         bool_op => pg_bool_op;
-        bool_args => pg_bool_args;
         boolean_test => pg_boolean_test;
-        boolean_arg => pg_boolean_arg;
         null_test => pg_null_test;
-        null_arg => pg_null_arg;
         null_row => pg_null_row;
-        query_group_clause => pg_query_group_clause;
-        query_grouping_sets => pg_query_grouping_sets;
-        query_distinct_clause => pg_query_distinct_clause;
-        query_sort_clause => pg_query_sort_clause;
-        query_cte_list => pg_query_cte_list;
-        query_window_clause => pg_query_window_clause;
-        query_rteperminfos => pg_query_rteperminfos;
-        query_row_marks => pg_query_row_marks;
-        query_having_qual => pg_query_having_qual;
-        query_set_operations => pg_query_set_operations;
-        query_limit_count => pg_query_limit_count;
-        query_limit_offset => pg_query_limit_offset;
         query_has_aggs => pg_query_has_aggs;
         query_has_sub_links => pg_query_has_sub_links;
         query_has_window_funcs => pg_query_has_window_funcs;
@@ -84,7 +58,6 @@ pub(crate) mod read {
         query_has_row_security => pg_query_has_row_security;
         query_group_distinct => pg_query_group_distinct;
         query_can_set_tag => pg_query_can_set_tag;
-        query_jointree => pg_query_jointree;
         query_command_type => pg_query_command_type;
         query_limit_option => pg_query_limit_option;
         query_query_source => pg_query_query_source;
@@ -96,44 +69,19 @@ pub(crate) mod read {
         rte_self_reference => pg_rte_self_reference;
         rte_in_from_cl => pg_rte_in_from_cl;
         rte_funcordinality => pg_rte_funcordinality;
-        rte_security_quals => pg_rte_security_quals;
-        rte_functions => pg_rte_functions;
-        rte_values_lists => pg_rte_values_lists;
-        rte_coltypes => pg_rte_coltypes;
-        rte_coltypmods => pg_rte_coltypmods;
-        rte_colcollations => pg_rte_colcollations;
-        rte_joinleftcols => pg_rte_joinleftcols;
         rte_relkind => pg_rte_relkind;
-        rte_tablesample => pg_rte_tablesample;
-        rte_alias => pg_rte_alias;
-        rte_eref => pg_rte_eref;
-        rte_subquery => pg_rte_subquery_ptr;
         rte_perminfoindex => pg_rte_perminfoindex;
         rte_jointype => pg_rte_jointype;
         rte_joinmergedcols => pg_rte_joinmergedcols;
-        agg_argtypes => pg_agg_argtypes;
-        agg_distinct => pg_agg_distinct;
-        agg_order => pg_agg_order;
-        agg_directargs => pg_agg_directargs;
         agg_levelsup => pg_agg_levelsup;
         agg_kind => pg_agg_kind;
         agg_star => pg_agg_star;
         agg_variadic => pg_agg_variadic;
         agg_location => pg_agg_location;
         agg_no => pg_agg_no;
-        relopt_baserestrictinfo => pg_relopt_baserestrictinfo;
-        relopt_indexlist => pg_relopt_indexlist;
-        relopt_joininfo => pg_relopt_joininfo;
-        relopt_pathlist => pg_relopt_pathlist;
-        relopt_relids => pg_relopt_relids;
-        relopt_notnullattnums => pg_relopt_notnullattnums;
-        relopt_lateral_relids => pg_relopt_lateral_relids;
-        relopt_top_parent_relids => pg_relopt_top_parent_relids;
         relopt_reloptkind => pg_relopt_reloptkind;
         relopt_rtekind => pg_relopt_rtekind;
         relopt_max_attr => pg_relopt_max_attr;
-        relopt_cheapest_total_path => pg_relopt_cheapest_total_path;
-        relopt_reltarget => pg_relopt_reltarget;
         relopt_reltablespace => pg_relopt_reltablespace;
         relopt_pages => pg_relopt_pages;
         relopt_tuples => pg_relopt_tuples, to_bits;
@@ -151,34 +99,20 @@ pub(crate) mod read {
         agg_type => pg_agg_type;
         agg_collid => pg_agg_collid;
         agg_inputcollid => pg_agg_inputcollid;
-        agg_filter => pg_agg_filter;
         tle_sortgroupref => pg_tle_sortgroupref;
-        tle_resname => pg_tle_resname;
-        agg_args => pg_agg_args;
         agg_fnoid => pg_agg_fnoid;
         const_isnull => pg_const_isnull;
         const_type => pg_const_type;
         const_value => pg_const_value;
-        func_args => pg_func_args;
         func_id => pg_func_id;
-        op_args => pg_op_args;
         op_no => pg_op_no;
-        path_parent => pg_path_parent;
         param_kind => pg_param_kind;
-        planner_parse => pg_planner_parse;
-        query_rtable => pg_query_rtable;
-        query_target_list => pg_query_target_list;
         relopt_relid => pg_relopt_relid;
         node_tag => pg_node_tag;
-        rte_ctename => pg_rte_ctename;
         rte_ctelevelsup => pg_rte_ctelevelsup;
-        rte_joinaliasvars => pg_rte_joinaliasvars;
-        plan_targetlist => pg_plan_targetlist;
-        array_elements => pg_array_elements;
         array_multidims => pg_array_multidims;
         rte_kind => pg_rte_kind;
         rte_relid => pg_rte_relid;
-        tle_expr => pg_tle_expr;
         tle_resjunk => pg_tle_resjunk;
         tle_resno => pg_tle_resno;
         path_rows => pg_path_rows, to_bits;
@@ -190,7 +124,6 @@ pub(crate) mod read {
         var_collid => pg_var_collid;
         var_levelsup => pg_var_levelsup;
         var_location => pg_var_location;
-        var_nulling => pg_var_nulling;
         var_type => pg_var_type;
         var_typmod => pg_var_typmod;
         saop_args => pg_saop_args;
@@ -212,10 +145,98 @@ pub(crate) mod read {
         row_args => pg_row_args;
         rte_tablefunc => pg_rte_tablefunc;
     }
+    pointers! { sift_abi::PgList;
+        path_keys => pg_path_keys;
+        planner_joins => pg_planner_joins;
+        planner_classes => pg_planner_classes;
+        planner_groups => pg_planner_groups;
+        planner_group_keys => pg_planner_group_keys;
+        planner_sort_keys => pg_planner_sort_keys;
+        from_list => pg_from_list;
+        target_exprs => pg_target_exprs;
+        bool_args => pg_bool_args;
+        query_group_clause => pg_query_group_clause;
+        query_grouping_sets => pg_query_grouping_sets;
+        query_distinct_clause => pg_query_distinct_clause;
+        query_sort_clause => pg_query_sort_clause;
+        query_cte_list => pg_query_cte_list;
+        query_window_clause => pg_query_window_clause;
+        query_rteperminfos => pg_query_rteperminfos;
+        query_row_marks => pg_query_row_marks;
+        rte_security_quals => pg_rte_security_quals;
+        rte_functions => pg_rte_functions;
+        rte_values_lists => pg_rte_values_lists;
+        rte_coltypes => pg_rte_coltypes;
+        rte_coltypmods => pg_rte_coltypmods;
+        rte_colcollations => pg_rte_colcollations;
+        rte_joinleftcols => pg_rte_joinleftcols;
+        agg_distinct => pg_agg_distinct;
+        agg_order => pg_agg_order;
+        agg_directargs => pg_agg_directargs;
+        relopt_indexlist => pg_relopt_indexlist;
+        relopt_joininfo => pg_relopt_joininfo;
+        relopt_pathlist => pg_relopt_pathlist;
+        relopt_partial_paths => pg_relopt_partial_paths;
+        agg_args => pg_agg_args;
+        func_args => pg_func_args;
+        op_args => pg_op_args;
+        query_rtable => pg_query_rtable;
+        query_target_list => pg_query_target_list;
+        rte_joinaliasvars => pg_rte_joinaliasvars;
+        plan_targetlist => pg_plan_targetlist;
+        array_elements => pg_array_elements;
+    }
+    pointers! { sift_abi::PgNode;
+        query_having_qual => pg_query_having_qual;
+        query_set_operations => pg_query_set_operations;
+        query_limit_count => pg_query_limit_count;
+        query_limit_offset => pg_query_limit_offset;
+        rte_subquery => pg_rte_subquery_ptr;
+        agg_filter => pg_agg_filter;
+        planner_parse => pg_planner_parse;
+        tle_expr => pg_tle_expr;
+    }
+    pointers! { core::ffi::c_void;
+        planner_parent => pg_planner_parent;
+        planner_baserels => pg_planner_baserels;
+        join_left => pg_join_left;
+        join_right => pg_join_right;
+        join_quals => pg_join_quals;
+        sublink_test => pg_sublink_test;
+        sublink_select => pg_sublink_select;
+        path_param => pg_path_param;
+        relopt_subroot => pg_relopt_subroot;
+        relopt_scheme => pg_relopt_scheme;
+        from_quals => pg_from_quals;
+        boolean_arg => pg_boolean_arg;
+        null_arg => pg_null_arg;
+        query_jointree => pg_query_jointree;
+        rte_tablesample => pg_rte_tablesample;
+        rte_alias => pg_rte_alias;
+        rte_eref => pg_rte_eref;
+        relopt_relids => pg_relopt_relids;
+        relopt_notnullattnums => pg_relopt_notnullattnums;
+        relopt_lateral_relids => pg_relopt_lateral_relids;
+        relopt_top_parent_relids => pg_relopt_top_parent_relids;
+        relopt_cheapest_total_path => pg_relopt_cheapest_total_path;
+        relopt_reltarget => pg_relopt_reltarget;
+        tle_resname => pg_tle_resname;
+        path_parent => pg_path_parent;
+        rte_ctename => pg_rte_ctename;
+        var_nulling => pg_var_nulling;
+    }
 }
 #[inline]
 pub(crate) fn field_pointer<T>(base: *const T, id: u16) -> *mut T {
     unsafe { pg::pg_ap_field(id).read_pointer(base) }
+}
+#[inline]
+pub fn fd_ptr(p: *const c_void, id: u16) -> *mut c_void {
+    field_pointer(p, id)
+}
+#[inline]
+pub fn fd_set_ptr<T>(p: *mut c_void, id: u16, val: *mut T) {
+    unsafe { pg::pg_ap_field(id).write_pointer(p, val) }
 }
 #[inline]
 pub fn fd_get(p: *const c_void, id: u16) -> u64 {
@@ -228,6 +249,16 @@ pub fn fd_set(p: *mut c_void, id: u16, val: u64) {
 #[inline]
 pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
     pg::pg_ap_field(id).addr(p)
+}
+#[inline(always)]
+pub fn fd_ptrs<const N: usize>(p: *const c_void, ids: [u16; N]) -> [*mut c_void; N] {
+    ids.map(|id| fd_ptr(p, id))
+}
+#[inline]
+pub fn fd_flags<const N: usize>(p: *const c_void, ids: [u16; N]) -> u32 {
+    ids.iter().enumerate().fold(0, |flags, (bit, &id)| {
+        flags | (u32::from(fd_get(p, id) != 0) << bit)
+    })
 }
 #[inline(always)]
 pub fn fd_batch<const N: usize>(p: *const c_void, ids: [u16; N]) -> [u64; N] {
@@ -283,11 +314,15 @@ pub(crate) fn list_int(l: *const sift_abi::PgList, idx: i64) -> u64 {
 pub(crate) fn list_oid(l: *const sift_abi::PgList, idx: i64) -> u64 {
     unsafe { pg::pg_cell_oid(list_cell(l, idx)) as u64 }
 }
-pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    unsafe { list_cell(l, idx).byte_add(pg::pg_layout().cell_ptr) as u64 }
+pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> *mut core::ffi::c_void {
+    unsafe {
+        list_cell(l, idx)
+            .byte_add(pg::pg_layout().cell_ptr)
+            .cast::<core::ffi::c_void>()
+    }
 }
-pub(crate) fn list_replace(l: *const sift_abi::PgList, idx: i64, value: *mut c_void) {
-    unsafe { (list_slot(l, idx) as *mut *mut c_void).write(value) }
+pub fn list_replace(l: *const sift_abi::PgList, idx: i64, value: *mut c_void) {
+    unsafe { list_slot(l, idx).cast::<*mut c_void>().write(value) }
 }
 pub(crate) fn contains_int(l: *const sift_abi::PgList, v: i64) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_int(l, i as i64) as i32 == v as i32))
@@ -296,7 +331,7 @@ pub(crate) fn contains_oid(l: *const sift_abi::PgList, v: u64) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_oid(l, i as i64) == v))
 }
 pub(crate) fn contains_ptr(l: *const sift_abi::PgList, v: *mut c_void) -> u64 {
-    u64::from((0..list_length(l)).any(|i| list_ptr(l, i as i64) == v as u64))
+    u64::from((0..list_length(l)).any(|i| list_ptr(l, i as i64).cast::<core::ffi::c_void>() == v))
 }
 #[inline]
 pub(crate) fn list_length(l: *const sift_abi::PgList) -> u64 {
@@ -311,8 +346,8 @@ pub(crate) fn list_node(l: *const sift_abi::PgList, idx: i64) -> *mut sift_abi::
     }
 }
 #[inline]
-pub(crate) fn list_ptr(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    list_node(l, idx) as u64
+pub(crate) fn list_ptr(l: *const sift_abi::PgList, idx: i64) -> *mut sift_abi::PgList {
+    (list_node(l, idx)).cast::<sift_abi::PgList>()
 }
 #[inline]
 pub(crate) fn ptr_list_ptrs<'a>(l: *const sift_abi::PgList) -> &'a [*mut c_void] {
@@ -336,47 +371,47 @@ pub(crate) fn ptr_list_vec(l: *const sift_abi::PgList) -> Vec<u64> {
 }
 #[inline]
 fn emit_node<E>(
-    v: u64,
+    v: *mut core::ffi::c_void,
     mutate: bool,
-    visit: &mut impl FnMut(u64) -> Result<bool, E>,
+    visit: &mut impl FnMut(*mut core::ffi::c_void) -> Result<bool, E>,
 ) -> Result<bool, E> {
-    if !mutate && v == 0 {
+    if !mutate && v.is_null() {
         return Ok(false);
     }
     visit(v)
 }
 #[inline]
 fn emit_list<E>(
-    list: u64,
+    list: *mut sift_abi::PgList,
     mutate: bool,
-    visit: &mut impl FnMut(u64) -> Result<bool, E>,
+    visit: &mut impl FnMut(*mut core::ffi::c_void) -> Result<bool, E>,
 ) -> Result<bool, E> {
     if mutate {
-        return emit_node(list, true, visit);
+        return emit_node(list.cast::<core::ffi::c_void>(), true, visit);
     }
-    for &item in ptr_list_slice(list as *const _) {
-        if item != 0 && visit(item)? {
+    for &item in ptr_list_ptrs(list) {
+        if !item.is_null() && visit(item)? {
             return Ok(true);
         }
     }
     Ok(false)
 }
 pub(crate) fn try_visit_expr_children<E>(
-    node: u64,
+    node: *mut core::ffi::c_void,
     mutate: bool,
-    mut visit: impl FnMut(u64) -> Result<bool, E>,
+    mut visit: impl FnMut(*mut core::ffi::c_void) -> Result<bool, E>,
 ) -> Result<Option<bool>, E> {
-    if node == 0 {
+    if node.is_null() {
         return Ok(Some(false));
     }
-    let np = node as *const c_void;
+    let np = node.cast_const();
     let ast = node_tags(np, false).1;
     let stopped = match ast {
         2 | 6 | 7 | 8 | 32 | 41 | 60 | 61 | 62 => false,
         20 => {
             let mut hit = false;
-            for &item in ptr_list_slice(node as *const _) {
-                if (mutate || item != 0) && visit(item)? {
+            for &item in ptr_list_ptrs(node.cast()) {
+                if (mutate || !item.is_null()) && visit(item)? {
                     hit = true;
                     break;
                 }
@@ -386,9 +421,13 @@ pub(crate) fn try_visit_expr_children<E>(
         9 | 38 | 39 => emit_list(read::op_args(node), mutate, &mut visit)?,
         10 => emit_list(read::func_args(node), mutate, &mut visit)?,
         12 => emit_list(read::bool_args(node), mutate, &mut visit)?,
-        19 => emit_node(read::tle_expr(node), mutate, &mut visit)?,
+        19 => emit_node(
+            read::tle_expr(node).cast::<core::ffi::c_void>(),
+            mutate,
+            &mut visit,
+        )?,
         16 => {
-            let arg = unsafe { pg::pg_relabel_arg(node as *const _) as u64 };
+            let arg = unsafe { pg::pg_relabel_arg(node.cast()).cast::<core::ffi::c_void>() };
             emit_node(arg, mutate, &mut visit)?
         }
         11 => emit_node(read::null_arg(node), mutate, &mut visit)?,
@@ -406,36 +445,80 @@ pub(crate) fn try_visit_expr_children<E>(
             emit_node(read::sublink_test(node), mutate, &mut visit)?
                 || emit_node(read::sublink_select(node), mutate, &mut visit)?
         }
-        14 => emit_list(read::saop_args(node), mutate, &mut visit)?,
-        18 => emit_list(read::coalesce_args(node), mutate, &mut visit)?,
-        22 => emit_list(read::grouping_args(node), mutate, &mut visit)?,
-        46 => emit_list(read::array_elements(node), mutate, &mut visit)?,
-        51 => emit_list(read::row_args(node), mutate, &mut visit)?,
-        21 => emit_node(read::phv_expr(node), mutate, &mut visit)?,
-        33 => emit_node(read::coerceio_arg(node), mutate, &mut visit)?,
-        36 => emit_node(read::fieldselect_arg(node), mutate, &mut visit)?,
-        50 => emit_node(read::collate_arg(node), mutate, &mut visit)?,
-        25 if !mutate => emit_node(read::cte_query(node), false, &mut visit)?,
-        42 if !mutate => emit_node(read::rinfo_clause(node), false, &mut visit)?,
+        14 | 18 | 22 | 46 | 51 => {
+            let list = match ast {
+                14 => read::saop_args(node),
+                18 => read::coalesce_args(node),
+                22 => read::grouping_args(node),
+                46 => u64_p(read::array_elements(node)),
+                _ => read::row_args(node),
+            };
+            emit_list(list as usize as *mut sift_abi::PgList, mutate, &mut visit)?
+        }
+        21 | 33 | 36 | 50 => {
+            let child = match ast {
+                21 => read::phv_expr(node),
+                33 => read::coerceio_arg(node),
+                36 => read::fieldselect_arg(node),
+                _ => read::collate_arg(node),
+            };
+            emit_node(child as usize as *mut c_void, mutate, &mut visit)?
+        }
+        25 | 42 if !mutate => {
+            let child = if ast == 25 {
+                read::cte_query(node)
+            } else {
+                read::rinfo_clause(node)
+            };
+            emit_node(child as usize as *mut c_void, false, &mut visit)?
+        }
         29 if !mutate => {
-            emit_list(read::winfunc_args(node), false, &mut visit)?
-                || emit_node(read::winfunc_aggfilter(node), false, &mut visit)?
+            emit_list(
+                read::winfunc_args(node) as usize as *mut sift_abi::PgList,
+                false,
+                &mut visit,
+            )? || emit_node(
+                read::winfunc_aggfilter(node) as usize as *mut c_void,
+                false,
+                &mut visit,
+            )?
         }
         30 => {
-            emit_node(read::case_arg(node), mutate, &mut visit)?
-                || emit_list(read::case_args(node), mutate, &mut visit)?
-                || emit_node(read::case_defresult(node), mutate, &mut visit)?
+            emit_node(
+                read::case_arg(node) as usize as *mut c_void,
+                mutate,
+                &mut visit,
+            )? || emit_list(
+                read::case_args(node) as usize as *mut sift_abi::PgList,
+                mutate,
+                &mut visit,
+            )? || emit_node(
+                read::case_defresult(node) as usize as *mut c_void,
+                mutate,
+                &mut visit,
+            )?
         }
         31 => {
-            emit_node(read::casewhen_expr(node), mutate, &mut visit)?
-                || emit_node(read::casewhen_result(node), mutate, &mut visit)?
+            emit_node(
+                read::casewhen_expr(node) as usize as *mut c_void,
+                mutate,
+                &mut visit,
+            )? || emit_node(
+                read::casewhen_result(node) as usize as *mut c_void,
+                mutate,
+                &mut visit,
+            )?
         }
         17 if !mutate => {
             emit_list(read::agg_directargs(node), false, &mut visit)?
                 || emit_list(read::agg_args(node), false, &mut visit)?
                 || emit_list(read::agg_order(node), false, &mut visit)?
                 || emit_list(read::agg_distinct(node), false, &mut visit)?
-                || emit_node(read::agg_filter(node), false, &mut visit)?
+                || emit_node(
+                    read::agg_filter(node).cast::<core::ffi::c_void>(),
+                    false,
+                    &mut visit,
+                )?
         }
         _ => return Ok(None),
     };
@@ -443,13 +526,13 @@ pub(crate) fn try_visit_expr_children<E>(
 }
 #[inline]
 pub(crate) fn try_expr_children_fast(
-    node: u64,
+    node: *mut core::ffi::c_void,
     mutate: bool,
     out: &mut sift_host::StackVec<u64, 16>,
 ) -> bool {
     matches!(
         try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
-            out.push(val);
+            out.push(u64_p(val));
             Ok(false)
         }),
         Ok(Some(_))

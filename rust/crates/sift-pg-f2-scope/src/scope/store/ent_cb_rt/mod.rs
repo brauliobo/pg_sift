@@ -220,7 +220,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                     super::slot_rt::sift_f2s_member_owned(&*p_ptr, mz.lo_bits as i64)
                 })
             {
-                super::slot_abi::sift_pg_w5a_proj_em_inc(3);
+                super::slot_abi::count_sparse_cube_read();
             }
         }
         let (all_p, months_p, days_p) = (
@@ -413,26 +413,24 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
         let has_m = parts_field::<bool>(p_ptr, OFF_PARTS_HAS_MEM_GIDX);
         let mem_g = parts_field::<u32>(p_ptr, OFF_PARTS_MEM_GIDX);
         if !*has_m || *mem_g != gidx {
-            {
-                let mut r: CScopeRowsFull = core::mem::zeroed();
-                with_reset_child_cx(p_ptr, OFF_PARTS_MEM_CX, c"sift scope member", || {
-                    decode_sel(
-                        p_ptr,
-                        s,
-                        g,
-                        ptr::null(),
-                        0,
-                        SIFT_F2S_NEED_MEMBER,
-                        if !p.build.is_null() { DEC_BATCH } else { 0 },
-                        &mut r,
-                    );
-                });
-                *has_m = !r.member.is_null();
-                *mem_g = gidx;
-                *parts_field::<u32>(p_ptr, OFF_PARTS_MEM_N) = r.n;
-                *parts_field::<*const i64>(p_ptr, OFF_PARTS_MEM_VALS) = r.member;
-                *parts_field::<*const u8>(p_ptr, OFF_PARTS_MEM_NULLS) = r.member_null;
-            }
+            let mut r: CScopeRowsFull = core::mem::zeroed();
+            with_reset_child_cx(p_ptr, OFF_PARTS_MEM_CX, c"sift scope member", || {
+                decode_sel(
+                    p_ptr,
+                    s,
+                    g,
+                    ptr::null(),
+                    0,
+                    SIFT_F2S_NEED_MEMBER,
+                    if !p.build.is_null() { DEC_BATCH } else { 0 },
+                    &mut r,
+                );
+            });
+            *has_m = !r.member.is_null();
+            *mem_g = gidx;
+            *parts_field::<u32>(p_ptr, OFF_PARTS_MEM_N) = r.n;
+            *parts_field::<*const i64>(p_ptr, OFF_PARTS_MEM_VALS) = r.member;
+            *parts_field::<*const u8>(p_ptr, OFF_PARTS_MEM_NULLS) = r.member_null;
         }
         let mem_n = *parts_field::<u32>(p_ptr, OFF_PARTS_MEM_N);
         let mut m_buf = vec![0i64; mem_n.max(1) as usize];

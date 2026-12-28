@@ -1,6 +1,7 @@
 //! Live C-ABI exports for `src/agg/star/probe.c` (part 1: dict hash cache, cell extraction,
 //! single-key probes, partitioning, apply, and payload gathers).
 
+use crate::plan::bridge::shells;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -40,16 +41,7 @@ unsafe fn sift_agg2_probe_numeric_wire(
     wire_out: *mut *mut c_void,
 ) -> bool {
     // SAFETY: delegates to `SIFT_HOST_TRY`-guarded leaf op in `agg::plan`.
-    unsafe {
-        crate::plan::bridge::shells::probe_numeric_wire(
-            v.cast(),
-            r,
-            is_nan,
-            p_out,
-            len_out,
-            wire_out,
-        )
-    }
+    unsafe { shells::probe_numeric_wire(v.cast(), r, is_nan, p_out, len_out, wire_out) }
 }
 
 static STAR_DICT_HASH_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -842,7 +834,9 @@ unsafe fn gather_scalar(
                 let val = if !ok {
                     0
                 } else if as_ptr {
-                    d.arena.add(star_pay_bits(d, pay_u, row - 1) as usize) as usize as u64
+                    (d.arena
+                        .add(star_pay_bits(d, pay_u, row - 1) as usize)
+                        .cast::<c_void>()) as usize as u64
                 } else {
                     star_pay_bits(d, pay_u, row - 1)
                 };

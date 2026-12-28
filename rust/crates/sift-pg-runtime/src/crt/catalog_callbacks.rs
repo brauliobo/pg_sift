@@ -31,6 +31,7 @@ use sift_pg_agg_abi::sys::crt_entry::{
     EntryRecordDependency, EntryReloptions, EntrySnapshot, EntryStats, EntryVacuumError,
 };
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::raw_enum;
 use std::ffi::CString;
 /* ---- Catalog cache, reloptions, and notices ---- */
 pub unsafe fn sift_catalog_absent() -> bool {
@@ -780,6 +781,7 @@ pub(super) fn define_reloptions() {
         relopt_bool(k, c"vacuum_truncate", c"VACUUM gives the free blocks at the end of the index file back to the operating system (takes a brief exclusive lock when it can)", true, LOCK_SHARE_UPD_EXCL);
     }
 }
+raw_enum!(CoreCallback { Initialize = 0, InitSharedDirectory = 2, InitQuarantineSet = 3, InitQuarantine = 4, ForgetFlag = 5, EndTransaction = 6, QuarantineRows = 10, MetaQuarantined = 11, QuarantineWorker = 12, TestRelationOptions = 13, TestQuarantineActive = 14 });
 /* ---- Unified C -> Rust callback multiplexer ---- */
 pub unsafe fn core_callback(
     host: &'static crate::RuntimeHost,
@@ -788,50 +790,52 @@ pub unsafe fn core_callback(
     b: u64,
 ) -> u64 {
     unsafe {
-        match id {
-            0 => {
+        match CoreCallback::from_raw(id) {
+            Some(CoreCallback::Initialize) => {
                 (host.register)();
                 pg_init_core(host);
                 0
             }
-            2 => {
+            Some(CoreCallback::InitSharedDirectory) => {
                 crate::csys::shm_dsmreg::sift_rs_dsm_dir_init(a.cast());
                 0
             }
-            3 => {
+            Some(CoreCallback::InitQuarantineSet) => {
                 sift_pg_agg_plan::plan::quarantine::pg_entry::qset_init_rs(a);
                 0
             }
-            4 => {
+            Some(CoreCallback::InitQuarantine) => {
                 sift_pg_agg_plan::plan::quarantine::pg_entry::quar_init_rs(a);
                 0
             }
-            5 => {
+            Some(CoreCallback::ForgetFlag) => {
                 sift_pg_agg_plan::plan::quarantine::pg_entry::flag_forget_rs(a);
                 0
             }
-            6 => {
+            Some(CoreCallback::EndTransaction) => {
                 sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_xact_rs();
                 0
             }
-            10 => {
+            Some(CoreCallback::QuarantineRows) => {
                 sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_rows_srf(a.cast());
                 0
             }
-            11 => u64::from(
+            Some(CoreCallback::MetaQuarantined) => u64::from(
                 sift_pg_agg_plan::plan::quarantine::pg_entry::meta_quarantined_rs(b as u32),
             ),
-            12 => {
+            Some(CoreCallback::QuarantineWorker) => {
                 sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_main_rs(b);
                 0
             }
             #[cfg(feature = "testing")]
-            13 => {
+            Some(CoreCallback::TestRelationOptions) => {
                 test_reloptions_run(a.cast());
                 0
             }
             #[cfg(feature = "testing")]
-            14 => sift_pg_agg_plan::plan::quarantine::pg_entry::test_quarantine_active_rs(a.cast()),
+            Some(CoreCallback::TestQuarantineActive) => {
+                sift_pg_agg_plan::plan::quarantine::pg_entry::test_quarantine_active_rs(a.cast())
+            }
             _ => 0,
         }
     }

@@ -12,6 +12,7 @@ use crate::plan::consts::BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT;
 use crate::plan::consts::SSC_INT;
 use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
+use crate::plan::host::client::fd_ptr;
 use crate::plan::host::pg;
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::star::push::sift_star_push;
@@ -518,19 +519,19 @@ pub(super) fn star_lazy_match_const_col_rs(
     Ok(false)
 }
 unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
-    use crate::plan::host::client::{arr_rw, fd_get};
+    use crate::plan::host::client::arr_rw;
     use crate::plan::host::fields::descriptors::{
         FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY,
     };
     let opf = arr_rw(
-        fd_get(ctx, FD_RELATIONDATA_RD_OPFAMILY) as usize as *mut c_void,
+        fd_ptr(ctx, FD_RELATIONDATA_RD_OPFAMILY),
         4,
         ic as u64,
         false,
         0,
     );
     let opc = arr_rw(
-        fd_get(ctx, FD_RELATIONDATA_RD_OPCINTYPE) as usize as *mut c_void,
+        fd_ptr(ctx, FD_RELATIONDATA_RD_OPCINTYPE),
         4,
         ic as u64,
         false,

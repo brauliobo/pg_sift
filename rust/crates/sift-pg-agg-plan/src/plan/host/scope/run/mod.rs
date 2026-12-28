@@ -1,12 +1,17 @@
 pub use crate::hooks::sift_scope_legs_find;
+use crate::ile::keys_src;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
+use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
+use core::mem;
 #[cfg(feature = "host-pg")]
 pub mod params_and_results;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, read, struct_size,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, read, struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::scope::{p2u, u2p};
@@ -176,12 +181,12 @@ pub fn varlena_len(ptr: *const u8) -> usize {
         }
     }
 }
-pub fn cstr_to_text(p: *mut c_void) -> Result<u64, SiftError> {
+pub fn cstr_to_text(p: *mut c_void) -> Result<*mut c_void, SiftError> {
     if p.is_null() {
-        return Ok(0);
+        return Ok(core::ptr::null_mut());
     }
     let len = unsafe { CStr::from_ptr(p.cast()) }.to_bytes().len() as u64;
-    invoke::call!(cstring_to_text_with_len, ptr_ptr_int, p2u(p), len)
+    invoke::ptr_ptr_int(cstring_to_text_with_len as *mut c_void, p, len)
 }
 pub fn is_polymorphic(ty: u32) -> bool {
     matches!(
@@ -190,41 +195,34 @@ pub fn is_polymorphic(ty: u32) -> bool {
     )
 }
 pub fn memo_publish(sl: *mut c_void, cx: *mut c_void) -> Result<bool, SiftError> {
-    let settings = crate::plan::host::snapshot::planner_settings();
+    let settings = snapshot::planner_settings();
     let top_tx = settings.transaction_context;
-    let lim = invoke::call!(sift_cache_limit_bytes, u64)?;
+    let lim = invoke::u64(sift_cache_limit_bytes as *mut c_void)?;
     let alloc = if lim != 0 {
-        invoke::call!(MemoryContextMemAllocated, u64_ptr_bool, p2u(cx), 1)?
+        invoke::u64_ptr_bool(MemoryContextMemAllocated as *mut c_void, cx, 1)?
     } else {
         0
     };
-    if lim == 0 || invoke::call!(sift_cache_room, bool_u64, alloc)? == 0 {
-        invoke::call!(sift_cache_adopt_in, void_ptr_ptr, p2u(cx), p2u(top_tx))?;
-        let prev = fd_get(sl, FD_SIFTSCOPEMEMOSLOT_CX);
-        if prev != 0 {
-            invoke::call!(sift_cache_delete_context, void_ptr, prev)?;
+    if lim == 0 || invoke::bool_u64(sift_cache_room as *mut c_void, alloc)? == 0 {
+        invoke::void_ptr_ptr(sift_cache_adopt_in as *mut c_void, cx, top_tx)?;
+        let prev = fd_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX);
+        if !prev.is_null() {
+            invoke::void_ptr(sift_cache_delete_context as *mut c_void, prev)?;
         }
-        fd_set(sl, FD_SIFTSCOPEMEMOSLOT_CX, 0);
+        fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<c_void>());
         return Ok(false);
     }
-    invoke::call!(sift_cache_adopt, void_ptr, p2u(cx))?;
-    let prev = fd_get(sl, FD_SIFTSCOPEMEMOSLOT_CX);
-    if prev != 0 {
-        invoke::call!(sift_cache_delete_context, void_ptr, prev)?;
+    invoke::void_ptr(sift_cache_adopt as *mut c_void, cx)?;
+    let prev = fd_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX);
+    if !prev.is_null() {
+        invoke::void_ptr(sift_cache_delete_context as *mut c_void, prev)?;
     }
-    let tick = invoke::call!(sift_cache_tick, u64)?;
-    fd_set_batch(
-        sl,
-        [
-            (FD_SIFTSCOPEMEMOSLOT_CX, p2u(cx)),
-            (FD_SIFTSCOPEMEMOSLOT_USED, tick),
-            (FD_SIFTSCOPEMEMOSLOT_USED, tick),
-            (FD_SIFTSCOPEMEMOSLOT_USED, tick),
-        ],
-    );
-    if invoke::call!(sift_cache_commit, bool)? == 0 {
-        invoke::call!(sift_cache_adopt_in, void_ptr_ptr, p2u(cx), p2u(top_tx))?;
-        fd_set(sl, FD_SIFTSCOPEMEMOSLOT_CX, 0);
+    let tick = invoke::u64(sift_cache_tick as *mut c_void)?;
+    fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, cx);
+    fd_set(sl, FD_SIFTSCOPEMEMOSLOT_USED, tick);
+    if invoke::bool(sift_cache_commit as *mut c_void)? == 0 {
+        invoke::void_ptr_ptr(sift_cache_adopt_in as *mut c_void, cx, top_tx)?;
+        fd_set_ptr(sl, FD_SIFTSCOPEMEMOSLOT_CX, core::ptr::null_mut::<c_void>());
         return Ok(false);
     }
     Ok(true)
@@ -285,9 +283,9 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         let features = inspect::features(ops);
         let jf = features.json;
         let jb = if !ops.is_null() {
-            fd_get(ops, FD_SIFTSTOREOPS_JSONB)
+            fd_ptr(ops, FD_SIFTSTOREOPS_JSONB)
         } else {
-            0
+            core::ptr::null_mut::<c_void>()
         };
         let zn = if !ops.is_null() {
             fd_get(ops, FD_SIFTSTOREOPS_ZONE)
@@ -295,7 +293,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             0
         };
         a.u[0] = u64::from(!ops.is_null())
-            | (u64::from(jb != 0) << 1)
+            | (u64::from(!jb.is_null()) << 1)
             | (((jf >> 10) & 1) << 2)
             | (((jf >> 5) & 1) << 3)
             | ((jf & 1) << 4)
@@ -311,14 +309,13 @@ pub(crate) fn native_kind(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(matches!(node, 6 | 7 | 10 | 11)))
 }
 
-pub(crate) fn leaf_holds(node: u64, other: u64, third: u64) -> Result<u64, SiftError> {
-    let [ops, rid, it] = fd_batch(
-        u2p(node),
-        [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
-    );
-    Ok(if ops != 0 {
+pub(crate) fn leaf_holds(node: *mut c_void, other: u64, third: u64) -> Result<u64, SiftError> {
+    let ops = fd_ptr(node, FD_AGGPLAN_OPS);
+    let rid = fd_get(node, FD_AGGPLAN_RELID);
+    let it = fd_get(node, FD_AGGPLAN_IS_TABLE);
+    Ok(if !ops.is_null() {
         invoke::bool_u32_bool_int_int(
-            field_pointer(u2p(ops), FD_SIFTSTOREOPS_LEAF_HOLDS),
+            field_pointer(ops, FD_SIFTSTOREOPS_LEAF_HOLDS),
             rid,
             it,
             other,
@@ -329,12 +326,15 @@ pub(crate) fn leaf_holds(node: u64, other: u64, third: u64) -> Result<u64, SiftE
     })
 }
 
-pub(crate) fn path_declared(node: u64, other: u64, third: u64) -> Result<u64, SiftError> {
-    let [ops, rid, it] = fd_batch(
-        u2p(node),
-        [FD_AGGPLAN_OPS, FD_AGGPLAN_RELID, FD_AGGPLAN_IS_TABLE],
-    );
-    let jb = field_pointer(u2p(ops), FD_SIFTSTOREOPS_JSONB);
+pub(crate) fn path_declared(
+    node: *mut c_void,
+    other: u64,
+    third: *mut c_void,
+) -> Result<u64, SiftError> {
+    let ops = fd_ptr(node, FD_AGGPLAN_OPS);
+    let rid = fd_get(node, FD_AGGPLAN_RELID);
+    let it = fd_get(node, FD_AGGPLAN_IS_TABLE);
+    let jb = field_pointer(ops, FD_SIFTSTOREOPS_JSONB);
     Ok(invoke::bool_u32_bool_int_ptr(
         field_pointer(jb, FD_SIFTJSONBOPS_PATH_DECLARED),
         rid,
@@ -344,72 +344,73 @@ pub(crate) fn path_declared(node: u64, other: u64, third: u64) -> Result<u64, Si
     )?)
 }
 
-pub(crate) fn load_schema(node: u64, other: u64, third: u64) -> Result<u64, SiftError> {
-    let ops = fd_get(u2p(node), FD_AGGPLAN_OPS);
-    Ok(if ops != 0 {
+pub(crate) fn load_schema(node: *mut c_void, other: u64, third: u64) -> Result<u64, SiftError> {
+    let ops = fd_ptr(node, FD_AGGPLAN_OPS);
+    Ok(if !ops.is_null() {
         invoke::bool_u32_bool_ptr(
-            field_pointer(u2p(ops), FD_SIFTSTOREOPS_SCHEMA),
+            field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA),
             other,
             u64::from(third != 0),
-            p2u(fd_addr(u2p(node), FD_AGGPLAN_SCH)),
+            fd_addr(node, FD_AGGPLAN_SCH),
         )?
     } else {
         0
     })
 }
 
-pub(crate) fn attr_numbers(node: u64) -> Result<u64, SiftError> {
-    Ok(fd_get(u2p(node), FD_ATTRMAP_ATTNUMS))
+pub(crate) fn attr_numbers(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(fd_ptr(node, FD_ATTRMAP_ATTNUMS))
 }
 
-pub(crate) fn missing_column(node: u64, other: u64) -> Result<u64, SiftError> {
-    let [rt, rl] = fd_batch(u2p(node), [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL]);
-    let ra = pg::planner_rte(u2p(rt), read::relopt_relid(rl))?;
+pub(crate) fn missing_column(node: *mut c_void, other: u64) -> Result<*mut c_void, SiftError> {
+    let rt = fd_ptr(node, FD_AGGPLAN_ROOT);
+    let rl = fd_ptr(node, FD_AGGPLAN_REL);
+    let ra = pg::planner_rte(rt, read::relopt_relid(rl))?;
     let rid = fd_get(ra, FD_RANGETBLENTRY_RELID);
-    let an = u2p(invoke::call!(get_attname, ptr_u32_i16_bool, rid, other, 0)?);
+    let an = invoke::ptr_u32_i16_bool(get_attname as *mut c_void, rid, other, 0)?;
     let s = unsafe { CStr::from_ptr(an.cast()) }.to_str().unwrap_or("");
     let msg = format!("the index does not hold the column \"{s}\"\0");
-    Ok(p2u(pg::duplicate(msg.as_ptr().cast_mut().cast())?))
+    Ok(pg::duplicate(msg.as_ptr().cast_mut().cast())?)
 }
 pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match a.u[0] {
         5 => {
             let rid = a.u[1] as u32;
             let mut ex = false;
-            let rels = fd_get(a.p[0], FD_SCANMEMO_RELS);
-            let rd = u2p(invoke::call!(
-                hash_search,
-                ptr_ptr_ptr_int_ptr,
+            let rels = fd_ptr(a.p[0], FD_SCANMEMO_RELS);
+            let rd = invoke::ptr_ptr_ptr_int_ptr(
+                hash_search as *mut c_void,
                 rels,
-                p2u(&raw const rid),
+                (&raw const rid).cast_mut().cast(),
                 1,
-                p2u(&raw mut ex)
-            )?)
+                (&raw mut ex).cast(),
+            )?
             .cast::<RelRead>();
             if ex {
                 a.u[0] = u64::from(unsafe { (*rd).scannable });
             } else {
-                let sc = crate::ile::keys_src::rel_scannable_impl(rid)?;
+                let sc = keys_src::rel_scannable_impl(rid)?;
                 unsafe { (*rd).scannable = sc };
                 a.u[0] = u64::from(sc);
             }
             Ok(true)
         }
         6 if a.u[1] == 1 || a.u[1] == 3 => {
-            let [ctes, names] = fd_batch(a.p[0], [FD_SCANMEMO_CTES, FD_SCANMEMO_NAMES]);
+            let base = a.p[0];
+            let ctes = fd_ptr(base, FD_SCANMEMO_CTES);
+            let names = fd_ptr(base, FD_SCANMEMO_NAMES);
             let insert = a.u[1] == 1;
-            if !insert && names == 0 {
+            if !insert && names.is_null() {
                 return Ok(true);
             }
             let nm = copy_cte_name(a.p[1], a.p[2]);
-            let en = u2p(invoke::call!(
-                hash_search,
-                ptr_ptr_ptr_int_ptr,
+            let en = invoke::ptr_ptr_ptr_int_ptr(
+                hash_search as *mut c_void,
                 names,
-                p2u(&nm),
+                (&raw const nm).cast_mut().cast(),
                 u64::from(insert),
-                0
-            )?)
+                core::ptr::null_mut(),
+            )?
             .cast::<NamedCte>();
             if insert {
                 unsafe { (*en).cte = a.p[3] };
@@ -421,14 +422,13 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         owner: nm.owner,
                         cte,
                     };
-                    u2p(invoke::call!(
-                        hash_search,
-                        ptr_ptr_ptr_int_ptr,
+                    invoke::ptr_ptr_ptr_int_ptr(
+                        hash_search as *mut c_void,
                         ctes,
-                        p2u(&raw const ck),
+                        (&raw const ck).cast_mut().cast(),
                         0,
-                        0
-                    )?)
+                        core::ptr::null_mut(),
+                    )?
                 } else {
                     ptr::null_mut()
                 };
@@ -443,47 +443,40 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         7 => {
             let (bd, tg) = (a.p[0], a.p[1]);
-            let mut bci = fd_get(bd, FD_CTEREAD_BODY_COPY_INDEX);
-            if bci == 0 {
-                bci = invoke::call!(
-                    sift_cte_scan_memo_table,
-                    ptr_ptr_size_size,
-                    p2u(c"sift CTE body copies".as_ptr()),
-                    core::mem::size_of::<*mut c_void>() as u64,
-                    core::mem::size_of::<CteCopies>() as u64
+            let mut bci = fd_ptr(bd, FD_CTEREAD_BODY_COPY_INDEX);
+            if bci.is_null() {
+                bci = invoke::ptr_ptr_size_size(
+                    sift_cte_scan_memo_table as *mut c_void,
+                    c"sift CTE body copies".as_ptr().cast_mut().cast(),
+                    mem::size_of::<*mut c_void>() as u64,
+                    mem::size_of::<CteCopies>() as u64,
                 )?;
-                fd_set(bd, FD_CTEREAD_BODY_COPY_INDEX, bci);
+                fd_set_ptr(bd, FD_CTEREAD_BODY_COPY_INDEX, bci);
             }
             let mut ex = false;
-            let en = u2p(invoke::call!(
-                hash_search,
-                ptr_ptr_ptr_int_ptr,
+            let en = invoke::ptr_ptr_ptr_int_ptr(
+                hash_search as *mut c_void,
                 bci,
-                p2u(&raw const tg),
+                (&raw const tg).cast_mut().cast(),
                 1,
-                p2u(&raw mut ex)
-            )?)
+                (&raw mut ex).cast(),
+            )?
             .cast::<CteCopies>();
             if !ex {
                 unsafe { (*en).copies = 0 };
                 let bc = pg::append(field_pointer(bd, FD_CTEREAD_BODY_COPIES), en.cast())?;
-                fd_set(bd, FD_CTEREAD_BODY_COPIES, p2u(bc));
+                fd_set_ptr(bd, FD_CTEREAD_BODY_COPIES, bc);
             }
             unsafe { (*en).copies = ((*en).copies + a.i[0] as c_int).min(9) };
             Ok(true)
         }
         15 => {
             let p = a.p[0];
-            let [xs, er, rt_p, rl] = fd_batch(
-                p,
-                [
-                    FD_AGGPLAN_XSEED,
-                    FD_AGGPLAN_ELEM_REL,
-                    FD_AGGPLAN_ROOT,
-                    FD_AGGPLAN_REL,
-                ],
-            );
-            let col_fn = if a.u[1] != 0 && er == 0 {
+            let xs = fd_ptr(p, FD_AGGPLAN_XSEED);
+            let er = fd_ptr(p, FD_AGGPLAN_ELEM_REL);
+            let rt_p = fd_ptr(p, FD_AGGPLAN_ROOT);
+            let rl = fd_ptr(p, FD_AGGPLAN_REL);
+            let col_fn = if a.u[1] != 0 && er.is_null() {
                 let mut ra = SiftApArgs::default();
                 ra.u[0] = 15;
                 operations::pg_cte_host(&mut ra)?;
@@ -491,12 +484,12 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 u2p(invoke::column_resolver()?)
             };
-            let un = xs != 0 && fd_get(u2p(xs), FD_SIFTAGGEXT_UNNEST) != 0;
+            let un = !xs.is_null() && fd_get(xs, FD_SIFTAGGEXT_UNNEST) != 0;
             let rs = SiftAggResolver {
                 column: col_fn,
                 ctx: p,
                 arith_ok: a.u[1] == 0 && un,
-                elem_relid: if a.u[1] != 0 && er != 0 {
+                elem_relid: if a.u[1] != 0 && !er.is_null() {
                     read::relopt_relid(er) as u32
                 } else {
                     0
@@ -504,32 +497,30 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             };
             let mut rtype: u32 = 0;
             let ok = if a.u[1] == 0 {
-                invoke::call!(
-                    sift_agg_derive_of,
-                    bool_ptr_ptr_bool_ptr_ptr,
-                    p2u(&raw const rs),
-                    p2u(a.p[2]),
+                invoke::bool_ptr_ptr_bool_ptr_ptr(
+                    sift_agg_derive_of as *mut c_void,
+                    (&raw const rs).cast_mut().cast(),
+                    a.p[2],
                     u64::from(a.u[2] != 0),
-                    p2u(a.p[1]),
-                    p2u(&raw mut rtype)
+                    a.p[1],
+                    (&raw mut rtype).cast(),
                 )? != 0
-                    && (xs == 0
+                    && (xs.is_null()
                         || un
-                        || invoke::call!(sift_agg_derive_vec_typed, bool_ptr, p2u(a.p[1]))? != 0)
+                        || invoke::bool_ptr(sift_agg_derive_vec_typed as *mut c_void, a.p[1])? != 0)
             } else {
                 let sp = fd_addr(p, FD_AGGPLAN_SPEC);
                 let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);
-                invoke::call!(
-                    sift_agg_pgexpr_derive_of,
-                    bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr,
+                invoke::bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr(
+                    sift_agg_pgexpr_derive_of as *mut c_void,
                     rt_p,
-                    p2u(&raw const rs),
+                    (&raw const rs).cast_mut().cast(),
                     read::relopt_relid(rl),
-                    p2u(a.p[2]),
+                    a.p[2],
                     u64::from(a.u[2] != 0),
-                    p2u(a.p[1]),
-                    p2u(&raw mut rtype),
-                    p2u(pgx)
+                    a.p[1],
+                    (&raw mut rtype).cast(),
+                    pgx,
                 )? != 0
             };
             a.u[0] = u64::from(ok);
@@ -553,7 +544,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         18 if a.u[1] == 2 => {
-            let settings = crate::plan::host::snapshot::planner_constants();
+            let settings = snapshot::planner_constants();
             let sz = (settings.store_sizes & 0xFFFF) as usize;
             let dst = unsafe { a.p[1].cast::<u8>().add(a.i[0] as usize * sz) };
             let src = unsafe { a.p[2].cast::<u8>().add(a.i[1] as usize * sz) };

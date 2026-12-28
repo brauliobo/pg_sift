@@ -267,7 +267,7 @@ fn ext_dim_key<H: JoinHost>(
     )
 }
 
-pub(crate) fn seed_dims<H: JoinHost>(
+pub fn seed_dims<H: JoinHost>(
     h: &H,
     plan: u64,
     root: u64,
@@ -475,7 +475,7 @@ fn rcol_in_expr<H: JoinHost>(h: &H, n: u64, attno: i32) -> Result<bool, H::Error
     Ok(false)
 }
 
-pub(crate) fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Error> {
+pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Error> {
     let info = h.ext(SD_EXT_SPEC_EXT_INFO, plan, 0, 0, &[], &[], &mut [])?;
     let x = info[0];
     if x == 0 {

@@ -2,11 +2,12 @@ use crate::abi::par::{
     PG_RTE_FUNCTION, PG_RTE_RELATION, PWT_TAG_AGGREF, PWT_TAG_CASEEXPR, PWT_TAG_CONST,
     PWT_TAG_FUNCEXPR, PWT_TAG_PHV, PWT_TAG_RELABEL, PWT_TAG_VAR,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     alloc_null_safe_cstr, c_try, contain_volatile_functions, cstr_from_ptr, equal, exprCollation,
-    exprType, fast, get_attname, get_sortgroupclause_expr, get_sortgroupclause_tle, getBaseType,
-    lappend, lappend_int, list_len, list_member, list_nth_ptr, makeString, node_fields, node_tag,
-    p_u64, plan_op, quote_identifier, u64_p,
+    exprType, fast_string, get_attname, get_sortgroupclause_expr, get_sortgroupclause_tle,
+    getBaseType, lappend, lappend_int, list_len, list_member, list_nth_ptr, makeString,
+    node_fields, node_tag, p_u64, plan_op, quote_identifier, u64_p,
 };
 use crate::abi::win_topn::{CTwoArm, CTwoPlan};
 use crate::consts::INT8OID;
@@ -62,7 +63,7 @@ unsafe fn elem_label(sub: *mut c_void, vno: u64, vatt: i16) -> Result<String, Si
         let np = list_len(path.cast());
         for i in 0..np {
             let key = list_nth_ptr(path.cast(), i);
-            let ks = cstr_from_ptr(u64_p(fast(13, p_u64(key), 0, 0)));
+            let ks = cstr_from_ptr(u64_p(fast_string(opaque(key))));
             buf.push('.');
             buf.push_str(ks);
         }
@@ -113,12 +114,10 @@ unsafe fn arm_col(t: &CTwoPlan, a: &CTwoArm, e: *const c_void) -> Result<*mut c_
     let vf = node_fields(0, e)?;
     let vno = vf[0] as u32;
     let vatt = vf[1] as i64 as i32;
-    {
-        if vno == t.srti && vatt > 0 && vatt <= list_len(a.cols) {
-            Ok(list_nth_ptr(a.cols, vatt - 1))
-        } else {
-            Ok(ptr::null_mut())
-        }
+    if vno == t.srti && vatt > 0 && vatt <= list_len(a.cols) {
+        Ok(list_nth_ptr(a.cols, vatt - 1))
+    } else {
+        Ok(ptr::null_mut())
     }
 }
 fn dim_var_in_plan(t: &CTwoPlan, varno: i32) -> Result<bool, SiftError> {

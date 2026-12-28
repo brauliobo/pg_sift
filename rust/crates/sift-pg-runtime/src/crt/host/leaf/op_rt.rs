@@ -1,18 +1,29 @@
 use crate::abi::consts::{SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
+use crate::abi::pg_types;
+use crate::crt::errctx_extlock;
+use crate::crt::host::leaf::queries;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     CErrorDataHead, CSiftCheck, CSiftOwnerSql, FreeErrorData, INT8ARRAYOID, MemoryContextDelete,
     SIFT_CHECK_WHOLE, SPI_OK_SELECT, sift_catalog, sift_pg_tranche_new, sift_pg_tranche_register,
 };
+use crate::crt::host::runtime;
+use crate::crt::host::shm;
 use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, set_pg_err};
+use crate::crt::manifest_combiner;
+use crate::crt::small;
 use crate::csys::shm_dsmreg::sift_rs_dsm_try;
+use crate::shm::combiner;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
+use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_fsm::wire;
 #[repr(C)]
 struct CSiftXlStructReuse {
-    locator: crate::abi::pg_types::CRelFileLocator,
+    locator: pg_types::CRelFileLocator,
     blocks: [u32; 64],
 }
 use crate::crt::host::CastPtrExt;
@@ -25,10 +36,7 @@ unsafe extern "C" fn part_stripes_init(ptr: *mut c_void, _arg: *mut c_void) {
         let base = (((ptr as usize) + 127) & !127) as *mut u8;
         let tranche = sift_pg_tranche_new(c"sift_part_lock".as_ptr());
         for i in 0..SIFT_PART_LOCK_STRIPES {
-            crate::crt::host::leaf::queries::shm_comb_qinit(
-                base.add(i * 128).cast(),
-                i64::from(tranche),
-            );
+            queries::shm_comb_qinit(base.add(i * 128).cast(), i64::from(tranche));
         }
     }
 }
@@ -39,14 +47,14 @@ unsafe extern "C" fn part_appends_init(ptr: *mut c_void, _arg: *mut c_void) {
     }
 }
 unsafe extern "C" fn mc_same_group(
-    a: *const crate::shm::combiner::CCombHdr,
-    b: *const crate::shm::combiner::CCombHdr,
+    a: *const combiner::CCombHdr,
+    b: *const combiner::CCombHdr,
 ) -> bool {
     unsafe { crate::crt::manifest_combiner::sift_rs_r3_mc_same_relation(a, b) }
 }
 unsafe extern "C" fn mc_apply_batch(
     ctx: *mut c_void,
-    batch: *const *mut crate::shm::combiner::CCombHdr,
+    batch: *const *mut combiner::CCombHdr,
     n: u32,
 ) {
     unsafe {
@@ -56,10 +64,11 @@ unsafe extern "C" fn mc_apply_batch(
             ctx: *mut c_void,
         }
         let ad = &*ctx.cast::<CAdapter>();
-        let mut deltas = std::vec![ptr::null::<crate::crt::manifest_combiner::CManifestEntryDelta>(); n as usize];
-        crate::crt::host::runtime::sift_crt_mc_extract_deltas(batch, n, deltas.as_mut_ptr());
+        let mut deltas =
+            std::vec![ptr::null::<manifest_combiner::CManifestEntryDelta>(); n as usize];
+        runtime::sift_crt_mc_extract_deltas(batch, n, deltas.as_mut_ptr());
         let ver = (ad.publish)(ad.ctx, deltas.as_ptr().cast(), n);
-        crate::crt::host::runtime::sift_crt_mc_finish_batch(batch, n, ver);
+        runtime::sift_crt_mc_finish_batch(batch, n, ver);
     }
 }
 pub(crate) unsafe fn fsm_reuse_log(
@@ -76,18 +85,18 @@ pub(crate) unsafe fn fsm_reuse_log(
         let mut rel_info = [0u32; 5];
         pg::sift_crt_pg_locator(a_p0, rel_info.as_mut_ptr().cast());
         let mut rec = CSiftXlStructReuse {
-            locator: crate::abi::pg_types::CRelFileLocator {
+            locator: pg_types::CRelFileLocator {
                 spc_oid: rel_info[1],
                 db_oid: rel_info[2],
                 rel_number: rel_info[3],
             },
             blocks: [0; 64],
         };
-        let exts = core::slice::from_raw_parts(a_p1.cast::<sift_f2_fsm::wire::SiftFsmExtent>(), n);
+        let exts = slice::from_raw_parts(a_p1.cast::<wire::SiftFsmExtent>(), n);
         for (dst, ext) in rec.blocks.iter_mut().zip(exts.iter()) {
             *dst = ext.start;
         }
-        let wa_u0: u64 = (core::mem::offset_of!(CSiftXlStructReuse, blocks) + n * 4) as u64;
+        let wa_u0: u64 = (mem::offset_of!(CSiftXlStructReuse, blocks) + n * 4) as u64;
         pg::sift_crt_pg_record_reuse(a_p0, (&raw const rec).cast_mut().cast(), wa_u0, err)
     }
 }
@@ -104,17 +113,14 @@ pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut c_void, err: &mut SiftErrBuf) -> 
             err
         ));
         let len = ra_u0 as usize;
-        let header = core::mem::offset_of!(CSiftXlStructReuse, blocks);
-        if len <= header
-            || len > core::mem::size_of::<CSiftXlStructReuse>()
-            || (len - header) % 4 != 0
-        {
+        let header = mem::offset_of!(CSiftXlStructReuse, blocks);
+        if len <= header || len > mem::size_of::<CSiftXlStructReuse>() || (len - header) % 4 != 0 {
             return pg::sift_crt_pg_invalid_reuse(ra_u0, err);
         }
         if ra_ret == 0 {
             return SiftStatus::Ok;
         }
-        let mut rec = core::mem::MaybeUninit::<CSiftXlStructReuse>::zeroed();
+        let mut rec = mem::MaybeUninit::<CSiftXlStructReuse>::zeroed();
         ptr::copy_nonoverlapping(ra_p1.cast::<u8>(), rec.as_mut_ptr().cast::<u8>(), len);
         let rec = rec.assume_init();
         let count = (len - header) / 4;
@@ -191,13 +197,13 @@ pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut c_void, err: &mut SiftErrBuf
             rows: None,
             out: ptr::null_mut(),
         };
-        let prev = crate::crt::small::sift_rs_r3_follow_set_refreshing(true);
+        let prev = small::sift_rs_r3_follow_set_refreshing(true);
         let st = pg::sift_crt_pg_owner_sql(
             (&raw const q).cast_mut().cast(),
             u64::from(verified_oid),
             err,
         );
-        let _ = crate::crt::small::sift_rs_r3_follow_set_refreshing(prev);
+        let _ = small::sift_rs_r3_follow_set_refreshing(prev);
         st
     }
 }
@@ -210,21 +216,14 @@ pub(crate) unsafe fn mc_submit(
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let ops = crate::shm::combiner::CCombOps {
+        let ops = combiner::CCombOps {
             same_group: mc_same_group,
             apply: mc_apply_batch,
             max_batch: 64,
             gather_spins: 0,
             apply_unlocked: false,
         };
-        crate::crt::host::shm::sift_comb_submit(
-            a_p0.cast(),
-            a_p1,
-            &ops,
-            a_p2,
-            a_p3.cast(),
-            a_u0 as usize,
-        );
+        shm::sift_comb_submit(a_p0.cast(), a_p1, &ops, a_p2, a_p3.cast(), a_u0 as usize);
         SiftStatus::Ok
     }
 }
@@ -315,7 +314,7 @@ pub(crate) unsafe fn check_dispatch_rel(
         let ck = a_p0;
         let relid = a_u0 as u32;
         let heapall = a_u1 != 0;
-        let am = crate::crt::host::leaf::queries::relid_relam(relid);
+        let am = queries::relid_relam(relid);
         let cat = &*sift_catalog();
         let da_p0: *mut c_void = ck;
         let da_u0: u64 = u64::from(relid);
@@ -346,7 +345,7 @@ pub(crate) unsafe fn check_one_exec(
         let mut ca_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_alloc_zero(
             core::ptr::null_mut(),
-            core::mem::size_of::<CSiftCheck>() as u64,
+            mem::size_of::<CSiftCheck>() as u64,
             &mut ca_ret,
             err
         ));
@@ -367,7 +366,7 @@ pub(crate) unsafe fn check_one_exec(
         ));
         let scratch = ma_ret as usize as *mut c_void;
         let old = pg::sift_crt_pg_switch_context(scratch) as usize as *mut sift_abi::HostMemCtx;
-        let st = crate::crt::errctx_extlock::sift_rs_r3_check_relation(
+        let st = errctx_extlock::sift_rs_r3_check_relation(
             core::ptr::from_mut(ck).cast(),
             relid,
             heapall,
@@ -397,6 +396,6 @@ unsafe fn partition_memory(
             unsafe { sift_pg_tranche_register(c_int::from(*aligned.cast::<u16>()), name) }
         }
     }
-    *out = aligned as usize as u64;
+    *out = (aligned) as usize as u64;
     SiftStatus::Ok
 }

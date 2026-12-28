@@ -19,6 +19,7 @@ use crate::plan::unnest::host::{
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use core::slice;
 use sift_abi::pg::{BOOLOID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 pub const PATH_CNF_CLAUSES: usize = 32;
@@ -105,9 +106,8 @@ pub fn pattern_scalars(e: *const c_void, want_type: i32) -> Result<*mut c_void, 
             return Ok(ptr::null_mut());
         }
         if want_type == JBV_STRING {
-            let sl = unsafe {
-                core::slice::from_raw_parts(step.arg1.cast::<u8>(), step.i32s[2] as usize)
-            };
+            let sl =
+                unsafe { slice::from_raw_parts(step.arg1.cast::<u8>(), step.i32s[2] as usize) };
             if seen_str.iter().any(|s| s.as_slice() == sl) {
                 continue;
             }
@@ -232,7 +232,7 @@ fn json_field(doc: *const c_void, key_text: *mut c_void) -> Result<*mut c_void, 
         -1,
         DEFAULT_COLLATION_OID,
         -1,
-        key_text as usize as u64,
+        (key_text) as usize as u64,
         false,
         false,
     )?;

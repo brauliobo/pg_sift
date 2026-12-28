@@ -41,6 +41,7 @@ use crate::shm::maint::types::{
     SIFT_MAINT_COALESCED_SHARDS, SIFT_TIER_P0,
 };
 use core::ffi::{c_int, c_void};
+use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 const SIFT_UNCONNECTED_TERMINATED: u32 = 0;
@@ -191,7 +192,7 @@ pub(crate) unsafe fn host_watch_wakes(
 ) {
     let args = [
         self_pid as i64 as u64,
-        wakes as usize as u64,
+        (wakes.cast_mut().cast::<c_void>()) as usize as u64,
         nwake as i64 as u64,
     ];
     let _ = unsafe { maintenance_reads::maint_worker_by_pid(m.cast(), args.as_ptr().cast()) };
@@ -244,7 +245,7 @@ pub unsafe extern "C" fn sift_maint_run(
         let mut n: c_int = 0;
         *yielded = false;
         pg_call(|| {
-            let mut c: CMaintClaim = core::mem::zeroed();
+            let mut c: CMaintClaim = mem::zeroed();
             let mut next_check = 0i64;
             let h = &*host;
             while n < max_steps

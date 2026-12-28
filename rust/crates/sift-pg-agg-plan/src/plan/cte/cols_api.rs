@@ -2,6 +2,8 @@
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::ir::ptr_u;
 use crate::plan::cte::cols::{col_mut_rs, host_att, store_att, with_cols_host, zero_col};
+use crate::plan::cte::leaf::fd_ptr;
+use crate::plan::cte::leaf::fd_set_ptr;
 use crate::plan::cte::leaf::{
     FD_AP_COLREL, FD_AP_ELEM_REL, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_NUM_PATHS, FD_AP_OPS,
     FD_AP_PAIR_DOC, FD_AP_REL, FD_AP_SCH, FD_AP_TAB_ATT, FD_AP_XSEED, FD_COLREL_FIRST,
@@ -17,20 +19,24 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::run;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::join::pg::u64_p;
 use crate::plan::rewrites::planner::remap_parent_schema_rs;
-use core::ffi::c_int;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_plan_ir::pg_ast::PgPtr;
 use sift_planner::plan_rewrites::cols;
-fn fast_plain_var_col(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
-    if e == 0 || node_tags(e).1 != NK_VAR || fd_get(p, FD_AP_OPS) == 0 {
+fn fast_plain_var_col(p: *mut c_void, e: *mut c_void, co: *mut c_void) -> Result<bool, SiftError> {
+    if e.is_null() || node_tags(e).1 != NK_VAR || fd_ptr(p, FD_AP_OPS).is_null() {
         return Ok(false);
     }
-    let relid = fd_get(fd_get(p, FD_AP_REL), FD_REL_RELID) as u32;
+    let relid = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_RELID) as u32;
     let attno = read::var_attno(e) as i16;
     if read::var_no(e) as u32 != relid
         || read::var_levelsup(e) != 0
@@ -61,7 +67,7 @@ fn fast_plain_var_col(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
     if att <= 0 || satt <= 0 || run::leaf_holds(p, satt as u64, cls)? == 0 {
         return Ok(false);
     }
-    let dst = unsafe { &mut *(co as usize as *mut CSiftAggCol) };
+    let dst = unsafe { &mut *co.cast::<CSiftAggCol>() };
     *dst = CSiftAggCol {
         attno: att,
         typid,
@@ -70,40 +76,74 @@ fn fast_plain_var_col(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
     };
     Ok(true)
 }
-pub fn plan_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
+pub fn plan_column_rs(
+    p: *mut c_void,
+    e: *mut c_void,
+    num_ok: bool,
+    co: *mut c_void,
+) -> Result<bool, SiftError> {
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
-    with_cols_host(co, |h| cols::run_column_of(h, p, e, num_ok))
+    with_cols_host(co, |h| {
+        cols::run_column_of(h, p as usize as u64, e as usize as u64, num_ok)
+    })
 }
-pub fn plan_read_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
+pub fn plan_read_column_rs(
+    p: *mut c_void,
+    e: *mut c_void,
+    num_ok: bool,
+    co: *mut c_void,
+) -> Result<bool, SiftError> {
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
-    with_cols_host(co, |h| cols::run_plan_read_column(h, p, e, num_ok))
+    with_cols_host(co, |h| {
+        cols::run_plan_read_column(h, p as usize as u64, e as usize as u64, num_ok)
+    })
 }
-pub fn read_of_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
+pub fn read_of_rs(
+    p: *mut c_void,
+    e: *mut c_void,
+    num_ok: bool,
+    co: *mut c_void,
+) -> Result<bool, SiftError> {
     if fast_plain_var_col(p, e, co)? {
         return Ok(true);
     }
-    with_cols_host(co, |h| cols::run_read_of(h, p, e, num_ok))
+    with_cols_host(co, |h| {
+        cols::run_read_of(h, p as usize as u64, e as usize as u64, num_ok)
+    })
 }
-pub fn plan_doc_column_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
+pub fn plan_doc_column_rs(p: *mut c_void, e: u64, co: *mut c_void) -> Result<bool, SiftError> {
     Ok(e != 0
         && checks::has_jsonb(e)? != 0
-        && with_cols_host(co, |h| cols::run_plan_doc_column(h, p, e))?)
+        && with_cols_host(co, |h| cols::run_plan_doc_column(h, u64_p(p), e))?)
 }
-pub fn plan_expr_column_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
-    with_cols_host(co, |h| cols::run_plan_expr_column(h, p, e))
+pub fn plan_expr_column_rs(p: *mut c_void, e: u64, co: *mut c_void) -> Result<bool, SiftError> {
+    with_cols_host(co, |h| cols::run_plan_expr_column(h, u64_p(p), e))
 }
-pub fn resolve_column_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
-    Ok(plan_column_rs(p, e, num_ok, co)? || cte::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0)
+pub fn resolve_column_rs(
+    p: *mut c_void,
+    e: u64,
+    num_ok: bool,
+    co: *mut c_void,
+) -> Result<bool, SiftError> {
+    Ok(plan_column_rs(p, e as usize as *mut c_void, num_ok, co)?
+        || cte::columns(&[4, u64_p(p), u64_p(co), e, 10, 0, 0, 0])?[0] != 0)
 }
-pub fn resolve_datum_col_rs(p: u64, e: u64, num_ok: bool, co: u64) -> Result<bool, SiftError> {
-    Ok(with_cols_host(co, |h| cols::run_datum_column_of(h, p, e))?
-        || plan_doc_column_rs(p, e, co)?
-        || plan_read_column_rs(p, e, num_ok, co)?
-        || cte::columns(&[4, p, co, e, 10, 0, 0, 0])?[0] != 0)
+pub fn resolve_datum_col_rs(
+    p: *mut c_void,
+    e: u64,
+    num_ok: bool,
+    co: *mut c_void,
+) -> Result<bool, SiftError> {
+    Ok(
+        with_cols_host(co, |h| cols::run_datum_column_of(h, u64_p(p), e))?
+            || plan_doc_column_rs(p, e, co)?
+            || plan_read_column_rs(p, e as usize as *mut c_void, num_ok, co)?
+            || cte::columns(&[4, u64_p(p), u64_p(co), e, 10, 0, 0, 0])?[0] != 0,
+    )
 }
 pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
     let flag = cte::columns(&[4, p, 0, e, 12, 0, 0, 0])?[0] as i64 as i32;
@@ -111,15 +151,15 @@ pub fn member_vatt_rs(p: u64, e: u64) -> Result<(i32, u32), SiftError> {
         return Ok((flag, BOOLOID));
     }
     let mut col = zero_col();
-    let cp = core::ptr::from_mut(&mut col) as usize as u64;
+    let cp = ptr::from_mut(&mut col).cast::<c_void>();
     if !with_cols_host(cp, |h| cols::run_member_of(h, p, e))? {
         return Ok((0, 0));
     }
-    let res = cte::columns(&[4, p, cp, 0, 11, 0, 0, 0])?;
+    let res = cte::columns(&[4, p, u64_p(cp), 0, 11, 0, 0, 0])?;
     Ok((res[0] as i64 as i32, res[1] as u32))
 }
 pub fn plan_json_vars_or_test_rs(
-    p: u64,
+    p: *mut c_void,
     e: u64,
     values: bool,
     is_test: bool,
@@ -127,34 +167,53 @@ pub fn plan_json_vars_or_test_rs(
     if e == 0 || checks::has_jsonb(e)? == 0 {
         return expressions::copy_node(pg_ptr(e)).map(ptr_u);
     }
-    with_cols_host(0, |h| cols::run_json_vars(h, p, e, values, is_test))
+    with_cols_host(ptr::null_mut::<c_void>(), |h| {
+        cols::run_json_vars(h, u64_p(p), e, values, is_test)
+    })
 }
-pub fn doc_nulls_as_presence_rs(p: u64, e: u64) -> Result<u64, SiftError> {
+pub fn doc_nulls_as_presence_rs(p: *mut c_void, e: u64) -> Result<u64, SiftError> {
     if e == 0 || checks::has_jsonb(e)? == 0 {
         return expressions::copy_node(pg_ptr(e)).map(ptr_u);
     }
     col_mut_rs(p, e, 2)
 }
-pub fn gen_raises_rs(aggs: u64) -> Result<bool, SiftError> {
-    with_cols_host(0, |h| cols::run_gen_raises(h, aggs))
+pub fn gen_raises_rs(aggs: *mut c_void) -> Result<bool, SiftError> {
+    with_cols_host(ptr::null_mut::<c_void>(), |h| {
+        cols::run_gen_raises(h, u64_p(aggs))
+    })
 }
-pub fn piped_keeps_fact_rs(p: u64) -> Result<bool, SiftError> {
-    with_cols_host(0, |h| cols::run_piped_keeps_fact(h, p))
+pub fn piped_keeps_fact_rs(p: *mut c_void) -> Result<bool, SiftError> {
+    with_cols_host(ptr::null_mut::<c_void>(), |h| {
+        cols::run_piped_keeps_fact(h, u64_p(p))
+    })
 }
-pub fn derived_col_rs(p: u64, e: u64, key: bool, co: u64) -> Result<bool, SiftError> {
-    Ok(e != 0 && with_cols_host(co, |h| cols::run_derived_col(h, p, e, key))?)
+pub fn derived_col_rs(
+    p: *mut c_void,
+    e: *mut c_void,
+    key: bool,
+    co: *mut c_void,
+) -> Result<bool, SiftError> {
+    Ok(!e.is_null() && with_cols_host(co, |h| cols::run_derived_col(h, u64_p(p), u64_p(e), key))?)
 }
-pub fn pg_derived_col_rs(p: u64, e: u64, key: bool, co: u64) -> Result<bool, SiftError> {
-    Ok(e != 0 && with_cols_host(co, |h| cols::run_pg_derived_col(h, p, e, key))?)
+pub fn pg_derived_col_rs(
+    p: *mut c_void,
+    e: *mut c_void,
+    key: bool,
+    co: *mut c_void,
+) -> Result<bool, SiftError> {
+    Ok(!e.is_null()
+        && with_cols_host(co, |h| cols::run_pg_derived_col(h, u64_p(p), u64_p(e), key))?)
 }
-pub fn single_refused_rs(p: u64) -> Result<(), SiftError> {
-    with_cols_host(0, |h| cols::run_single_refused(h, p))?;
+pub fn single_refused_rs(p: *mut c_void) -> Result<(), SiftError> {
+    with_cols_host(ptr::null_mut::<c_void>(), |h| {
+        cols::run_single_refused(h, u64_p(p))
+    })?;
     Ok(())
 }
-pub fn plan_rows_notnull_rs(p: u64) -> Result<u64, SiftError> {
-    let x = fd_get(p, FD_AP_XSEED);
-    let att = if fd_get(p, FD_AP_ELEM_REL) != 0
-        && x != 0
+pub fn plan_rows_notnull_rs(p: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let x = fd_ptr(p, FD_AP_XSEED);
+    let att = if !fd_ptr(p, FD_AP_ELEM_REL).is_null()
+        && !x.is_null()
         && fd_get(x, FD_EXT_UNNEST) != 0
         && fd_get(p, FD_AP_IS_TABLE) == 0
         && fd_get(x, FD_EXT_ELEM_LEFT) == 0
@@ -162,81 +221,77 @@ pub fn plan_rows_notnull_rs(p: u64) -> Result<u64, SiftError> {
         && fd_get(x, FD_EXT_ELEM_KEY) != 0
     {
         let eatt = fd_get(x, FD_EXT_ELEM_ATTNO) as usize;
-        let keys = fd_get(fd_get(p, FD_AP_INDEX), FD_IDXOPT_KEYS);
+        let keys = fd_ptr(fd_ptr(p, FD_AP_INDEX), FD_IDXOPT_KEYS);
         arr_get(keys, 4, eatt.saturating_sub(1) as u64, true) as i32
     } else {
         0
     };
     let pair_doc = fd_get(p, FD_AP_PAIR_DOC) as i32;
-    let mut nn = fd_get(fd_get(p, FD_AP_REL), FD_REL_NOTNULL);
+    let mut nn = fd_ptr(fd_ptr(p, FD_AP_REL), FD_REL_NOTNULL).cast::<PgNode>();
     if att > 0 || pair_doc > 0 {
-        nn = ptr_u(expressions::bitmap_copy(pg_ptr(nn))?);
+        nn = expressions::bitmap_copy(PgPtr::new(nn))?.raw;
     }
     if att > 0 {
-        nn = p_bms_add(nn, att)?;
+        nn = p_bms_add(nn, att)? as usize as *mut PgNode;
     }
     if pair_doc > 0 {
-        nn = p_bms_add(nn, pair_doc)?;
+        nn = p_bms_add(nn, pair_doc)? as usize as *mut PgNode;
     }
-    Ok(nn)
+    Ok(nn.cast())
 }
-pub fn plan_opfamily_rs(p: u64, att: i32) -> u32 {
+pub fn plan_opfamily_rs(p: *mut c_void, att: i32) -> u32 {
     if fd_get(p, FD_AP_IS_TABLE) != 0 {
-        let of = fd_get(fd_addr(p, FD_AP_SCH), FD_SCH_ATT_OPFAM);
+        let of = fd_ptr(fd_addr(p, FD_AP_SCH), FD_SCH_ATT_OPFAM);
         arr_get(of, 4, att as u64, false) as u32
     } else {
-        let of = fd_get(fd_get(p, FD_AP_INDEX), FD_IDXOPT_OPFAM);
+        let of = fd_ptr(fd_ptr(p, FD_AP_INDEX), FD_IDXOPT_OPFAM);
         arr_get(of, 4, (att - 1) as u64, false) as u32
     }
 }
-pub fn plan_table_rs(p: u64, relid: u32) -> Result<bool, SiftError> {
+pub fn plan_table_rs(p: *mut c_void, relid: u32) -> Result<bool, SiftError> {
     let ops = checks::store_ops(u64::from(relid), 1)?;
-    fd_set(p, FD_AP_OPS, ops)?;
-    let is_tab = ops != 0 && run::load_schema(p, u64::from(relid), 1)? != 0;
+    fd_set_ptr(p, FD_AP_OPS, ops)?;
+    let is_tab = !ops.is_null() && run::load_schema(p, u64::from(relid), 1)? != 0;
     fd_set(p, FD_AP_IS_TABLE, u64::from(is_tab))?;
     let sch = fd_addr(p, FD_AP_SCH);
-    let tab_att = fd_get(p, FD_AP_TAB_ATT);
-    if is_tab && tab_att != 0 {
+    let tab_att = fd_ptr(p, FD_AP_TAB_ATT);
+    if is_tab && !tab_att.is_null() {
         let own_natts = fd_get(sch, FD_SCH_NATTS) as i32;
         let own_atts = fd_get(sch, FD_SCH_ATTS);
-        let own_first = fd_get(sch, FD_SCH_ATT_FIRST);
-        let own_nleaves = fd_get(sch, FD_SCH_ATT_NLEAVES);
-        let own_opfam = fd_get(sch, FD_SCH_ATT_OPFAM);
-        let na = fd_get(fd_get(p, FD_AP_REL), FD_REL_MAXATT) as i32;
+        let own_first = fd_ptr(sch, FD_SCH_ATT_FIRST);
+        let own_nleaves = fd_ptr(sch, FD_SCH_ATT_NLEAVES);
+        let own_opfam = fd_ptr(sch, FD_SCH_ATT_OPFAM);
+        let na = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_MAXATT) as i32;
         let att_sz = expressions::store_sizes()? & 0xffff;
         let as_ptr = if own_atts != 0 {
-            expressions::alloc_zero((na.max(1) as u64) * att_sz)?
+            u64_p(expressions::alloc_zero((na.max(1) as u64) * att_sz)?)
         } else {
             0
         };
-        let (mut pf, mut pnl, mut pof) = (
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-        );
+        let (mut pf, mut pnl, mut pof) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         unsafe {
             remap_parent_schema_rs(
                 na,
                 own_natts,
-                tab_att as usize as *const i16,
-                own_first as usize as *const c_int,
-                own_nleaves as usize as *const c_int,
-                own_opfam as usize as *const u32,
+                tab_att.cast(),
+                own_first.cast(),
+                own_nleaves.cast(),
+                own_opfam.cast(),
                 &mut pf,
                 &mut pnl,
                 &mut pof,
             );
         }
-        fd_set(sch, FD_SCH_ATT_FIRST, pf as usize as u64)?;
-        fd_set(sch, FD_SCH_ATT_NLEAVES, pnl as usize as u64)?;
-        fd_set(sch, FD_SCH_ATT_OPFAM, pof as usize as u64)?;
+        fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf.cast::<c_void>())?;
+        fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl.cast::<c_void>())?;
+        fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof.cast::<c_void>())?;
         if as_ptr != 0 {
             for i in 1..=na {
                 let ta = arr_get(tab_att, 2, (i - 1) as u64, true) as i32;
                 if ta > 0 {
                     cte::columns(&[
                         8,
-                        p,
+                        u64_p(p),
                         2,
                         as_ptr,
                         own_atts,
@@ -261,25 +316,25 @@ pub fn plan_table_rs(p: u64, relid: u32) -> Result<bool, SiftError> {
         }
         cte::columns(&[
             8,
-            p,
+            u64_p(p),
             1,
             fd_get(sch, FD_SCH_LEAVES),
             fd_get(sch, FD_SCH_ATT_FIRST),
             fd_get(sch, FD_SCH_ATT_NLEAVES),
-            js,
+            u64_p(js),
             0,
         ])?;
     }
-    cte::columns(&[8, p, 4, u64::from(relid), 0, 0, 0, 0])?;
+    cte::columns(&[8, u64_p(p), 4, u64::from(relid), 0, 0, 0, 0])?;
     Ok(is_tab)
 }
-pub fn plan_index_rs(p: u64, irel: u64) -> Result<(), SiftError> {
+pub fn plan_index_rs(p: *mut c_void, irel: *mut c_void) -> Result<(), SiftError> {
     let colrel = expressions::index_relation(irel)?;
-    fd_set(p, FD_AP_COLREL, colrel)?;
-    if colrel != 0 {
+    fd_set_ptr(p, FD_AP_COLREL, colrel)?;
+    if !colrel.is_null() {
         cte::columns(&[
             8,
-            p,
+            u64_p(p),
             1,
             fd_get(colrel, FD_COLREL_SCHEMA),
             fd_get(colrel, FD_COLREL_FIRST),
@@ -289,30 +344,30 @@ pub fn plan_index_rs(p: u64, irel: u64) -> Result<(), SiftError> {
         ])?;
     }
     let irid = expressions::relation_oid(irel)?;
-    let ops = if colrel != 0 && fd_get(colrel, FD_COLREL_STALE) != 0 {
-        0
+    let ops = if !colrel.is_null() && fd_get(colrel, FD_COLREL_STALE) != 0 {
+        ptr::null_mut::<c_void>()
     } else {
         checks::store_ops(irid, 0)?
     };
-    fd_set(p, FD_AP_OPS, ops)?;
-    if ops != 0 && run::load_schema(p, irid, 0)? == 0 {
-        fd_set(p, FD_AP_OPS, 0)?;
+    fd_set_ptr(p, FD_AP_OPS, ops)?;
+    if !ops.is_null() && run::load_schema(p, irid, 0)? == 0 {
+        fd_set_ptr(p, FD_AP_OPS, ptr::null_mut::<c_void>())?;
     }
-    cte::columns(&[8, p, 5, irel, 0, 0, 0, 0])?;
+    cte::columns(&[8, u64_p(p), 5, u64_p(irel), 0, 0, 0, 0])?;
     Ok(())
 }
-pub fn read_numeric_path_rs(p: u64, e: u64, co: u64) -> Result<bool, SiftError> {
+pub fn read_numeric_path_rs(p: *mut c_void, e: u64, co: *mut c_void) -> Result<bool, SiftError> {
     let np = fd_get(p, FD_AP_NUM_PATHS) != 0 && (expressions::json_features(p)? & 8) != 0;
     if !np || e == 0 || expressions::expression_info(pg_ptr(e))?[0] as u32 != NUMERICOID {
         return Ok(false);
     }
-    let ex = if fd_get(p, FD_AP_COLREL) == 0 {
+    let ex = if fd_ptr(p, FD_AP_COLREL).is_null() {
         e
     } else {
         col_mut_rs(p, e, 0)?
     };
-    if cte::columns(&[4, p, co, ex, 2, 1, 0, 0])?[0] != 0 {
+    if cte::columns(&[4, u64_p(p), u64_p(co), ex, 2, 1, 0, 0])?[0] != 0 {
         return Ok(true);
     }
-    Ok(cte::columns(&[4, p, co, e, 4, 1, 0, 0])?[0] != 0)
+    Ok(cte::columns(&[4, u64_p(p), u64_p(co), e, 4, 1, 0, 0])?[0] != 0)
 }

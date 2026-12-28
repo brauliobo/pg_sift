@@ -1,15 +1,15 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
-use super::{p2u, u2p};
+use super::u2p;
 use crate::plan::host::client as ap_host;
+use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::{
-    SiftApArgs, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags,
-    read,
+    SiftApArgs, fd_addr, fd_batch, fd_get, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::read_fields;
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char, c_void};
+use core::ptr;
 use sift_host::SiftError;
 pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
     match ty {
@@ -21,7 +21,7 @@ pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
 pub fn path_whole_sub(p: *const c_void, mode: u64) -> Result<u64, SiftError> {
     let ap = pg::unique_subpath(p.cast_mut())?;
     if !ap.is_null() {
-        return Ok(p2u(ap));
+        return Ok((ap) as usize as u64);
     }
     let pt = node_tags(p, false).3;
     Ok(match pt {
@@ -62,20 +62,20 @@ pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
         _ => 0,
     }
 }
-pub fn expression_type(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
+pub fn expression_type(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
     let ap = crate::plan::host::pg::expression_info(p)?;
     Ok([ap.ty, ap.typmod as u64, ap.collation, 0])
 }
-pub fn variable(a: u64) -> Result<[u64; 4], SiftError> {
+pub fn variable(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     Ok([
         read::var_no(a) | ((read::var_attno(a) & 0xffff_ffff) << 32),
         read::var_type(a) | (read::var_levelsup(a) << 32),
         (read::var_typmod(a) & 0xffff_ffff) | (read::var_collid(a) << 32),
-        u64::from(read::var_nulling(a) != 0),
+        u64::from(!read::var_nulling(a).is_null()),
     ])
 }
-pub fn constant(a: u64) -> Result<[u64; 4], SiftError> {
+pub fn constant(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let ty = read::const_type(a);
     let nl = read::const_isnull(a);
     let val = read::const_value(a);
@@ -90,40 +90,47 @@ pub fn constant(a: u64) -> Result<[u64; 4], SiftError> {
         0,
     ])
 }
-pub fn operator(a: u64) -> Result<[u64; 4], SiftError> {
+pub fn operator(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let on = read::op_no(a);
     let ic = read::op_inputcollid(a);
-    let args = read::op_args(a);
-    let len = list_length(u2p(args).cast());
+    let args = read::op_args(a).cast::<c_void>();
+    let len = list_length(args.cast());
     let a0 = if len >= 1 {
-        list_ptr(u2p(args).cast(), 0)
+        list_ptr(args.cast(), 0).cast::<c_void>()
     } else {
-        0
+        ptr::null_mut::<c_void>()
     };
     let a1 = if len >= 2 {
-        list_ptr(u2p(args).cast(), 1)
+        list_ptr(args.cast(), 1).cast::<c_void>()
     } else {
-        0
+        ptr::null_mut::<c_void>()
     };
-    Ok([on, (len & 0xFFFF_FFFF) | (ic << 32), a0, a1])
+    Ok([
+        on,
+        (len & 0xFFFF_FFFF) | (ic << 32),
+        (a0) as usize as u64,
+        (a1) as usize as u64,
+    ])
 }
-pub fn function(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    read_fields!(
-        p,
-        fid = FD_FUNCEXPR_FUNCID,
-        va = FD_FUNCEXPR_FUNCVARIADIC,
-        args = FD_FUNCEXPR_ARGS
-    );
-    let len = list_length(u2p(args).cast());
-    let a0 = if args != 0 {
-        list_ptr(u2p(args).cast(), 0)
+pub fn function(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let fid = fd_get(p, FD_FUNCEXPR_FUNCID);
+    let va = fd_get(p, FD_FUNCEXPR_FUNCVARIADIC);
+    let args = fd_ptr(p, FD_FUNCEXPR_ARGS);
+    let len = list_length(args.cast());
+    let a0 = if !args.is_null() {
+        list_ptr(args.cast(), 0).cast::<c_void>()
     } else {
-        0
+        ptr::null_mut::<c_void>()
     };
-    Ok([fid | (u64::from(va != 0) << 32), len, args, a0])
+    Ok([
+        fid | (u64::from(va != 0) << 32),
+        len,
+        (args) as usize as u64,
+        (a0) as usize as u64,
+    ])
 }
-pub fn parameter(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+pub fn parameter(a: u64, b: *mut c_void) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
     let [pk, pid, pty, pco] = if a != 0 {
         fd_batch(
@@ -138,8 +145,8 @@ pub fn parameter(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     } else {
         [0; 4]
     };
-    let [narg, nir] = if b != 0 {
-        fd_batch(u2p(b), [FD_NULLTEST_ARG, FD_NULLTEST_ARGISROW])
+    let [narg, nir] = if !b.is_null() {
+        fd_batch(b, [FD_NULLTEST_ARG, FD_NULLTEST_ARGISROW])
     } else {
         [0; 2]
     };
@@ -154,56 +161,54 @@ pub fn parameter(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
         nir,
     ])
 }
-pub fn case_expr(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    read_fields!(
-        p,
-        args = FD_CASEEXPR_ARGS,
-        arg = FD_CASEEXPR_ARG,
-        def = FD_CASEEXPR_DEFRESULT,
-        ct = FD_CASEEXPR_CASETYPE,
-        cc = FD_CASEEXPR_CASECOLLID
-    );
+pub fn case_expr(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let args = fd_get(p, FD_CASEEXPR_ARGS);
+    let arg = fd_get(p, FD_CASEEXPR_ARG);
+    let def = fd_get(p, FD_CASEEXPR_DEFRESULT);
+    let ct = fd_get(p, FD_CASEEXPR_CASETYPE);
+    let cc = fd_get(p, FD_CASEEXPR_CASECOLLID);
     Ok([args, arg, def, ct | (cc << 32)])
 }
-pub fn case_when(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [ce, cr] = if a != 0 {
+pub fn case_when(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let [ce, cr] = if !a.is_null() {
         fd_batch(p, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT])
     } else {
         [0; 2]
     };
-    let [rl, rr] = if b != 0 {
-        fd_batch(u2p(b), [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS])
+    let [rl, rr] = if !b.is_null() {
+        fd_batch(b, [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS])
     } else {
         [0; 2]
     };
     Ok([ce, cr, rl, rr])
 }
-pub fn placeholder(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [ex, lvl] = fd_batch(p, [FD_PLACEHOLDERVAR_PHEXPR, FD_PLACEHOLDERVAR_PHLEVELSUP]);
-    let ev = if b != 0 {
-        let ap = pg::placeholder_eval(u2p(b), p)?;
-        p2u(ap)
+pub fn placeholder(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let ex = fd_get(p, FD_PLACEHOLDERVAR_PHEXPR);
+    let lvl = fd_get(p, FD_PLACEHOLDERVAR_PHLEVELSUP);
+    let ev = if !b.is_null() {
+        let ap = pg::placeholder_eval(b, p)?;
+        ap
     } else {
-        0
+        ptr::null_mut::<c_void>()
     };
-    Ok([ex, lvl, ev, 0])
+    Ok([ex, lvl, (ev) as usize as u64, 0])
 }
-pub fn operator_info(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+pub fn operator_info(a: u64, b: *mut c_void) -> Result<[u64; 4], SiftError> {
     let ap = pg::operator_info(a)?;
     let (oc, cm, st) = (ap.function, ap.commutator, ap.strict);
-    let in_opf = if b != 0 {
-        let ap = pg::in_family(a, b)?;
+    let in_opf = if !b.is_null() {
+        let ap = pg::in_family(a, (b) as usize as u64)?;
         ap
     } else {
         0
     };
     Ok([oc, cm, st, in_opf])
 }
-pub fn target(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
+pub fn target(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
     Ok(fd_batch(
         p,
         [
@@ -214,25 +219,30 @@ pub fn target(a: u64) -> Result<[u64; 4], SiftError> {
         ],
     ))
 }
-pub fn sort_group(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
+pub fn sort_group(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], SiftError> {
+    let p = a;
     let ap = pg::sort_expression(p, u2p(b))?;
-    let ex = p2u(ap);
+    let ex = ap;
     let ap = pg::sort_tle(p, u2p(b))?;
-    let tle = p2u(ap);
-    let [so, rf] = fd_batch(
-        p,
-        [
-            FD_SORTGROUPCLAUSE_SORTOP,
-            FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
-        ],
-    );
+    let tle = ap;
+    let so = fd_get(p, FD_SORTGROUPCLAUSE_SORTOP) as usize as *mut c_void;
+    let rf = fd_get(p, FD_SORTGROUPCLAUSE_TLESORTGROUPREF) as usize as *mut c_void;
     Ok([ex, tle, so, rf])
 }
 pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
-    let [cmd, ha, hw, hs, hsl, hm, hdo, rm] = fd_batch(p, JOIN_QUERY_FLAGS_FIELDS);
-    let [lopt, rt, tl, jt] = fd_batch(p, JOIN_QUERY_CLAUSES_FIELDS);
+    let cmd = fd_get(p, FD_QUERY_COMMANDTYPE);
+    let ha = fd_get(p, FD_QUERY_HASAGGS);
+    let hw = fd_get(p, FD_QUERY_HASWINDOWFUNCS);
+    let hs = fd_get(p, FD_QUERY_HASTARGETSRFS);
+    let hsl = fd_get(p, FD_QUERY_HASSUBLINKS);
+    let hm = fd_get(p, FD_QUERY_HASMODIFYINGCTE);
+    let hdo = fd_get(p, FD_QUERY_HASDISTINCTON);
+    let rm = fd_get(p, FD_QUERY_ROWMARKS);
+    let lopt = fd_get(p, FD_QUERY_LIMITOPTION);
+    let rt = fd_get(p, FD_QUERY_RTABLE);
+    let tl = fd_get(p, FD_QUERY_TARGETLIST);
+    let jt = fd_get(p, FD_QUERY_JOINTREE);
     Ok([
         cmd | (u64::from(ha != 0) << 8)
             | (u64::from(hw != 0) << 9)
@@ -271,42 +281,51 @@ pub fn query_limits(a: u64) -> Result<[u64; 4], SiftError> {
         ],
     ))
 }
-pub fn query_tree(a: u64) -> Result<[u64; 4], SiftError> {
+pub fn query_tree(a: u64) -> Result<[*mut c_void; 4], SiftError> {
     let p = u2p(a);
-    let [ct, jt] = fd_batch(p, [FD_QUERY_CTELIST, FD_QUERY_JOINTREE]);
-    let [fl, ql] = if jt != 0 {
-        fd_batch(u2p(jt), [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS])
+    let ct = fd_ptr(p, FD_QUERY_CTELIST);
+    let jt = fd_ptr(p, FD_QUERY_JOINTREE);
+    let [fl, ql] = if !jt.is_null() {
+        fd_batch(jt, [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS])
     } else {
         [0; 2]
     };
-    Ok([ct, fl, ql, 0])
+    Ok([
+        ct,
+        fl as usize as *mut c_void,
+        ql as usize as *mut c_void,
+        ptr::null_mut::<c_void>(),
+    ])
 }
-pub fn set_operation(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    read_fields!(
-        p,
-        sop = FD_SETOPERATIONSTMT_OP,
-        all = FD_SETOPERATIONSTMT_ALL,
-        l = FD_SETOPERATIONSTMT_LARG,
-        r = FD_SETOPERATIONSTMT_RARG
-    );
+pub fn set_operation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let sop = fd_get(p, FD_SETOPERATIONSTMT_OP);
+    let all = fd_get(p, FD_SETOPERATIONSTMT_ALL);
+    let l = fd_get(p, FD_SETOPERATIONSTMT_LARG);
+    let r = fd_get(p, FD_SETOPERATIONSTMT_RARG);
     Ok([u64::from(sop == 1 && all != 0), l, r, 0])
 }
-pub fn cte(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [cq, cn] = fd_batch(p, [FD_COMMONTABLEEXPR_CTEQUERY, FD_COMMONTABLEEXPR_CTENAME]);
-    let eq = if b != 0 && cn != 0 {
-        unsafe {
-            CStr::from_ptr(u2p(cn).cast::<c_char>()) == CStr::from_ptr(u2p(b).cast::<c_char>())
-        }
+pub fn cte(a: *mut c_void, b: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let cq = fd_get(p, FD_COMMONTABLEEXPR_CTEQUERY);
+    let cn = fd_ptr(p, FD_COMMONTABLEEXPR_CTENAME);
+    let eq = if !b.is_null() && !cn.is_null() {
+        unsafe { CStr::from_ptr(cn.cast::<c_char>()) == CStr::from_ptr(b.cast::<c_char>()) }
     } else {
         false
     };
     Ok([cq, u64::from(eq), 0, 0])
 }
-pub fn restriction(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [cl, cj, hj, mop, ipd, pc, icl, cr] = fd_batch(p, JOIN_RESTRICTION_FIELDS);
+pub fn restriction(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let cl = fd_get(p, FD_RESTRICTINFO_CLAUSE);
+    let cj = fd_get(p, FD_RESTRICTINFO_CAN_JOIN);
+    let hj = fd_get(p, FD_RESTRICTINFO_HASHJOINOPERATOR);
+    let mop = fd_get(p, FD_RESTRICTINFO_MERGEOPFAMILIES);
+    let ipd = fd_get(p, FD_RESTRICTINFO_IS_PUSHED_DOWN);
+    let pc = fd_get(p, FD_RESTRICTINFO_PSEUDOCONSTANT);
+    let icl = fd_get(p, FD_RESTRICTINFO_IS_CLONE);
+    let cr = fd_get(p, FD_RESTRICTINFO_CLAUSE_RELIDS);
     let rr = fd_get(p, FD_RESTRICTINFO_REQUIRED_RELIDS);
     let rpd = if b != 0 {
         let ap = pg::pushed_down(p, u2p(b))?;
@@ -326,14 +345,11 @@ pub fn restriction(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
         rr,
     ])
 }
-pub fn restriction_relids(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    read_fields!(
-        p,
-        or = FD_RESTRICTINFO_OUTER_RELIDS,
-        lr = FD_RESTRICTINFO_LEFT_RELIDS,
-        rr = FD_RESTRICTINFO_RIGHT_RELIDS
-    );
+pub fn restriction_relids(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let or = fd_get(p, FD_RESTRICTINFO_OUTER_RELIDS);
+    let lr = fd_get(p, FD_RESTRICTINFO_LEFT_RELIDS);
+    let rr = fd_get(p, FD_RESTRICTINFO_RIGHT_RELIDS);
     let o3 = fd_get(
         p,
         if b == 1 {
@@ -346,9 +362,15 @@ pub fn restriction_relids(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     );
     Ok([or, lr, rr, o3])
 }
-pub fn equivalence(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [hc, hv, bk, co, ms, opf, src] = fd_batch(p, EQUIVALENCE_FIELDS);
+pub fn equivalence(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let hc = fd_get(p, FD_EQUIVALENCECLASS_EC_HAS_CONST);
+    let hv = fd_get(p, FD_EQUIVALENCECLASS_EC_HAS_VOLATILE);
+    let bk = fd_get(p, FD_EQUIVALENCECLASS_EC_BROKEN);
+    let co = fd_get(p, FD_EQUIVALENCECLASS_EC_COLLATION);
+    let ms = fd_get(p, FD_EQUIVALENCECLASS_EC_MEMBERS);
+    let opf = fd_get(p, FD_EQUIVALENCECLASS_EC_OPFAMILIES);
+    let src = fd_get(p, FD_EQUIVALENCECLASS_EC_SOURCES);
     Ok([
         u64::from(hc != 0) | (u64::from(hv != 0) << 1) | (u64::from(bk != 0) << 2) | (co << 32),
         ms,
@@ -356,28 +378,20 @@ pub fn equivalence(a: u64) -> Result<[u64; 4], SiftError> {
         src,
     ])
 }
-pub fn member(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [ex, ic] = fd_batch(
-        p,
-        [
-            FD_EQUIVALENCEMEMBER_EM_EXPR,
-            FD_EQUIVALENCEMEMBER_EM_IS_CHILD,
-        ],
-    );
+pub fn member(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let ex = fd_get(p, FD_EQUIVALENCEMEMBER_EM_EXPR);
+    let ic = fd_get(p, FD_EQUIVALENCEMEMBER_EM_IS_CHILD);
     Ok([ex, ic, 0, 0])
 }
-pub fn planner(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    read_fields!(
-        p,
-        pr = FD_PLANNERINFO_PARSE,
-        par = FD_PLANNERINFO_PARENT_ROOT,
-        sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-        hl = FD_PLANNERINFO_HASLATERALRTES,
-        hpc = FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS,
-        qsl = FD_PLANNERINFO_QUAL_SECURITY_LEVEL
-    );
+pub fn planner(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let pr = fd_get(p, FD_PLANNERINFO_PARSE);
+    let par = fd_get(p, FD_PLANNERINFO_PARENT_ROOT);
+    let sz = fd_get(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
+    let hl = fd_get(p, FD_PLANNERINFO_HASLATERALRTES);
+    let hpc = fd_get(p, FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS);
+    let qsl = fd_get(p, FD_PLANNERINFO_QUAL_SECURITY_LEVEL);
     Ok([
         pr,
         par,
@@ -385,8 +399,8 @@ pub fn planner(a: u64) -> Result<[u64; 4], SiftError> {
         u64::from(hl != 0) | (u64::from(hpc != 0) << 1) | (u64::from(qsl > 0) << 2),
     ])
 }
-pub fn planner_relids(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
+pub fn planner_relids(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
     Ok(fd_batch(
         p,
         [
@@ -397,8 +411,8 @@ pub fn planner_relids(a: u64) -> Result<[u64; 4], SiftError> {
         ],
     ))
 }
-pub fn planner_costs(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
+pub fn planner_costs(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
     Ok(fd_batch(
         p,
         [
@@ -409,76 +423,90 @@ pub fn planner_costs(a: u64) -> Result<[u64; 4], SiftError> {
         ],
     ))
 }
-pub fn planner_keys(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
+pub fn planner_keys(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
     Ok(fd_batch(p, PLANNER_KEYS_FIELDS))
 }
-pub fn planner_params(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
+pub fn planner_params(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
     Ok(fd_batch(p, PLANNER_PARAMS_FIELDS))
 }
-pub fn planner_relation(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let mut out = [0u64; 4];
-    let [sra, srte, sz] = fd_batch(p, REL_ARRAYS_FIELDS);
+pub fn planner_relation(a: *mut c_void, b: u64) -> Result<[*mut c_void; 4], SiftError> {
+    let p = a;
+    let mut out = [ptr::null_mut::<c_void>(); 4];
+    let sra = fd_ptr(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY);
+    let srte = fd_ptr(p, FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
+    let sz = fd_get(p, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
     let bi = b as i32;
     if bi >= 0 && bi < sz as i32 {
-        out[0] = ap_host::arr_rw(u2p(sra), 8, b, false, 0);
-        out[1] = if srte != 0 {
-            ap_host::arr_rw(u2p(srte), 8, b, false, 0)
+        out[0] = ap_host::arr_rw(sra, 8, b, false, 0) as usize as *mut c_void;
+        out[1] = if !srte.is_null() {
+            ap_host::arr_rw(srte, 8, b, false, 0) as usize as *mut c_void
         } else {
-            0
+            ptr::null_mut::<c_void>()
         };
     };
     Ok(out)
 }
-pub fn relation(a: u64) -> Result<[u64; 4], SiftError> {
+pub fn relation(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let rok = read::relopt_reloptkind(a);
     let ctp = read::relopt_cheapest_total_path(a);
     Ok([
         rok | (read::relopt_rtekind(a) << 8)
-            | (u64::from(read::relopt_lateral_relids(a) != 0) << 16)
-            | (u64::from(ctp != 0) << 17)
-            | (u64::from(read::path_param(ctp) != 0) << 18)
+            | (u64::from(!read::relopt_lateral_relids(a).is_null()) << 16)
+            | (u64::from(!ctp.is_null()) << 17)
+            | (u64::from(!read::path_param(ctp).is_null()) << 18)
             | (read::relopt_parallel(a) << 19)
             | (u64::from(matches!(rok, 2 | 3)) << 20)
             | (read::relopt_relid(a) << 32),
-        read::relopt_relids(a),
-        read::relopt_baserestrictinfo(a),
-        read::target_exprs(read::relopt_reltarget(a)),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_RELIDS),
+        crate::plan::host::client::fd_get(
+            a,
+            crate::plan::host::fields::FD_RELOPTINFO_BASERESTRICTINFO,
+        ),
+        crate::plan::host::client::fd_get(
+            read::relopt_reltarget(a),
+            crate::plan::host::fields::FD_PATHTARGET_EXPRS,
+        ),
     ])
 }
-pub fn relation_size(a: u64) -> Result<[u64; 4], SiftError> {
+pub fn relation_size(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     let other = matches!(read::relopt_reloptkind(a), 2 | 3);
     Ok([
         read::relopt_rows(a),
         read::relopt_tuples(a),
         read::target_width(read::relopt_reltarget(a)),
         if other {
-            read::relopt_top_parent_relids(a)
+            (read::relopt_top_parent_relids(a)) as usize as u64
         } else {
-            read::relopt_relids(a)
+            crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_RELIDS)
         },
     ])
 }
-pub fn relation_paths(a: u64) -> Result<[u64; 4], SiftError> {
+pub fn relation_paths(a: *mut c_void) -> Result<[u64; 4], SiftError> {
     Ok([
-        read::relopt_pathlist(a),
-        read::relopt_partial_paths(a),
-        read::relopt_cheapest_total_path(a),
-        read::relopt_joininfo(a),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_PATHLIST),
+        crate::plan::join::pg::u64_p(crate::plan::host::client::read::relopt_partial_paths(a)),
+        crate::plan::host::client::fd_get(
+            a,
+            crate::plan::host::fields::FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
+        ),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_RELOPTINFO_JOININFO),
     ])
 }
-pub fn relation_subquery(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
+pub fn relation_subquery(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let p = a;
     Ok(fd_batch(p, REL_SUBQUERY_FIELDS))
 }
-pub fn relation_partitions(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [pr, tp, av, rt] = fd_batch(p, REL_PARTITIONS_FIELDS);
+pub fn relation_partitions(a: *mut c_void, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = a;
+    let pr = fd_ptr(p, FD_RELOPTINFO_PART_RELS);
+    let tp = fd_get(p, FD_RELOPTINFO_ROOT_PARENT);
+    let av = fd_get(p, FD_RELOPTINFO_ALLVISFRAC);
+    let rt = fd_get(p, FD_RELOPTINFO_RELTARGET);
     Ok([
-        if b > 0 && pr != 0 {
-            ap_host::arr_rw(u2p(pr), 8, b - 1, false, 0)
+        if b > 0 && !pr.is_null() {
+            ap_host::arr_rw(pr, 8, b - 1, false, 0)
         } else {
             0
         },
@@ -487,41 +515,6 @@ pub fn relation_partitions(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
         rt,
     ])
 }
-const JOIN_QUERY_FLAGS_FIELDS: [u16; 8] = [
-    FD_QUERY_COMMANDTYPE,
-    FD_QUERY_HASAGGS,
-    FD_QUERY_HASWINDOWFUNCS,
-    FD_QUERY_HASTARGETSRFS,
-    FD_QUERY_HASSUBLINKS,
-    FD_QUERY_HASMODIFYINGCTE,
-    FD_QUERY_HASDISTINCTON,
-    FD_QUERY_ROWMARKS,
-];
-const JOIN_QUERY_CLAUSES_FIELDS: [u16; 4] = [
-    FD_QUERY_LIMITOPTION,
-    FD_QUERY_RTABLE,
-    FD_QUERY_TARGETLIST,
-    FD_QUERY_JOINTREE,
-];
-const JOIN_RESTRICTION_FIELDS: [u16; 8] = [
-    FD_RESTRICTINFO_CLAUSE,
-    FD_RESTRICTINFO_CAN_JOIN,
-    FD_RESTRICTINFO_HASHJOINOPERATOR,
-    FD_RESTRICTINFO_MERGEOPFAMILIES,
-    FD_RESTRICTINFO_IS_PUSHED_DOWN,
-    FD_RESTRICTINFO_PSEUDOCONSTANT,
-    FD_RESTRICTINFO_IS_CLONE,
-    FD_RESTRICTINFO_CLAUSE_RELIDS,
-];
-const EQUIVALENCE_FIELDS: [u16; 7] = [
-    FD_EQUIVALENCECLASS_EC_HAS_CONST,
-    FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
-    FD_EQUIVALENCECLASS_EC_BROKEN,
-    FD_EQUIVALENCECLASS_EC_COLLATION,
-    FD_EQUIVALENCECLASS_EC_MEMBERS,
-    FD_EQUIVALENCECLASS_EC_OPFAMILIES,
-    FD_EQUIVALENCECLASS_EC_SOURCES,
-];
 const PLANNER_KEYS_FIELDS: [u16; 4] = [
     FD_PLANNERINFO_WINDOW_PATHKEYS,
     FD_PLANNERINFO_DISTINCT_PATHKEYS,
@@ -534,20 +527,9 @@ const PLANNER_PARAMS_FIELDS: [u16; 4] = [
     FD_PLANNERINFO_INIT_PLANS,
     FD_PLANNERINFO_CTE_PLAN_IDS,
 ];
-const REL_ARRAYS_FIELDS: [u16; 3] = [
-    FD_PLANNERINFO_SIMPLE_REL_ARRAY,
-    FD_PLANNERINFO_SIMPLE_RTE_ARRAY,
-    FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-];
 const REL_SUBQUERY_FIELDS: [u16; 4] = [
     FD_RELOPTINFO_SUBROOT,
     FD_RELOPTINFO_LATERAL_RELIDS,
     FD_RELOPTINFO_INDEXLIST,
     FD_RELOPTINFO_LIVE_PARTS,
-];
-const REL_PARTITIONS_FIELDS: [u16; 4] = [
-    FD_RELOPTINFO_PART_RELS,
-    FD_RELOPTINFO_ROOT_PARENT,
-    FD_RELOPTINFO_ALLVISFRAC,
-    FD_RELOPTINFO_RELTARGET,
 ];

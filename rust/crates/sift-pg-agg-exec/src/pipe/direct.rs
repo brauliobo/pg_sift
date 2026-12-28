@@ -182,30 +182,45 @@ pub(super) unsafe fn clause_bind_all(
         })
     }
 }
-pub(super) unsafe fn gate_op(
+pub(super) unsafe fn gate_raise(pipe: *mut CSiftAggPipe, column: i32) -> Result<(), SiftError> {
+    unsafe {
+        let p = &*pipe;
+        let g = &*p.gate;
+        c_try(|| {
+            let f: unsafe extern "C" fn(*const c_void, c_int) = fn_ptr(g.raise);
+            f(g.raise_arg, column);
+        })
+    }
+}
+pub(super) unsafe fn gate_raise_expression(
     pipe: *mut CSiftAggPipe,
     arg: *mut c_void,
-    column: i32,
-    operation: u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let p = &*pipe;
         let g = &*p.gate;
-        c_try(|| match operation {
-            1 => {
-                let f: unsafe extern "C" fn(*const c_void, c_int) = fn_ptr(g.raise);
-                f(g.raise_arg, column);
-            }
-            2 => {
-                let f: unsafe extern "C" fn(*const c_void, *mut c_void, *mut c_void) =
-                    fn_ptr(g.raise_jexpr);
-                f(g.raise_arg, pipe.cast(), arg);
-            }
-            3 => sift_cb_raise_ed(g.late_row, false),
-            _ => sift_cb_raise_ed(g.exists_err, false),
+        c_try(|| {
+            let f: unsafe extern "C" fn(*const c_void, *mut c_void, *mut c_void) =
+                fn_ptr(g.raise_jexpr);
+            f(g.raise_arg, pipe.cast(), arg);
         })
     }
 }
+pub(super) unsafe fn gate_raise_late_row(pipe: *mut CSiftAggPipe) -> Result<(), SiftError> {
+    unsafe {
+        let p = &*pipe;
+        let g = &*p.gate;
+        c_try(|| sift_cb_raise_ed(g.late_row, false))
+    }
+}
+pub(super) unsafe fn gate_raise_exists(pipe: *mut CSiftAggPipe) -> Result<(), SiftError> {
+    unsafe {
+        let p = &*pipe;
+        let g = &*p.gate;
+        c_try(|| sift_cb_raise_ed(g.exists_err, false))
+    }
+}
+
 pub(super) unsafe fn derive_row_begin(key: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let ke = &mut *key.cast::<CSiftAggKeyExpr>();

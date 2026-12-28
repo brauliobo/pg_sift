@@ -336,10 +336,7 @@ fn chain_ops_trail_placement_and_trackers() {
     );
     assert_eq!((upd.min_xid, upd.max_xid), (400, 700));
     assert_eq!(chain::cddir_entry_flags_of_batch(0, 0), 1);
-    assert_eq!(
-        chain::cddir_entry_flags_of_batch(0, SIFT_CDPG_LEAVES),
-        0
-    );
+    assert_eq!(chain::cddir_entry_flags_of_batch(0, SIFT_CDPG_LEAVES), 0);
     assert_eq!(
         chain::cddir_plan_add_mode(true, false, 10),
         DirAddMode::UnpublishedInPlace
@@ -355,12 +352,8 @@ fn chain_ops_trail_placement_and_trackers() {
     assert_eq!(chain::cddir_cow_xid_bounds(20, 90, 30, 50), (20, 90));
     assert_eq!(chain::cd_page_append_room(SIFT_CDPG_SEALED, 100), 0);
     assert!(chain::cd_page_append_room(0, 100) > 0);
-    assert!(chain::disk_new_page_use_data_alloc(
-        true, 1024, 5, false
-    ));
-    assert!(!chain::disk_new_page_use_data_alloc(
-        false, 1024, 99, false
-    ));
+    assert!(chain::disk_new_page_use_data_alloc(true, 1024, 5, false));
+    assert!(!chain::disk_new_page_use_data_alloc(false, 1024, 99, false));
     assert_eq!(
         chain::view_tail_find_index(&[10, 20, 30], Some(1), 20),
         Some(1)
@@ -419,14 +412,8 @@ fn chain_ops_trail_placement_and_trackers() {
     let mut dup_placed = [placed[0], placed[0]];
     let (dup2, _) = chain::resolve_placed_rows(&want, &mut dup_placed);
     assert!(dup2);
-    assert!(chain::all_gens_present_sorted(
-        &[2, 5],
-        &[1, 2, 3, 5, 9]
-    ));
-    assert!(!chain::all_gens_present_sorted(
-        &[2, 6],
-        &[1, 2, 3, 5, 9]
-    ));
+    assert!(chain::all_gens_present_sorted(&[2, 5], &[1, 2, 3, 5, 9]));
+    assert!(!chain::all_gens_present_sorted(&[2, 6], &[1, 2, 3, 5, 9]));
 
     let mut remap = TidRemapMap::new();
     assert_eq!(remap.resolve(100), 100);

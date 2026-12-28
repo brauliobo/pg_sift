@@ -6,7 +6,7 @@ use crate::plan::scope::lookup_map::map_each::{
     const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node, map_key_safe,
     map_prepare_cands, map_slot_passes_quals,
 };
-use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, p2u, scope_pg_call, u2p};
+use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, scope_pg_call, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -69,9 +69,12 @@ fn find_in_expr_list(
     list: *const c_void,
     target: *const c_void,
 ) -> Result<Option<c_int>, SiftError> {
-    let len = list_len(p2u(list))?;
+    let len = list_len((list.cast_mut()) as usize as u64)?;
     for i in 0..len {
-        if expr_eq(list_nth(p2u(list), i)?, p2u(target))? {
+        if expr_eq(
+            list_nth((list.cast_mut()) as usize as u64, i)? as usize as *mut c_void,
+            target.cast_mut(),
+        )? {
             return Ok(Some(i));
         }
     }
@@ -83,11 +86,14 @@ pub unsafe fn sift_agg_scope_map_each_group(p: *mut CScopePlan, g: *mut c_void) 
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
-        if !plan.spec.map_each || !expr_hashable_det(p2u(g))? || !map_key_safe(p, g, true)? {
+        if !plan.spec.map_each || !expr_hashable_det(g)? || !map_key_safe(p, g, true)? {
             return Ok(());
         }
         if find_in_expr_list(plan.map_out_exprs, g)?.is_none() {
-            plan.map_out_exprs = u2p(lappend(p2u(plan.map_out_exprs), p2u(g))?);
+            plan.map_out_exprs = u2p(lappend(
+                (plan.map_out_exprs) as usize as u64,
+                (g) as usize as u64,
+            )?);
             plan.spec.nmap_groups += 1;
         }
         ok = true;
@@ -109,7 +115,10 @@ pub unsafe fn sift_agg_scope_map_each_out_col(p: *mut CScopePlan, n: *mut c_void
             return Ok(());
         }
         if plan.spec.nmap_active == 1 && map_key_safe(p, n, true)? {
-            plan.map_out_exprs = u2p(lappend(p2u(plan.map_out_exprs), p2u(n))?);
+            plan.map_out_exprs = u2p(lappend(
+                (plan.map_out_exprs) as usize as u64,
+                (n) as usize as u64,
+            )?);
             col = plan.spec.nmap_groups;
             plan.spec.nmap_groups += 1;
         }
@@ -143,7 +152,10 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
                 for i in 0..nactive {
                     let m = i32::from(plan.spec.map_slots[i]);
                     let row = map_eval_slot_row(&*p, m)?;
-                    plan.spec.map_slot_vals = u2p(lappend(p2u(plan.spec.map_slot_vals), p2u(row))?);
+                    plan.spec.map_slot_vals = u2p(lappend(
+                        (plan.spec.map_slot_vals) as usize as u64,
+                        (row) as usize as u64,
+                    )?);
                 }
             }
             let mut static_inj = plan.spec.nmap_groups > 0;
@@ -153,10 +165,12 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
                     if !static_inj {
                         break;
                     }
-                    let ri = list_nth(p2u(plan.spec.map_slot_vals), i as c_int)?;
+                    let ri = list_nth((plan.spec.map_slot_vals) as usize as u64, i as c_int)?
+                        as usize as *mut c_void;
                     for j in 0..i {
-                        let rj = list_nth(p2u(plan.spec.map_slot_vals), j as c_int)?;
-                        if const_lists_equal(u2p(ri), u2p(rj))? {
+                        let rj = list_nth((plan.spec.map_slot_vals) as usize as u64, j as c_int)?
+                            as usize as *mut c_void;
+                        if const_lists_equal(ri, rj)? {
                             static_inj = false;
                             break 'outer;
                         }
@@ -232,10 +246,10 @@ fn eval_map_bin_filter_rec(
         3 | 4 => {
             let is_and = kind == 3;
             let mut acc = if is_and { 31 } else { 0 };
-            let len = list_len(p2u(args))?;
+            let len = list_len((args.cast_mut()) as usize as u64)?;
             for i in 0..len {
-                let sub = list_nth(p2u(args), i)?;
-                let Some(bm) = eval_map_bin_filter_rec(p, u2p(sub))? else {
+                let sub = list_nth((args.cast_mut()) as usize as u64, i)? as usize as *mut c_void;
+                let Some(bm) = eval_map_bin_filter_rec(p, sub)? else {
                     return Ok(None);
                 };
                 acc = if is_and { acc & bm } else { acc | bm };

@@ -1,10 +1,18 @@
-use crate::abi::core_args::{SiftCoreBArgs, cb_sql_stream};
+use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::vec::CSiftBatchSel;
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::guard::opt_slice;
 use crate::host::{sift_agg_input_bind, sift_col_nan_numeric, sift_rs_stream_build_spec};
 use crate::pg::externs::sift_host_pg_mcxt_delete;
+use crate::pipe::sql_host::{
+    stream_advance, stream_average_datum, stream_begin_fifo, stream_begin_run, stream_close_source,
+    stream_end_fifo, stream_enter_context, stream_explain, stream_fifo_next, stream_filter_batch,
+    stream_key_datum, stream_next_batch, stream_numeric_average_datum, stream_open_context,
+    stream_open_source, stream_private_list, stream_put_row, stream_raise_date_bin,
+    stream_rescan_fifo, stream_scaled_sum_datum, stream_state, stream_target_entry,
+    stream_wide_sum_datum,
+};
 use crate::pipe::stream_plan::StreamPlanCxRs;
 use crate::pipe::stream_step::{
     CSiftStreamBatch, CSiftStreamExec, CSiftStreamGroup, sift_stream_free,
@@ -31,15 +39,6 @@ pub const PRIV_AGGS: usize = 3;
 pub const PRIV_QUALS: usize = 5;
 const VEC_ALIGN: usize = 64;
 use crate::consts::VEC_PAD;
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum StreamExecOp {
-    ExecBeginStart = 59,
-    ExecStepFifo = 60,
-    ExecEndRescanExplain = 61,
-    FeedNextFilter = 62,
-    EmitAndDatum = 63,
-}
 /// C-ABI mirror of `SiftAggStreamSpec` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -109,7 +108,7 @@ fn get_stream_rs(node: *mut c_void) -> Result<*mut StreamStateRs, SiftError> {
         u0: 0,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut a)?;
+    stream_state(&mut a)?;
     Ok(a.p1.cast::<StreamStateRs>())
 }
 pub unsafe extern "C" fn sift_stream_feed_next_rs(
@@ -125,7 +124,7 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
             u0: 1,
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(StreamExecOp::FeedNextFilter as u32, &mut na)?;
+        stream_next_batch(&mut na)?;
         if !na.b0 {
             return Ok(());
         }
@@ -163,7 +162,7 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
                     u1: u64::from(st),
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(StreamExecOp::FeedNextFilter as u32, &mut ra)?;
+                stream_raise_date_bin(&mut ra)?;
             }
             *fd.binvec.add(k) = *src_v;
             (*fd.binvec.add(k)).data = (*fd.binout.add(k)).cast::<c_void>();
@@ -180,7 +179,7 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
                 u0: 3,
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(StreamExecOp::FeedNextFilter as u32, &mut fa)?;
+            stream_filter_batch(&mut fa)?;
         }
         *out = CSiftStreamBatch {
             n: fd.b.n,
@@ -257,7 +256,7 @@ fn stream_agg_datum_rs(
                     i1: i64::from(cv.scale),
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(StreamExecOp::EmitAndDatum as u32, &mut ca)?;
+                stream_wide_sum_datum(&mut ca)?;
                 Ok(Some(ca.u0))
             }
             StreamDatumPlan::NumericAvg => {
@@ -278,7 +277,7 @@ fn stream_agg_datum_rs(
                         u0: 4,
                         ..SiftCoreBArgs::default()
                     };
-                    cb_sql_stream(StreamExecOp::EmitAndDatum as u32, &mut ca)?;
+                    stream_numeric_average_datum(&mut ca)?;
                     Ok(Some(ca.u0))
                 } else {
                     let mut ca = SiftCoreBArgs {
@@ -289,7 +288,7 @@ fn stream_agg_datum_rs(
                         i1: i64::from(cv.scale),
                         ..SiftCoreBArgs::default()
                     };
-                    cb_sql_stream(StreamExecOp::EmitAndDatum as u32, &mut ca)?;
+                    stream_average_datum(&mut ca)?;
                     Ok(Some(ca.u0))
                 }
             }
@@ -303,7 +302,7 @@ fn stream_agg_datum_rs(
                     i1: i64::from(cv.scale),
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(StreamExecOp::EmitAndDatum as u32, &mut ca)?;
+                stream_scaled_sum_datum(&mut ca)?;
                 Ok(Some(ca.u0))
             }
             StreamDatumPlan::IntKeyMinMax(iv) => {
@@ -316,7 +315,7 @@ fn stream_agg_datum_rs(
                     i0: iv,
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(StreamExecOp::EmitAndDatum as u32, &mut ca)?;
+                stream_key_datum(&mut ca)?;
                 Ok(Some(ca.u0))
             }
         }
@@ -330,7 +329,7 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
             u0: 1,
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(StreamExecOp::EmitAndDatum as u32, &mut sw)?;
+        stream_enter_context(&mut sw)?;
         let old_mcxt = sw.p0;
         let gr = &*g;
         let n = st.n_tlist.max(0) as usize;
@@ -375,7 +374,7 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
             b0: build_res.is_ok(),
             ..SiftCoreBArgs::default()
         };
-        let put_res = cb_sql_stream(StreamExecOp::EmitAndDatum as u32, &mut put);
+        let put_res = stream_put_row(&mut put);
         build_res?;
         put_res?;
         st.groups += 1;
@@ -394,7 +393,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
             u0: 1,
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut info)?;
+        stream_private_list(&mut info)?;
         let qcx = info.p0;
         let priv_list = info.p1;
         let st = pg_alloc_in::<StreamStateRs>(qcx, 1, 0, true)?;
@@ -419,7 +418,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
             u0: 2,
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut set)?;
+        stream_begin_fifo(&mut set)?;
         let nkeys = ast.list_len(keys)?;
         let naggs = ast.list_len(aggs)?;
         for i in 0..nt {
@@ -429,7 +428,7 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
                 u0: 5,
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut te_a)?;
+            stream_target_entry(&mut te_a)?;
             let expr = te_a.p0 as usize as u64;
             let is_agg = te_a.b0;
             let (list, len) = if is_agg { (aggs, naggs) } else { (keys, nkeys) };
@@ -464,7 +463,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         b0: is_tbl,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut op_a)?;
+    stream_open_context(&mut op_a)?;
     st.cx = op_a.p0;
     let estate = op_a.p1;
     let old_mcxt = op_a.p2;
@@ -499,7 +498,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         u1: old_mcxt as usize as u64,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut fin)?;
+    stream_open_source(&mut fin)?;
     st.src = fin.p0;
     let filters = fin.p1;
     unsafe {
@@ -547,7 +546,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
             u1: old_mcxt as usize as u64,
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(StreamExecOp::ExecBeginStart as u32, &mut init_se)?;
+        stream_begin_run(&mut init_se)?;
         st.run = r;
         st.groups = 0;
         st.started = true;
@@ -568,7 +567,7 @@ pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut c_void) -> *mut c_void {
                 b0: false,
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(StreamExecOp::ExecStepFifo as u32, &mut ga)?;
+            stream_fifo_next(&mut ga)?;
             if !ga.p0.is_null() || st.done {
                 out = ga.p0;
                 return Ok(());
@@ -579,13 +578,16 @@ pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut c_void) -> *mut c_void {
                 b0: true,
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(StreamExecOp::ExecStepFifo as u32, &mut sa)?;
+            stream_advance(&mut sa)?;
             st.done = !sa.b0;
         }
     });
     out
 }
-unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftError> {
+unsafe fn stream_release_rs(
+    node: *mut c_void,
+    finish: fn(&mut SiftCoreBArgs) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     let st_ptr = get_stream_rs(node)?;
     if st_ptr.is_null() {
         return Ok(());
@@ -603,7 +605,7 @@ unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftErro
             u0: 1,
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(StreamExecOp::ExecEndRescanExplain as u32, &mut ca)?;
+        stream_close_source(&mut ca)?;
     }
     if !st.cx.is_null() {
         unsafe { sift_pg_base::host_result!(sift_host_pg_mcxt_delete(st.cx.cast())) }?;
@@ -616,16 +618,15 @@ unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftErro
     let mut a2 = SiftCoreBArgs {
         p0: node,
         p1: (&raw mut st.fifo).cast::<c_void>(),
-        u0: kind,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(StreamExecOp::ExecEndRescanExplain as u32, &mut a2)
+    finish(&mut a2)
 }
 pub unsafe extern "C" fn sift_stream_end_rs(node: *mut c_void) {
-    pg_run_void(|| unsafe { stream_release_rs(node, 2) });
+    pg_run_void(|| unsafe { stream_release_rs(node, |a| stream_end_fifo(a)) });
 }
 pub unsafe extern "C" fn sift_stream_rescan_rs(node: *mut c_void) {
-    pg_run_void(|| unsafe { stream_release_rs(node, 3) });
+    pg_run_void(|| unsafe { stream_release_rs(node, |a| stream_rescan_fifo(a)) });
 }
 pub unsafe extern "C" fn sift_stream_explain_rs(
     node: *mut c_void,
@@ -642,6 +643,6 @@ pub unsafe extern "C" fn sift_stream_explain_rs(
             b0: st.started,
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(StreamExecOp::ExecEndRescanExplain as u32, &mut a)
+        stream_explain(&mut a)
     });
 }

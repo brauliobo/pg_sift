@@ -1,35 +1,60 @@
 use crate::guard::call_host;
+use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::externs;
 type Ptr = *mut c_void;
 type LeafOutput = [u64; 8];
 
+pub(super) trait HostWord {
+    fn word(self) -> u64;
+}
+impl HostWord for u64 {
+    fn word(self) -> u64 {
+        self
+    }
+}
+impl<T> HostWord for *const T {
+    fn word(self) -> u64 {
+        self.expose_provenance() as u64
+    }
+}
+impl<T> HostWord for *mut T {
+    fn word(self) -> u64 {
+        self.expose_provenance() as u64
+    }
+}
+
 macro_rules! leaf {
-    ($ffi:ident($($arg:ident: $ty:ty),*) $(, $err:ident)?; $($name:ident -> $result:ty = |$out:ident| $value:expr);*) => {
+    ($ffi:ident($($arg:ident: $ty:ident),*) $(, $err:ident)?; $($name:ident -> $result:ty = |$out:ident| $value:expr);*) => {
         unsafe extern "C" {
             pub(super) fn $ffi($($arg: $ty,)* out: *mut u64 $(, $err: *mut SiftErrBuf)?) -> SiftStatus;
         }
         leaf!(@wrap ($ffi, ($($arg: $ty),*) $(, $err)?) $($name -> $result = |$out| $value);*);
     };
+    (@accept u64) => { impl HostWord };
+    (@accept $ty:ident) => { $ty };
+    (@pass $arg:ident u64) => { $arg.word() };
+    (@pass $arg:ident $ty:ident) => { $arg };
     (@wrap $spec:tt $($name:ident -> $result:ty = |$out:ident| $value:expr);*) => {
         $(leaf!(@one $spec $name -> $result = |$out| $value);)*
     };
-    (@one ($ffi:ident, ($($arg:ident: $ty:ty),*), $err:ident) $name:ident -> $result:ty = |$out:ident| $value:expr) => {
+    (@one ($ffi:ident, ($($arg:ident: $ty:ident),*), $err:ident) $name:ident -> $result:ty = |$out:ident| $value:expr) => {
         #[inline(never)]
-        pub(super) fn $name($($arg: $ty),*) -> Result<$result, SiftError> {
+        pub(super) fn $name($($arg: leaf!(@accept $ty)),*) -> Result<$result, SiftError> {
             let mut $out = [0u64; 8];
             call_host(|$err| unsafe {
-                $ffi($($arg,)* $out.as_mut_ptr(), $err)
+                $ffi($(leaf!(@pass $arg $ty),)* $out.as_mut_ptr(), $err)
             })?;
             Ok($value)
         }
     };
-    (@one ($ffi:ident, ($($arg:ident: $ty:ty),*)) $name:ident -> $result:ty = |$out:ident| $value:expr) => {
+    (@one ($ffi:ident, ($($arg:ident: $ty:ident),*)) $name:ident -> $result:ty = |$out:ident| $value:expr) => {
         #[inline]
-        pub(super) fn $name($($arg: $ty),*) -> Result<$result, SiftError> {
+        pub(super) fn $name($($arg: leaf!(@accept $ty)),*) -> Result<$result, SiftError> {
             let mut $out = [0u64; 8];
-            let _st = unsafe { $ffi($($arg,)* $out.as_mut_ptr()) };
+            let _st = unsafe { $ffi($(leaf!(@pass $arg $ty),)* $out.as_mut_ptr()) };
             Ok($value)
         }
     };
@@ -41,19 +66,19 @@ leaf!(sift_ile_append_int(arg0: Ptr, arg1: u64), err; append_int_ptr -> Ptr = |o
 leaf!(sift_ile_append_oid(arg0: Ptr, arg1: u64), err; append_oid_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_array(arg0: u64), err; array_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_array_items(arg0: Ptr), err; array_items_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_attname(arg0: Ptr, arg1: u64); attname -> u64 = |out| out[0]);
+leaf!(sift_ile_attname(arg0: Ptr, arg1: u64); attname -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_attributes(arg0: Ptr, arg1: u64, arg2: Ptr), err; attributes_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_atttype(arg0: u64, arg1: u64), err; atttype_raw -> LeafOutput = |out| out);
 leaf!(
-    sift_ile_bind(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: Ptr), err;
+    sift_ile_bind(arg0: u64, arg1: Ptr, arg2: u64, arg3: u64, arg4: u64, arg5: Ptr, arg6: Ptr), err;
     bind -> u64 = |out| out[0];
     bind_bool -> bool = |out| out[0] != 0
 );
 leaf!(sift_ile_bitmap(arg0: u64, arg1: u64, arg2: u64), err; bitmap_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_body(arg0: Ptr), err; body_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_boolean(arg0: u64, arg1: Ptr), err; boolean_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_bytes(arg0: u64), err; bytes_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_callback(arg0: u64, arg1: u64), err; callback -> u64 = |out| out[0]);
+leaf!(sift_ile_bytes(arg0: Ptr), err; bytes_raw -> LeafOutput = |out| out);
+leaf!(sift_ile_callback(arg0: Ptr, arg1: Ptr), err; callback -> u64 = |out| out[0]);
 leaf!(sift_ile_card(arg0: Ptr, arg1: u64); card_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_catalog(), err; catalog_raw -> LeafOutput = |out| out);
 leaf!(
@@ -68,7 +93,7 @@ leaf!(
     change_ptr -> Ptr = |out| out[0] as Ptr
 );
 leaf!(
-    sift_ile_checked(arg0: u64, arg1: u64, arg2: Ptr, arg3: u64, arg4: Ptr), err;
+    sift_ile_checked(arg0: u64, arg1: Ptr, arg2: Ptr, arg3: Ptr, arg4: Ptr), err;
     checked -> u64 = |out| out[0];
     checked_bool -> bool = |out| out[0] != 0;
     checked_ptr -> Ptr = |out| out[0] as Ptr;
@@ -96,20 +121,20 @@ leaf!(
 );
 leaf!(sift_ile_constants(); constants_raw -> LeafOutput = |out| out);
 leaf!(
-    sift_ile_copy_index(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
+    sift_ile_copy_index(arg0: u64, arg1: u64, arg2: u64, arg3: Ptr, arg4: u64), err;
     copy_index_ptr -> Ptr = |out| out[0] as Ptr;
     copy_index_raw -> LeafOutput = |out| out
 );
 leaf!(sift_ile_copy_list(arg0: Ptr), err; copy_list_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_cost(arg0: Ptr, arg1: u64, arg2: u64, arg3: u64); cost -> u64 = |out| out[0]);
 leaf!(sift_ile_cost_params(); cost_params_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_current(); current -> u64 = |out| out[0]);
+leaf!(sift_ile_current(); current -> Ptr = |out| out[0] as Ptr);
 leaf!(
     sift_ile_custom_scan(arg0: Ptr, arg1: Ptr, arg2: Ptr, arg3: Ptr, arg4: Ptr, arg5: u64, arg6: u64), err;
     custom_scan_ptr -> Ptr = |out| out[0] as Ptr
 );
 leaf!(
-    sift_ile_custom_state(arg0: u64, arg1: u64, arg2: Ptr), err;
+    sift_ile_custom_state(arg0: Ptr, arg1: u64, arg2: Ptr), err;
     custom_state -> u64 = |out| out[0];
     custom_state_ptr -> Ptr = |out| out[0] as Ptr;
     custom_state_raw -> LeafOutput = |out| out
@@ -120,7 +145,7 @@ leaf!(
     distinct -> u64 = |out| out[0];
     distinct_f64 -> f64 = |out| f64::from_bits(out[0])
 );
-leaf!(sift_ile_eligible(arg0: u64, arg1: u64, arg2: u64), err; eligible_bool -> bool = |out| out[0] != 0);
+leaf!(sift_ile_eligible(arg0: u64, arg1: Ptr, arg2: Ptr), err; eligible_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_equivalence(arg0: Ptr); equivalence_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_explain(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
@@ -130,7 +155,7 @@ leaf!(
     explain_raw -> LeafOutput = |out| out
 );
 leaf!(
-    sift_ile_expression(arg0: u64, arg1: u64, arg2: u64), err;
+    sift_ile_expression(arg0: Ptr, arg1: u64, arg2: u64), err;
     expression -> u64 = |out| out[0];
     expression_bool -> bool = |out| out[0] != 0;
     expression_ptr -> Ptr = |out| out[0] as Ptr;
@@ -148,7 +173,7 @@ leaf!(sift_ile_guc(arg0: u64, arg1: u64), err; guc -> u64 = |out| out[0]; guc_bo
 leaf!(sift_ile_hash(arg0: Ptr); hash -> u64 = |out| out[0]);
 leaf!(sift_ile_having(arg0: Ptr); having_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(
-    sift_ile_hooks(arg0: u64, arg1: Ptr, arg2: u64, arg3: Ptr, arg4: u64, arg5: Ptr), err;
+    sift_ile_hooks(arg0: u64, arg1: Ptr, arg2: u64, arg3: Ptr, arg4: Ptr, arg5: Ptr), err;
     hooks -> u64 = |out| out[0]
 );
 leaf!(sift_ile_index_info(arg0: Ptr); index_info_raw -> LeafOutput = |out| out);
@@ -173,10 +198,10 @@ leaf!(
 );
 leaf!(sift_ile_json_key(arg0: Ptr), err; json_key_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_json_literal(arg0: Ptr, arg1: Ptr); json_literal_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_json_value(arg0: Ptr, arg1: u64, arg2: Ptr), err; json_value_bool -> bool = |out| out[0] != 0);
+leaf!(sift_ile_json_value(arg0: Ptr, arg1: Ptr, arg2: Ptr), err; json_value_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_json_vars(arg0: Ptr), err; json_vars_raw -> LeafOutput = |out| out);
 leaf!(
-    sift_ile_jsonpath(arg0: u64, arg1: u64, arg2: Ptr, arg3: Ptr), err;
+    sift_ile_jsonpath(arg0: u64, arg1: Ptr, arg2: Ptr, arg3: Ptr), err;
     jsonpath -> u64 = |out| out[0];
     jsonpath_bool -> bool = |out| out[0] != 0;
     jsonpath_raw -> LeafOutput = |out| out
@@ -187,7 +212,7 @@ leaf!(
     literal_raw -> LeafOutput = |out| out
 );
 leaf!(
-    sift_ile_make(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, arg8: u64), err;
+    sift_ile_make(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: Ptr, arg7: u64, arg8: Ptr), err;
     make -> u64 = |out| out[0];
     make_ptr -> Ptr = |out| out[0] as Ptr;
     make_raw -> LeafOutput = |out| out
@@ -216,18 +241,18 @@ leaf!(
 );
 leaf!(sift_ile_opname(arg0: u64), err; opname_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(
-    sift_ile_owned(arg0: u64, arg1: Ptr, arg2: u64, arg3: u64), err;
+    sift_ile_owned(arg0: Ptr, arg1: Ptr, arg2: Ptr, arg3: u64), err;
     owned -> u64 = |out| out[0];
     owned_ptr -> Ptr = |out| out[0] as Ptr
 );
 leaf!(sift_ile_packed(arg0: u64), err; packed_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_param(arg0: Ptr, arg1: u64, arg2: u64), err; param_raw -> LeafOutput = |out| out);
+leaf!(sift_ile_param(arg0: Ptr, arg1: Ptr, arg2: Ptr), err; param_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_parameter(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
     parameter_ptr -> Ptr = |out| out[0] as Ptr
 );
 leaf!(
-    sift_ile_partition(arg0: u64, arg1: u64);
+    sift_ile_partition(arg0: Ptr, arg1: u64);
     partition_ptr -> Ptr = |out| out[0] as Ptr;
     partition_raw -> LeafOutput = |out| out
 );
@@ -246,7 +271,7 @@ leaf!(sift_ile_predicate(arg0: u64, arg1: u64, arg2: u64), err; predicate_bool -
 leaf!(sift_ile_private(arg0: Ptr, arg1: Ptr), err; private_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_query_children(arg0: Ptr), err; query_children_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(
-    sift_ile_rank(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
+    sift_ile_rank(arg0: u64, arg1: Ptr, arg2: Ptr, arg3: u64, arg4: u64), err;
     rank_bool -> bool = |out| out[0] != 0;
     rank_ptr -> Ptr = |out| out[0] as Ptr
 );
@@ -276,7 +301,7 @@ leaf!(
 );
 leaf!(sift_ile_rte(arg0: Ptr, arg1: u64); rte -> u64 = |out| out[0]; rte_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(
-    sift_ile_scan_cost(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: u64), err;
+    sift_ile_scan_cost(arg0: u64, arg1: u64, arg2: Ptr, arg3: u64, arg4: u64, arg5: u64, arg6: u64), err;
     scan_cost -> u64 = |out| out[0];
     scan_cost_bool -> bool = |out| out[0] != 0;
     scan_cost_f64 -> f64 = |out| f64::from_bits(out[0]);
@@ -291,14 +316,14 @@ leaf!(sift_ile_set_cost(arg0: Ptr, arg1: u64, arg2: u64); set_cost -> u64 = |out
 leaf!(sift_ile_set_int(arg0: Ptr, arg1: u64, arg2: u64); set_int -> u64 = |out| out[0]);
 leaf!(sift_ile_setting(arg0: u64, arg1: u64, arg2: Ptr, arg3: Ptr), err; setting_bool -> bool = |out| out[0] != 0);
 leaf!(
-    sift_ile_slot(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: Ptr, arg5: u64), err;
+    sift_ile_slot(arg0: u64, arg1: Ptr, arg2: u64, arg3: Ptr, arg4: Ptr, arg5: u64), err;
     slot -> u64 = |out| out[0];
     slot_bool -> bool = |out| out[0] != 0;
     slot_ptr -> Ptr = |out| out[0] as Ptr;
     slot_raw -> LeafOutput = |out| out
 );
 leaf!(
-    sift_ile_state(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
+    sift_ile_state(arg0: Ptr, arg1: u64, arg2: u64, arg3: Ptr, arg4: u64), err;
     state -> u64 = |out| out[0];
     state_ptr -> Ptr = |out| out[0] as Ptr;
     state_raw -> LeafOutput = |out| out
@@ -318,7 +343,7 @@ leaf!(
 );
 leaf!(sift_ile_string(arg0: Ptr), err; string_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_string_value(arg0: Ptr); string_value_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_subtransaction(arg0: u64, arg1: Ptr), err; subtransaction_bool -> bool = |out| out[0] != 0);
+leaf!(sift_ile_subtransaction(arg0: Ptr, arg1: Ptr), err; subtransaction_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_superset(arg0: u64, arg1: Ptr, arg2: Ptr), err; superset -> u64 = |out| out[0]);
 leaf!(sift_ile_switch(arg0: Ptr); switch_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_text(arg0: Ptr), err; text_ptr -> Ptr = |out| out[0] as Ptr);
@@ -332,7 +357,7 @@ leaf!(
     type_info_bool -> bool = |out| out[0] != 0
 );
 leaf!(
-    sift_ile_unpack(arg0: u64, arg1: u64, arg2: u64, arg3: u64), err;
+    sift_ile_unpack(arg0: u64, arg1: Ptr, arg2: Ptr, arg3: u64), err;
     unpack -> u64 = |out| out[0];
     unpack_ptr -> Ptr = |out| out[0] as Ptr
 );
@@ -353,7 +378,7 @@ leaf!(sift_ile_var_att(arg0: Ptr, arg1: u64); var_att -> u64 = |out| out[0]);
 leaf!(sift_ile_varnos(arg0: Ptr, arg1: Ptr), err; varnos_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_vars(arg0: Ptr), err; vars -> u64 = |out| out[0]; vars_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(
-    sift_ile_visibility(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, arg8: u64, arg9: Ptr), err;
+    sift_ile_visibility(arg0: u64, arg1: u64, arg2: Ptr, arg3: Ptr, arg4: Ptr, arg5: Ptr, arg6: Ptr, arg7: u64, arg8: u64, arg9: Ptr), err;
     visibility -> u64 = |out| out[0];
     visibility_bool -> bool = |out| out[0] != 0;
     visibility_raw -> LeafOutput = |out| out
@@ -376,10 +401,10 @@ scalar!(examine_rtes() -> u64, sift_ile_examine_rtes() -> u64, |flags| flags);
 scalar!(skip_subqueries() -> u64, sift_ile_skip_subqueries() -> u64, |flags| flags);
 scalar!(skip_join_aliases() -> u64, sift_ile_skip_join_aliases() -> u64, |flags| flags);
 scalar!(levels_up(node: u64) -> u64, sift_ile_levels_up(node as Ptr => *const c_void) -> u32, |n| u64::from(n));
-scalar!(nulling_rels(node: u64) -> u64, sift_ile_nulling_rels(node as Ptr => *const c_void) -> *const c_void, |p| p as u64);
+scalar!(nulling_rels(node: u64) -> u64, sift_ile_nulling_rels(node as Ptr => *const c_void) -> *const c_void, |p| u64_p(p));
 scalar!(rebase_var(node: u64) -> u64, sift_ile_rebase_var(node as Ptr => Ptr) -> (), |_done| 0);
 scalar!(rte_alias(node: u64) -> Ptr, sift_ile_rte_alias(node as Ptr => *const c_void) -> *const core::ffi::c_char, |p| p as Ptr);
 
 pub(super) fn clamp_rows(rows: f64) -> f64 {
-    unsafe { sift_pg_base::pg::externs::clamp_row_est(rows) }
+    unsafe { externs::clamp_row_est(rows) }
 }

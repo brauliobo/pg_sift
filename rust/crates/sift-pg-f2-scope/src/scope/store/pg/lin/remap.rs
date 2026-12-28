@@ -1,14 +1,20 @@
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::SiftScopeMetaC;
+use crate::f2::scope::store::common;
 use crate::host::{p_list_free, p_list_len, p_list_nth_oid};
 use crate::scope::store::abi::CExtVec;
+use crate::scope::store::lineage::api;
 use crate::scope::store::lineage::handoff::CSiftHandoffAffPart;
 use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftHandoffRemap};
+use crate::scope::store::pg::access;
 use crate::scope::store::pg::lin::*;
 use crate::scope::store::pg::part_manifest::{sift_pg_part_blocks, sift_pg_part_open};
+use crate::scope::store::pg::reads;
+use crate::scope::store::pg::storage;
 use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
 use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::slot_rt;
 use crate::scope::store::types::CGenMap;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -16,6 +22,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard;
 pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     old: *const SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
@@ -34,9 +41,9 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         let mut retired_set = [0u64; 135]; // SiftU64Set (1080 bytes)
         let mut added_set = [0u64; 135];
         crate::try_status!(host_try_copy(err, || {
-            crate::scope::store::slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
+            slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
             for a in 0..naff {
-                crate::scope::store::slot_rt::sift_f2s_gen_map_put(
+                slot_rt::sift_f2s_gen_map_put(
                     &mut part_to_aff,
                     (*aff.add(a as usize)).part_id + 1,
                     a,
@@ -45,14 +52,14 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         }));
         let d = &*diff;
         crate::try_status!({
-            crate::scope::store::pg::storage::sift_f2s_pg_u64set_init(
+            storage::sift_f2s_pg_u64set_init(
                 retired_set.as_mut_ptr().cast(),
                 u64::from(d.nretired.max(4)),
                 err,
             )
         });
         crate::try_status!({
-            crate::scope::store::pg::storage::sift_f2s_pg_u64set_init(
+            storage::sift_f2s_pg_u64set_init(
                 added_set.as_mut_ptr().cast(),
                 u64::from(d.nadded.max(4)),
                 err,
@@ -60,7 +67,7 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         });
         for i in 0..d.nretired as usize {
             crate::try_status!({
-                crate::scope::store::pg::storage::sift_f2s_pg_u64set_add(
+                storage::sift_f2s_pg_u64set_add(
                     retired_set.as_mut_ptr().cast(),
                     *d.retired.add(i),
                     err,
@@ -68,14 +75,14 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
             });
         }
         for i in 0..d.nadded as usize {
-            crate::try_status!(crate::scope::store::pg::storage::sift_f2s_pg_u64set_add(
+            crate::try_status!(storage::sift_f2s_pg_u64set_add(
                 added_set.as_mut_ptr().cast(),
                 (*d.added.add(i)).part_gen,
                 err,
             ));
         }
         let st3 = host_try_copy(err, || {
-            *ok_out = crate::scope::store::lineage::api::sift_f2s_lineage_plan_remap(
+            *ok_out = api::sift_f2s_lineage_plan_remap(
                 old.cast(),
                 diff,
                 log.cast(),
@@ -96,14 +103,8 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         if !part_to_aff.val_arr.is_null() {
             sift_host_free(part_to_aff.val_arr);
         }
-        let _ = crate::scope::store::pg::storage::sift_f2s_pg_u64set_free(
-            retired_set.as_mut_ptr().cast(),
-            err,
-        );
-        let _ = crate::scope::store::pg::storage::sift_f2s_pg_u64set_free(
-            added_set.as_mut_ptr().cast(),
-            err,
-        );
+        let _ = storage::sift_f2s_pg_u64set_free(retired_set.as_mut_ptr().cast(), err);
+        let _ = storage::sift_f2s_pg_u64set_free(added_set.as_mut_ptr().cast(), err);
         st3
     }
 }
@@ -118,23 +119,21 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
         crate::try_status!(host_try_copy(err, || {
             oids = crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null());
         }));
-        let n = p_list_len(oids as usize as u64);
+        let n = p_list_len(oids.cast());
         let arr = if n > 0 {
-            let p =
-                crate::f2::scope::store::common::host_alloc_cur(n * size_of::<u32>(), false, err)
-                    .cast::<u32>();
+            let p = common::host_alloc_cur(n * size_of::<u32>(), false, err).cast::<u32>();
             if p.is_null() {
-                p_list_free(oids as usize as u64);
+                p_list_free(oids.cast());
                 return SiftStatus::ErrOom;
             }
             for i in 0..n {
-                *p.add(i) = p_list_nth_oid(oids as usize as u64, i);
+                *p.add(i) = p_list_nth_oid(oids.cast(), i);
             }
             p
         } else {
             ptr::null_mut()
         };
-        p_list_free(oids as usize as u64);
+        p_list_free(oids.cast());
         *oids_out = arr;
         *n_out = n as i32;
         SiftStatus::Ok
@@ -146,13 +145,9 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut pa_p1 = core::ptr::null_mut();
+    let mut pa_p1 = ptr::null_mut();
     crate::try_status!(unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_relation_get_index_predicate(
-            derived,
-            &raw mut pa_p1,
-            err,
-        )
+        storage::sift_f2s_pg_relation_get_index_predicate(derived, &raw mut pa_p1, err)
     });
     let pp = pa_p1;
     if scope_pred.is_null() {
@@ -165,12 +160,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     }
     let mut a1_u1: u64 = 0;
     let st1 = unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_predicate_implied_by(
-            pp,
-            scope_pred.cast_mut(),
-            &raw mut a1_u1,
-            err,
-        )
+        storage::sift_f2s_pg_predicate_implied_by(pp, scope_pred.cast_mut(), &raw mut a1_u1, err)
     };
     if st1 != SiftStatus::Ok || a1_u1 == 0 {
         *ok_out = false;
@@ -178,12 +168,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     }
     let mut a2_u1: u64 = 0;
     let st2 = unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_predicate_implied_by(
-            scope_pred.cast_mut(),
-            pp,
-            &raw mut a2_u1,
-            err,
-        )
+        storage::sift_f2s_pg_predicate_implied_by(scope_pred.cast_mut(), pp, &raw mut a2_u1, err)
     };
     *ok_out = st2 == SiftStatus::Ok && a2_u1 != 0;
     st2
@@ -202,46 +187,38 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         *ok_out = false;
         let specs = {
             ({
-                let mut result_p1 = core::ptr::null_mut();
-                crate::scope::store::pg::reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(
+                let mut result_p1 = ptr::null_mut();
+                reads::sift_f2s_pg_scope_specs_w6a_validate_index_shape(
                     index.cast(),
                     &raw mut result_p1,
                 )
             }) as usize as *const ScopeSpecsPrefix
         };
-        let mut ea_p1 = core::ptr::null_mut();
-        crate::try_status!(
-            crate::scope::store::pg::storage::sift_f2s_pg_relation_get_index_expressions(
-                index.cast(),
-                &raw mut ea_p1,
-                err,
-            )
-        );
+        let mut ea_p1 = ptr::null_mut();
+        crate::try_status!(storage::sift_f2s_pg_relation_get_index_expressions(
+            index.cast(),
+            &raw mut ea_p1,
+            err,
+        ));
         let exprs = ea_p1;
-        let mut pa_p1 = core::ptr::null_mut();
-        crate::try_status!(
-            crate::scope::store::pg::storage::sift_f2s_pg_relation_get_index_predicate(
-                index.cast(),
-                &raw mut pa_p1,
-                err,
-            )
-        );
+        let mut pa_p1 = ptr::null_mut();
+        crate::try_status!(storage::sift_f2s_pg_relation_get_index_predicate(
+            index.cast(),
+            &raw mut pa_p1,
+            err,
+        ));
         let pred = pa_p1;
         let nkey =
-            crate::scope::store::pg::reads::sift_f2s_pg_index_relation_get_number_of_key_attributes(
-                index.cast(),
-            ) as i32;
+            reads::sift_f2s_pg_index_relation_get_number_of_key_attributes(index.cast()) as i32;
         let pairs = sift_scope_am_pairs(index);
         let mut pred_ok = true;
         if !pred.is_null() {
             let mut pok_u1: u64 = 0;
-            crate::try_status!(
-                crate::scope::store::pg::storage::sift_f2s_pg_derived_predicate_ok(
-                    pred,
-                    &raw mut pok_u1,
-                    err
-                )
-            );
+            crate::try_status!(storage::sift_f2s_pg_derived_predicate_ok(
+                pred,
+                &raw mut pok_u1,
+                err
+            ));
             pred_ok = pok_u1 != 0;
         }
         let reason: Option<&core::ffi::CStr> = if !exprs.is_null() || nkey > 2 {
@@ -260,7 +237,7 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         };
         if let Some(msg) = reason {
             if creating {
-                return crate::scope::store::pg::access::sift_f2s_pg_error_w6a_validate_index_shape(
+                return access::sift_f2s_pg_error_w6a_validate_index_shape(
                     msg.as_ptr().cast_mut().cast(),
                     err,
                 );
@@ -293,7 +270,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     let mut cb = 0i32;
     let mut cext = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_part_blocks(cp, &mut cb, &mut cext, err) });
-    for &e in unsafe { sift_pg_base::guard::opt_slice(cext, cb.max(0) as usize) } {
+    for &e in unsafe { guard::opt_slice(cext, cb.max(0) as usize) } {
         let st3 = unsafe {
             crate::scope::store::pg::part_manifest::sift_pg_w6a_ext_vec_add(
                 vec, e.start, e.nblocks, err,
@@ -325,26 +302,24 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     has_deps_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let ok = unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_w6a_bridge_rel_flags(rel.cast()) != 0
-    };
+    let ok = unsafe { reads::sift_f2s_pg_w6a_bridge_rel_flags(rel.cast()) != 0 };
     *is_col_or_tbl_out = ok;
     *is_scoped_out = false;
     *has_deps_out = false;
     if !ok {
         return SiftStatus::Ok;
     }
-    let scoped = unsafe { crate::scope::store::pg::reads::sift_f2s_pg_f2_scoped(rel.cast()) != 0 };
+    let scoped = unsafe { reads::sift_f2s_pg_f2_scoped(rel.cast()) != 0 };
     *is_scoped_out = scoped;
     if !scoped {
         let mut scopes: *mut c_void = ptr::null_mut();
         crate::try_status!(unsafe {
             host_try_copy(err, || {
-                scopes = crate::scope::store::lineage::api::sift_f2s_scope_dependents(rel);
+                scopes = api::sift_f2s_scope_dependents(rel);
             })
         });
         *has_deps_out = !scopes.is_null();
-        p_list_free(scopes as usize as u64);
+        p_list_free(scopes.cast());
     }
     SiftStatus::Ok
 }
@@ -371,7 +346,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
             crate::try_status!(
                 crate::scope::store::pg::part_manifest::sift_pg_part_open_desc(
                     rel,
-                    core::ptr::from_ref(d).cast(),
+                    ptr::from_ref(d).cast(),
                     part_id as u32,
                     &mut part,
                     err,

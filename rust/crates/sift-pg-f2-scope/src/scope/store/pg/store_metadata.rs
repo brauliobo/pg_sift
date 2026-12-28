@@ -696,20 +696,29 @@ pub(crate) unsafe fn sift_pg_w6a_err_budget_small(
         )
     }
 }
-pub(crate) unsafe fn sift_pg_f2_gate(kind: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        match kind {
-            1 => crate::scope::store::pg::access::sift_f2s_pg_gate_scope(err),
-            2 => crate::scope::store::pg::access::sift_f2s_pg_gate_scope_lookup(err),
-            3 => crate::scope::store::pg::access::sift_f2s_pg_gate_scope_handoff(err),
-            4 => crate::scope::store::pg::access::sift_f2s_pg_gate_scope_handoff_end(err),
-            5 => crate::scope::store::pg::access::sift_f2s_pg_gate_scope_next(err),
-            6 => crate::scope::store::pg::access::sift_f2s_pg_gate_build_scan(err),
-            7 => crate::scope::store::pg::access::sift_f2s_pg_gate_scope_deltas(err),
-            _ => SiftStatus::Ok,
-        }
-    }
+pub(crate) unsafe fn gate_scope(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope(err) }
 }
+#[cfg(feature = "testing")]
+pub(crate) unsafe fn gate_scope_lookup(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_lookup(err) }
+}
+pub(crate) unsafe fn gate_scope_handoff(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_handoff(err) }
+}
+pub(crate) unsafe fn gate_scope_handoff_end(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_handoff_end(err) }
+}
+pub(crate) unsafe fn gate_scope_next(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_next(err) }
+}
+pub(crate) unsafe fn gate_build_scan(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_build_scan(err) }
+}
+pub(crate) unsafe fn gate_scope_deltas(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_deltas(err) }
+}
+
 pub(crate) unsafe fn sift_pg_call_sec_read_raw(
     f: *const c_void,
     arg: *mut c_void,

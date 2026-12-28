@@ -1,7 +1,8 @@
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::CSiftScopeWeights;
-use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{exec, guc_snapshot, p2u, scope_pg_call, u2p};
+use crate::plan::scope::pg::exec;
+use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg_leaf::{guc_snapshot, scope_pg_call};
 use crate::plan::scope::scan::{scan_fold_scaled, scan_weigh_rows, weight_lookup_nonbyval};
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
@@ -66,15 +67,24 @@ pub unsafe fn sift_agg_scope_scale_acc(
             if ac.n == 0 && ac.aux == 0 {
                 return Ok(true);
             }
+            let combine = |into: *mut CAggAcc, from: *const CAggAcc| {
+                let accumulators = [into as usize as u64, from as usize as u64];
+                exec::host_operation(
+                    exec::HostOperation::Group,
+                    a.cast_mut().cast(),
+                    8,
+                    accumulators,
+                )
+            };
             let mut res = CAggAcc::default();
             let (mut step, mut m) = (*ac, mult);
             while m != 0 {
                 if (m & 1) != 0 {
-                    let _ = exec(4, p2u(a), 8, 0, &[p2u(&mut res), p2u(&step)])?;
+                    combine(&raw mut res, &raw const step)?;
                 }
                 if m > 1 {
                     let dbl = step;
-                    let _ = exec(4, p2u(a), 8, 0, &[p2u(&mut step), p2u(&dbl)])?;
+                    combine(&raw mut step, &raw const dbl)?;
                 }
                 m >>= 1;
             }
@@ -140,14 +150,18 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
             let _ = scan_weigh_rows(w, member.cast(), bs, weight.as_mut_ptr(), &mut active)?;
             let n_raw = active.n_raw;
             while active.n_active != 0 {
-                let _ = scope_pg::expression(0, 0, 34)?;
+                let _ = nodes::check_stack()?;
                 active.all_active = active.n_active == n_raw;
-                let _ = exec(
-                    4,
-                    emit_fn as usize as u64,
+                let _ = exec::host_operation(
+                    exec::HostOperation::Group,
+                    emit_fn as *mut c_void,
                     13,
-                    0,
-                    &[p2u(arg), p2u(&active), p2u(keys), p2u(args)],
+                    [
+                        (arg) as usize as u64,
+                        ((&raw const active).cast_mut().cast::<c_void>()) as usize as u64,
+                        (keys.cast_mut().cast::<c_void>()) as usize as u64,
+                        (args.cast_mut().cast::<c_void>()) as usize as u64,
+                    ],
                 )?;
                 decrement_weights(n_raw, &mut weight, &mut active.mask, &mut active.n_active);
             }
@@ -167,15 +181,28 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
         scope_pg_call((), || {
             let mut weight = [0u32; VEC_LEN];
             let mut active: CSiftBatchSel = MaybeUninit::zeroed().assume_init();
+            let add_rows = |rows: &CSiftBatchSel| {
+                let inputs = [
+                    core::ptr::from_ref(rows).cast::<c_void>(),
+                    keys.cast(),
+                    args.cast(),
+                ];
+                exec::host_operation(
+                    exec::HostOperation::Group,
+                    group,
+                    5,
+                    inputs.map(|input| input as usize as u64),
+                )
+            };
             let max_w = scan_weigh_rows(w, member.cast(), bs, weight.as_mut_ptr(), &mut active)?;
             let n_raw = active.n_raw;
             if active.n_active != 0 {
                 active.all_active = active.n_active == n_raw;
-                let _ = exec(4, p2u(group), 5, 0, &[p2u(&active), p2u(keys), p2u(args)])?;
+                add_rows(&active)?;
                 if max_w > 1 {
-                    let gi = exec(4, p2u(group), 4, 0, &[])?;
-                    let spec_ptr = u2p::<CSiftAggSpec>(gi[0]);
-                    let takes_cells = gi[1] != 0;
+                    let gi = exec::host_operation(exec::HostOperation::Group, group, 4, [])?;
+                    let spec_ptr = (gi[0] as usize as *mut c_void).cast::<CSiftAggSpec>();
+                    let takes_cells = !(gi[1] as usize as *mut c_void).is_null();
                     if let Some(sp) = spec_ptr.as_ref() {
                         let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
                         let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
@@ -215,15 +242,9 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                                     &mut active.n_active,
                                 );
                                 while active.n_active != 0 {
-                                    let _ = scope_pg::expression(0, 0, 34)?;
+                                    let _ = nodes::check_stack()?;
                                     active.all_active = active.n_active == n_raw;
-                                    let _ = exec(
-                                        4,
-                                        p2u(group),
-                                        5,
-                                        0,
-                                        &[p2u(&active), p2u(keys), p2u(args)],
-                                    )?;
+                                    add_rows(&active)?;
                                     decrement_weights(
                                         n_raw,
                                         &mut weight,
@@ -236,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                     }
                 }
             }
-            let _ = exec(4, p2u(group), 7, 0, &[])?;
+            let _ = exec::host_operation(exec::HostOperation::Group, group, 7, [])?;
             Ok(())
         });
     }

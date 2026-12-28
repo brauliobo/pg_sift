@@ -1,26 +1,26 @@
-use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::inlines::host_op;
 use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::pb::backend::run::*;
+use core::ffi::c_void;
 pub(crate) fn array_column_stats(
     ix: *mut sift_abi::HostIndexOptInfo,
     index: i64,
 ) -> Result<Option<pg::ApColumnStats>, SiftError> {
-    read_fields!(
-        ix.cast(),
-        nc = FD_INDEXOPTINFO_NCOLUMNS,
-        itl = FD_INDEXOPTINFO_INDEXTLIST,
-        ik = FD_INDEXOPTINFO_INDEXKEYS,
-        ioid = FD_INDEXOPTINFO_INDEXOID
-    );
+    let nc = fd_get(ix.cast(), FD_INDEXOPTINFO_NCOLUMNS);
+    let itl = fd_ptr(ix.cast(), FD_INDEXOPTINFO_INDEXTLIST);
+    let ik = fd_ptr(ix.cast(), FD_INDEXOPTINFO_INDEXKEYS);
+    let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
     if index < 0 || index >= nc as i64 {
         return Ok(None);
     }
-    let te = list_ptr(u2p(itl).cast(), index);
-    let expr = pg::expression_info(u2p(read::tle_expr(te)))?;
+    let te = list_ptr(itl.cast(), index).cast::<c_void>();
+    let expr = pg::expression_info(read::tle_expr(te).cast())?;
     if pg::type_is_array(expr.ty as u32)? == 0 {
         return Ok(None);
     }
-    let att = crate::plan::host::client::arr_rw(u2p(ik), 4, index as u64, false, 1) as i64;
+    let att = crate::plan::host::client::arr_rw(ik, 4, index as u64, false, 1) as i64;
     let table = pg::index_relation(ioid, 0)?;
     if table == 0 || att <= 0 {
         return Ok(None);
@@ -75,13 +75,11 @@ pub(crate) fn interval_origin(
     stride: *mut c_void,
     origin: *mut c_void,
 ) -> Result<Option<(i32, i32, i64, i64)>, SiftError> {
-    let [cnl, cty] = fd_batch(stride, [FD_CONST_CONSTISNULL, FD_CONST_CONSTTYPE]);
-    read_fields!(
-        origin,
-        onl = FD_CONST_CONSTISNULL,
-        oty = FD_CONST_CONSTTYPE,
-        ov = FD_CONST_CONSTVALUE
-    );
+    let cnl = fd_get(stride, FD_CONST_CONSTISNULL);
+    let cty = fd_get(stride, FD_CONST_CONSTTYPE);
+    let onl = fd_get(origin, FD_CONST_CONSTISNULL);
+    let oty = fd_get(origin, FD_CONST_CONSTTYPE);
+    let ov = fd_get(origin, FD_CONST_CONSTVALUE);
     if cnl == 0 && onl == 0 && cty == 1186 && (oty == 1114 || oty == 1184) {
         let interval = inspect::interval(stride);
         Ok(Some((
@@ -98,10 +96,10 @@ pub(crate) fn constant_array(
     ac: *mut c_void,
     expression: Option<*mut c_void>,
 ) -> Result<Option<Vec<i64>>, SiftError> {
-    if read::const_isnull(ac as u64) != 0 {
+    if read::const_isnull(ac) != 0 {
         return Ok(None);
     }
-    let array = pg::array_info(read::const_value(ac as u64))?;
+    let array = pg::array_info(read::const_value(ac))?;
     let et = array.element;
     if let Some(expr) = expression {
         let ty = pg::expression_info(expr)?.ty;
@@ -131,22 +129,20 @@ pub(crate) fn constant_array(
     Ok(Some(values))
 }
 pub(crate) fn plan_queries(raw: *mut c_void, sql: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let qts = u2p(invoke::call!(
-        pg_analyze_and_rewrite_fixedparams,
-        ptr_ptr_ptr_ptr_int_ptr,
-        p2u(raw),
-        p2u(sql),
+    let qts = invoke::ptr_ptr_ptr_ptr_int_ptr(
+        pg_analyze_and_rewrite_fixedparams as *mut c_void,
+        raw,
+        sql,
+        core::ptr::null_mut(),
         0,
-        0,
-        0
-    )?);
-    Ok(u2p(invoke::call!(
-        pg_plan_queries,
-        hybrid_plan,
-        p2u(qts),
-        p2u(sql),
+        core::ptr::null_mut(),
+    )?;
+    Ok(u2p(invoke::hybrid_plan(
+        pg_plan_queries as *mut c_void,
+        qts,
+        sql,
         2048,
-        0
+        core::ptr::null_mut(),
     )?))
 }
 pub(crate) fn explain_input(

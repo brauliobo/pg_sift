@@ -10,6 +10,7 @@ use crate::crt::test::{
 use crate::f1::store::host::GetCurrentTimestamp;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
+use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -87,7 +88,7 @@ struct CSiftMaintTestWatch {
     peer_wakes: u64,
     idle_rounds: u64,
 }
-const _: () = assert!(core::mem::size_of::<CSiftMaintTestWatch>() == 320);
+const _: () = assert!(mem::size_of::<CSiftMaintTestWatch>() == 320);
 impl Default for CSiftMaintTestWatch {
     fn default() -> Self {
         Self {
@@ -180,8 +181,8 @@ pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
         });
     }
 }
-pub(crate) fn run_pg_worker_main(main_arg: u64, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = pg_leaf!(TestMaintenance; n1: 3, n0: 9, u0: main_arg);
+pub(crate) fn run_pg_worker_main(main_arg: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
+    let mut a = pg_leaf!(TestMaintenance; n1: 3, n0: 9, u0: main_arg.expose_provenance() as u64);
     crate::crt::test::checked(unsafe { a.call(err) })
 }
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {

@@ -21,7 +21,10 @@ use crate::scope::store::pack_open::{
 };
 use crate::scope::store::pg_leaf::sift_host_pg_mcxt_delete;
 #[cfg(feature = "testing")]
-use crate::scope::store::pg_leaf::sift_pg_chunk_stats_add;
+use crate::scope::store::pg_leaf::{
+    count_extent_bytes, count_extent_payload, count_extent_reuses, count_extent_writes,
+    count_root_payload,
+};
 use crate::scope::store::pg_leaf::{
     sift_pg_col_meta_caps, sift_pg_invariant_fail, sift_pg_maint_can_write_since,
     sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_read_sec_bytes,
@@ -468,7 +471,7 @@ unsafe fn note_part_blocks(p: &CSiftPart) {
     for i in 0..(p.hdr.total_extents as usize) {
         b += u64::from(unsafe { (*p.extents.add(i)).nblocks });
     }
-    sift_pg_chunk_stats_add(11, b * (BLCKSZ as u64));
+    count_extent_bytes(b * (BLCKSZ as u64));
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn store_extent(
@@ -506,7 +509,7 @@ unsafe fn store_extent(
             };
             #[cfg(feature = "testing")]
             {
-                sift_pg_chunk_stats_add(9, 1);
+                count_extent_reuses(1);
             }
         } else {
             let mut slc = PSlice { pk, st: *off };
@@ -562,8 +565,8 @@ unsafe fn store_extent(
             if st == SiftStatus::Ok {
                 #[cfg(feature = "testing")]
                 {
-                    sift_pg_chunk_stats_add(8, 1);
-                    sift_pg_chunk_stats_add(10, len);
+                    count_extent_writes(1);
+                    count_extent_payload(len);
                     note_part_blocks(&*pt);
                 }
                 let total_ext = (*pt).hdr.total_extents;
@@ -861,7 +864,7 @@ pub(crate) unsafe fn write_root_object(
         ));
         #[cfg(feature = "testing")]
         {
-            sift_pg_chunk_stats_add(12, sec_len);
+            count_root_payload(sec_len);
             let mut op = ptr::null_mut();
             if sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut op, err) == SiftStatus::Ok
             {

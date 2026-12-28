@@ -7,9 +7,9 @@ use super::rules::{
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC,
     PB_TAG_JOINEXPR as TAG_JOINEXPR, PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY,
-    PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_member_int, list_member_ptr, list_nth,
-    list_nth_int, list_nth_oid, node_tag, pg_check_interrupts, pg_copy_object, pg_equal,
-    pg_expr_mut, pg_lappend, pg_list_make1, walk_query_tree,
+    PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_member_int, list_nth, list_nth_int,
+    list_nth_oid, node_tag, pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend,
+    walk_query_tree,
 };
 use crate::plan::consts::{
     AGG_REFUSE_KEY, JOIN_LEFT, QFEAT_EX_DIST_AGG, QFEAT_EX_HAS_AGGS, QFEAT_EX_HAVING_AGGS,
@@ -18,10 +18,15 @@ use crate::plan::consts::{
 use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
 use crate::plan::cte::leaf::{PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR};
 use crate::plan::host::client::read;
+use crate::plan::host::inspect;
 use crate::plan::host::pg;
+use crate::plan::host::rewrite::throwing;
+use crate::plan::tail::order_push;
 use crate::plan::tail::plan::sift_rs_pt_notnull_relkind_ok;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use core::slice;
+use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_planner::{
     const_key_all_sets_have, const_key_same_set_presence, rewrite_apply_role, rewrite_pass_at,
@@ -41,7 +46,7 @@ fn query_features(
     tag: u64,
     st: &mut QueryFeatState,
 ) -> Result<WalkCtrl, SiftError> {
-    if crate::plan::host::rewrite::throwing::is_const_list(node as u64) {
+    if throwing::is_const_list(node) {
         return Ok(WalkCtrl::Skip);
     }
     if tag == TAG_QUERY {
@@ -74,7 +79,7 @@ fn query_features(
         let (rtable, mut nreal) = (qi.rtable, 0);
         for i in 0..list_len(rtable.cast()) {
             let r = list_nth(rtable.cast(), i);
-            if crate::plan::host::inspect::group_entry(r) != 0 {
+            if inspect::group_entry(r) != 0 {
                 continue;
             }
             nreal += 1;
@@ -103,7 +108,7 @@ fn query_features(
     }
     if tag == TAG_SUBLINK {
         st.base |= 1 << 0;
-        match read::sublink_type(node as u64) {
+        match read::sublink_type(node) {
             PG_SL_ALL => st.all = true,
             PG_SL_ANY => st.any = true,
             PG_SL_EXISTS => st.exists = true,
@@ -223,7 +228,7 @@ fn const_of(mut e: *const c_void) -> *const c_void {
         ptr::null()
     }
 }
-fn ref_in_all_sets(sets: *const sift_abi::PgList, ref_id: u32) -> bool {
+fn ref_in_all_sets(sets: *const PgList, ref_id: u32) -> bool {
     if sets.is_null() {
         return false;
     }
@@ -235,10 +240,10 @@ fn ref_in_all_sets(sets: *const sift_abi::PgList, ref_id: u32) -> bool {
     true
 }
 fn output_grouping(
-    sets: *const sift_abi::PgList,
+    sets: *const PgList,
     ref_id: u32,
     key: *const c_void,
-    scan_tlist: *mut sift_abi::PgList,
+    scan_tlist: *mut PgList,
 ) -> Result<*mut c_void, SiftError> {
     if ref_id == 0 || key.is_null() || ref_in_all_sets(sets, ref_id) {
         return Ok(ptr::null_mut());
@@ -310,7 +315,7 @@ pub(super) fn const_grouping_ok_rs(p: *const c_void, gf: *const c_void) -> Resul
     let nsets = sp.sets_count as usize;
     let masks_ptr = sp.sets.cast::<u32>();
     let masks = if nsets > 0 {
-        unsafe { core::slice::from_raw_parts(masks_ptr, nsets) }
+        unsafe { slice::from_raw_parts(masks_ptr, nsets) }
     } else {
         &[]
     };
@@ -352,7 +357,7 @@ pub(super) fn const_key_groupings_rs(
         let nkeys = sp.keys as i32;
         let nsets = sp.sets_count as usize;
         let masks = if nsets > 0 {
-            core::slice::from_raw_parts(sp.sets.cast::<u32>(), nsets)
+            slice::from_raw_parts(sp.sets.cast::<u32>(), nsets)
         } else {
             &[]
         };
@@ -412,8 +417,8 @@ fn phv_mut(node: *mut c_void, phvs: *mut c_void) -> Result<*mut c_void, SiftErro
 }
 pub(super) fn const_keys_output_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    tlist: *mut sift_abi::PgList,
-    scan_tlist: *mut sift_abi::PgList,
+    tlist: *mut PgList,
+    scan_tlist: *mut PgList,
     qual: *mut *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let pi = query::planner_info(root);
@@ -445,50 +450,6 @@ pub(super) fn const_keys_output_rs(
     let q_out = phv_mut(q_in, phvs)?;
     unsafe { *qual = q_out };
     phv_mut(tlist.cast(), phvs)
-}
-pub fn pt_list_dispatch_rs(
-    a_val: u64,
-    b_val: u64,
-    c_val: u64,
-    d: i32,
-    out: *mut u64,
-) -> Result<(), SiftError> {
-    let l = a_val as usize as *mut c_void;
-    let res: u64 = match d {
-        0 => list_len(l) as u64,
-        1 => list_nth(l, b_val as i32) as usize as u64,
-        2 => list_nth_int(l.cast(), b_val as i32) as i64 as u64,
-        3 => list_nth_oid(l.cast(), b_val as i32) as u64,
-        4 => pg::list_member(l, b_val as usize as *mut c_void)?,
-        5 => u64::from(list_member_int(l.cast(), b_val as i64 as i32)),
-        6 => u64::from(list_member_ptr(l.cast(), b_val as usize as *const c_void)),
-        7 => pg_lappend(l, b_val as usize as *mut c_void)? as usize as u64,
-        11 => pg::concat(l, b_val as usize as *mut c_void)? as usize as u64,
-        12 => pg::copy_list(l)? as usize as u64,
-        14 => pg::copy_tail(l, b_val as i64)? as usize as u64,
-        17 => {
-            let _ = pg::free_list(l)?;
-            return Ok(());
-        }
-        18 => {
-            crate::plan::host::client::list_replace(
-                l.cast(),
-                b_val as i64,
-                c_val as usize as *mut c_void,
-            );
-            return Ok(());
-        }
-        20 => pg_list_make1(l)? as usize as u64,
-        21 => super::pg_list_make2(l, b_val as usize as *mut c_void)? as usize as u64,
-        22 => super::pg_list_make3(
-            l,
-            b_val as usize as *mut c_void,
-            c_val as usize as *mut c_void,
-        )? as usize as u64,
-        _ => return Ok(()),
-    };
-    unsafe { *out = res };
-    Ok(())
 }
 fn rel_att_notnull(rte: *const c_void, att: i16) -> Result<bool, SiftError> {
     if att < 0 {
@@ -570,8 +531,8 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
             }
         }
     }
-    crate::plan::host::pg::free_list(indexes)?;
-    crate::plan::host::pg::table_close(rel, 1)?;
+    pg::free_list(indexes)?;
+    pg::table_close(rel, 1)?;
     loop_err?;
     Ok(ok)
 }
@@ -587,7 +548,7 @@ pub fn shared_reduce_ext(
     let flag = match op {
         1 => rel_att_unique_notnull(a as u32, b as i16)?,
         2 => query::guc_flags().flags & (1 << 5) != 0,
-        _ => return crate::plan::tail::order_push::shared_reduce_build_impl(a, b, c, d, u, i),
+        _ => return order_push::shared_reduce_build_impl(a, b, c, d, u, i),
     };
     Ok([u64::from(flag), 0, 0, 0])
 }

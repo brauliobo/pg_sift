@@ -176,7 +176,7 @@ pub(crate) fn direct_vec_child<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H
     Ok(h.ext(JP_EXT_PATH_GATHER_CHECK, p, 1, 0, &[], &[], &mut [])?[0] != 0)
 }
 
-pub(crate) fn materialize_inner<H: JoinHost>(
+pub fn materialize_inner<H: JoinHost>(
     h: &H,
     root: u64,
     joinrel: u64,
@@ -317,7 +317,7 @@ fn resolvable<H: JoinHost>(
     Ok(true)
 }
 
-pub(crate) fn join_paths<H: JoinHost>(
+pub fn join_paths<H: JoinHost>(
     h: &H,
     root: u64,
     joinrel: u64,

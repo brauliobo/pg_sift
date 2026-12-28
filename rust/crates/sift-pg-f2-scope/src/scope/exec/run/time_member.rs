@@ -8,9 +8,9 @@ use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::core::date_utc_bucket_safe;
 use crate::scope::exec::run::pg::{
-    f2s_pg_entity_op, scope_key_cube, scope_months_live_vec, scope_overlay_classify_checked,
-    scope_root_ordinal_checked, scope_view, scope_window_cube, scube_flatten_leaves, scube_free,
-    scube_merge,
+    EntityOp, f2s_pg_entity_op, scope_key_cube, scope_months_live_vec,
+    scope_overlay_classify_checked, scope_root_ordinal_checked, scope_view, scope_window_cube,
+    scube_flatten_leaves, scube_free, scube_merge,
 };
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
 use core::ptr;
@@ -158,7 +158,7 @@ pub unsafe fn key_months(
                     if sv.has_members_cubes() {
                         crate::check_status(f2s_pg_entity_op(
                             sc,
-                            0,
+                            EntityOp::KeyCubes,
                             0,
                             nb as u32,
                             ScopeSpanC::ALL,
@@ -173,7 +173,7 @@ pub unsafe fn key_months(
                         for i in 0..nb {
                             let st = f2s_pg_entity_op(
                                 sc,
-                                1,
+                                EntityOp::KeyCube,
                                 need[from + i],
                                 0,
                                 ScopeSpanC::ALL,
@@ -394,7 +394,7 @@ where
                     let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
                     crate::check_status(f2s_pg_entity_op(
                         sc,
-                        2,
+                        EntityOp::EntityMonths,
                         key,
                         0,
                         span,

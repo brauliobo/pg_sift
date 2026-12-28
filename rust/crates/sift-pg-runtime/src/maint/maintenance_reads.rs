@@ -1,3 +1,4 @@
+use crate::shm::maint::types;
 use core::ffi::c_void;
 unsafe extern "C" {
     #[link_name = "GetCurrentTimestamp"]
@@ -63,7 +64,7 @@ unsafe extern "C" {
     #[link_name = "sift_pg_maint_read_limit"]
     pub(super) safe fn limit() -> u64;
     #[link_name = "sift_pg_maint_read_server_host"]
-    pub(super) safe fn server_host() -> *const crate::shm::maint::types::CMaintHost;
+    pub(super) safe fn server_host() -> *const types::CMaintHost;
     #[link_name = "sift_pg_maint_read_max_derived_workers"]
     pub(super) safe fn max_derived_workers() -> u64;
     #[link_name = "sift_pg_maint_read_bgw_extra"]

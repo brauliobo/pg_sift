@@ -7,7 +7,11 @@ use crate::plan::hybrid::store::{
     hybrid_heap_check, hybrid_next_candidate, hybrid_next_hit, hybrid_or_remember,
     hybrid_recheck_tid, hybrid_rest_row,
 };
-use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
+use crate::plan::s1::ast;
+use crate::plan::s1::exec::executor;
+use crate::plan::s1::hybrid::exec;
+use core::ffi::c_void;
+use core::mem;
 use core::{ptr, slice};
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
@@ -22,18 +26,18 @@ use sift_planner::hybrid_scan::{
 };
 pub const POINT_BATCH: usize = 256;
 pub fn setup_point_cols(
-    sh: u64,
+    sh: *mut c_void,
     ptr: *mut RustHybState,
-    cols_p: u64,
+    cols_p: *mut c_void,
     ncols: usize,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (cols, store_index) = (
-            opt_slice(cols_p as usize as *const CSiftAggFoldCol, ncols),
-            (*ptr).store_index,
+            opt_slice(cols_p.cast::<CSiftAggFoldCol>(), ncols),
+            (*ptr).store_index as usize as *mut c_void,
         );
-        let indkey_p = if store_index != 0 {
-            s1_exec_6(50, [sh, 27, store_index, 0, 0, 0], 28, 0)?[0] as usize as *const i16
+        let indkey_p = if !store_index.is_null() {
+            exec::index_key_columns(store_index)?.cast::<i16>()
         } else {
             ptr::null()
         };
@@ -45,7 +49,7 @@ pub fn setup_point_cols(
             } else {
                 c.attno
             };
-            let typid = s1_exec_6(50, [sh, 20, attno as u32 as u64, 0, 0, 0], 28, 0)?[0] as u32;
+            let typid = exec::scan_column_type(sh, attno as u32 as u64)? as u32;
             if !sift_planner::hybrid_scan::hybrid_point_type(typid) || c.cls == SAGG_C_DATUM {
                 return Ok(false);
             }
@@ -114,7 +118,7 @@ impl HybridChunkBuf {
             || self
                 .rows
                 .capacity()
-                .saturating_mul(core::mem::size_of::<CHybridRow>())
+                .saturating_mul(mem::size_of::<CHybridRow>())
                 > rows_budget
         {
             self.rows = Vec::new();
@@ -138,7 +142,7 @@ impl HybridChunkBuf {
         budget: usize,
     ) -> Option<usize> {
         let mut nh = need_heap || self.chunk_full;
-        let extra_slots = ncols.saturating_mul(core::mem::size_of::<usize>() + 1);
+        let extra_slots = ncols.saturating_mul(mem::size_of::<usize>() + 1);
         if !nh {
             let proj = self
                 .chunk_bytes
@@ -206,11 +210,8 @@ impl HybridChunkBuf {
     }
     pub fn sync_mem(&mut self, pg_used: usize, budget: usize) {
         if !self.chunk_full {
-            let total = pg_used.saturating_add(
-                self.vals
-                    .len()
-                    .saturating_mul(core::mem::size_of::<usize>() + 1),
-            );
+            let total =
+                pg_used.saturating_add(self.vals.len().saturating_mul(mem::size_of::<usize>() + 1));
             self.chunk_bytes = total;
             self.chunk_full = total > budget;
         }
@@ -252,13 +253,16 @@ pub fn hyb_fold_sink_impl(
             };
             hybrid_fold_partition_masks(li, mi, recheck_all, lo, mo);
         }
-        let mut io = S1Io {
-            a: [sh, ops, 2, fold, b_ptr, lo.as_ptr() as usize as u64],
-            i: [22, 0, mo.as_ptr() as usize as i64, 0],
-            f: [0.0; 4],
-            out: [0; 4],
-        };
-        let _ = s1_exec(50, &mut io)?;
+        let mut io_f: [f64; 4] = [0.0; 4];
+        exec::fold_batch(
+            sh,
+            ops,
+            fold,
+            b_ptr,
+            lo.as_ptr().cast_mut().cast(),
+            mo.as_ptr() as usize as i64,
+            &mut io_f,
+        )?;
         if !is_or || n_u == 0 {
             return Ok(());
         }
@@ -277,14 +281,14 @@ pub fn hyb_fold_sink_impl(
             if is_maybe {
                 (*ptr).or_overflow = true;
             } else {
-                hybrid_or_remember(sh, t)?;
+                hybrid_or_remember(sh as usize as *mut c_void, t)?;
             }
         }
         Ok(())
     }
 }
 pub use sift_pg_base::pg::check_interrupts;
-fn pull_point_row(sh: u64, ptr: &RustHybState) -> Result<Option<(u64, f32)>, SiftError> {
+fn pull_point_row(sh: *mut c_void, ptr: &RustHybState) -> Result<Option<(u64, f32)>, SiftError> {
     let has_mit = unsafe { !(*hyb_matches_ptr(ptr)).it.is_null() };
     loop {
         check_interrupts()?;
@@ -301,13 +305,13 @@ fn pull_point_row(sh: u64, ptr: &RustHybState) -> Result<Option<(u64, f32)>, Sif
         if !hybrid_next_hit(sh, &mut key, &mut score)? {
             return Ok(None);
         }
-        if s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?[0] == 0 {
+        if exec::fetch_visible(sh, key)?.0 == 0 {
             continue;
         }
         return Ok(Some((key, score)));
     }
 }
-fn pull_or_match_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<u64>, SiftError> {
+fn pull_or_match_row(sh: *mut c_void, ptr: *mut RustHybState) -> Result<Option<u64>, SiftError> {
     unsafe {
         let (has_rank, it) = ((*ptr).rank != 0, (*ptr).agg_it);
         loop {
@@ -317,7 +321,7 @@ fn pull_or_match_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<u64>, Sif
                 if !hybrid_next_hit(sh, &mut key, &mut score)? {
                     return Ok(None);
                 }
-                if s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?[0] == 0 {
+                if exec::fetch_visible(sh, key)?.0 == 0 {
                     continue;
                 }
                 return Ok(Some(key));
@@ -329,32 +333,35 @@ fn pull_or_match_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<u64>, Sif
                     break;
                 }
                 let pm_u = (*ptr).pm_ptr;
-                if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] == 0 {
+                if exec::iter_next(it, pm_u)? == 0 {
                     return Ok(None);
                 }
                 (*ptr).agg_pm_word = 0;
             }
             let mut tid = sift_hybrid_tid_of_core(key);
-            if !hybrid_rest_row(sh, (&raw mut tid) as usize as u64)? {
+            if !hybrid_rest_row(sh, (&raw mut tid).cast())? {
                 continue;
             }
             return Ok(Some(key));
         }
     }
 }
-fn fill_point_row(sh: u64, ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
+fn fill_point_row(ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
     unsafe {
-        let (batch_cx, heapslot, ncols) =
-            ((*ptr).batch_cx, (*ptr).heapslot, (*ptr).point_cols.len());
-        let old = s1_exec_q(1, batch_cx, 0, 0, 0, 7)?[0];
+        let (batch_cx, heapslot, ncols) = (
+            (*ptr).batch_cx as usize as *mut c_void,
+            (*ptr).heapslot as usize as *mut c_void,
+            (*ptr).point_cols.len(),
+        );
+        let old = crate::plan::host::pg::switch(batch_cx);
         for ci in 0..ncols {
             let (attno, typid, scale) = {
                 let c = &(&(*ptr).point_cols)[ci];
                 (c.attno, c.typid, c.scale)
             };
-            let got = s1_exec_q(2, heapslot, attno as u64, 0, 0, 8)?;
-            let d = got[0];
-            let isnull = got[1] != 0;
+            let got = executor::slot_value(heapslot, i64::from(attno))?;
+            let d = got.0;
+            let isnull = got.1 != 0;
             if isnull {
                 {
                     let c = &mut (&mut (*ptr).point_cols)[ci];
@@ -363,7 +370,7 @@ fn fill_point_row(sh: u64, ptr: *mut RustHybState, r: usize) -> Result<(), SiftE
                 }
                 continue;
             }
-            if typid == NUMERICOID && s1_ast_6(6, [d, 0, 0, 0, 0, 0], -1, 0)?[0] != 0 {
+            if typid == NUMERICOID && ast::numeric_key(d, -1)?.0 != 0 {
                 {
                     let c = &mut (&mut (*ptr).point_cols)[ci];
                     c.isnull[r] = 1;
@@ -390,26 +397,24 @@ fn fill_point_row(sh: u64, ptr: *mut RustHybState, r: usize) -> Result<(), SiftE
                     (&mut (*ptr).point_cols)[ci].i[r] = i64::from((d & 0xff) != 0);
                 }
                 NUMERICOID => {
-                    let v = s1_exec_6(50, [sh, 22, 2, d, scale as u32 as u64, 0], 29, 0)?[0] as i64;
+                    let v = exec::numeric_key(d, scale as u32 as u64)? as i64;
                     (&mut (*ptr).point_cols)[ci].i[r] = v;
                 }
                 FLOAT4OID | FLOAT8OID => {
-                    let mut io = S1Io {
-                        a: [sh, 22, if typid == FLOAT4OID { 1 } else { 3 }, d, 0, 0],
-                        i: [29, 0, 0, 0],
-                        f: [0.0; 4],
-                        out: [0; 4],
-                    };
-                    let _ = s1_exec(50, &mut io)?;
-                    (&mut (*ptr).point_cols)[ci].f[r] = io.f[0];
+                    let mut io_f: [f64; 4] = [0.0; 4];
+                    exec::float4(if typid == FLOAT4OID { 1 } else { 3 }, d, &mut io_f)?;
+                    (&mut (*ptr).point_cols)[ci].f[r] = io_f[0];
                 }
                 _ => {
-                    let txt = s1_exec_6(3, [d, 0, 0, 0, 0, 0], 12, 0)?;
-                    let len = txt[1] as u32;
-                    let cp = s1_exec_6(1, [0, u64::from(len.max(1)), 0, 0, 0, 0], 0, 0)?[0] as usize
-                        as *mut u8;
+                    let txt = executor::packed_bytes(d)?;
+                    let len = txt.1 as u32;
+                    let cp = crate::plan::host::pg::context_alloc(
+                        core::ptr::null_mut(),
+                        u64::from(len.max(1)),
+                    )?
+                    .cast::<u8>();
                     if len > 0 {
-                        ptr::copy_nonoverlapping(txt[0] as usize as *const u8, cp, len as usize);
+                        ptr::copy_nonoverlapping(txt.0 as usize as *const u8, cp, len as usize);
                     }
                     {
                         let c = &mut (&mut (*ptr).point_cols)[ci];
@@ -419,12 +424,12 @@ fn fill_point_row(sh: u64, ptr: *mut RustHybState, r: usize) -> Result<(), SiftE
                 }
             }
         }
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let _ = crate::plan::host::pg::switch(old);
         Ok(())
     }
 }
 fn flush_point_batch(
-    sh: u64,
+    sh: *mut c_void,
     ptr: &mut RustHybState,
     keys: &[u64; POINT_BATCH],
     scores: &[f32; POINT_BATCH],
@@ -435,29 +440,26 @@ fn flush_point_batch(
         (
             ptr.ops,
             ptr.fold,
-            ptr.batch_cx,
+            ptr.batch_cx as usize as *mut c_void,
             ptr.point_views.as_ptr() as usize as i64,
         )
     };
-    let mut io = S1Io {
-        a: [
-            sh,
-            ops,
-            3,
-            fold,
-            keys.as_ptr() as usize as u64,
-            live.as_ptr() as usize as u64,
-        ],
-        i: [22, 0, views_p, scores.as_ptr() as usize as i64],
-        f: [n as f64, 0.0, 0.0, 0.0],
-        out: [0; 4],
-    };
-    let _ = s1_exec(50, &mut io)?;
-    let _ = s1_exec_q(1, batch_cx, 0, 0, 0, 2)?;
+    let mut io_f: [f64; 4] = [n as f64, 0.0, 0.0, 0.0];
+    exec::fold_scored(
+        sh,
+        ops,
+        fold,
+        keys.as_ptr().cast_mut().cast(),
+        live.as_ptr().cast_mut().cast(),
+        views_p,
+        scores.as_ptr() as usize as i64,
+        &mut io_f,
+    )?;
+    let _ = crate::plan::host::pg::reset_context(batch_cx)?;
     Ok(())
 }
 pub fn hyb_point_fold_loop_impl(
-    sh: u64,
+    sh: *mut c_void,
     ptr: *mut RustHybState,
     is_or_matches: bool,
 ) -> Result<(), SiftError> {
@@ -480,7 +482,7 @@ pub fn hyb_point_fold_loop_impl(
                 flush_point_batch(sh, &mut *(ptr), &keys, &scores, &live, n)?;
                 n = 0;
             }
-            fill_point_row(sh, ptr, n)?;
+            fill_point_row(ptr, n)?;
             scores[n] = score;
             keys[n] = key;
             n += 1;
@@ -496,7 +498,7 @@ pub fn hyb_point_fold_loop_impl(
     }
 }
 pub unsafe fn hyb_par_iter_hit_impl(
-    sh: u64,
+    sh: *mut c_void,
     ptr: *mut RustHybState,
     key_out: *mut u64,
     score_out: *mut f32,
@@ -518,7 +520,7 @@ pub unsafe fn hyb_par_iter_hit_impl(
                 if let Some(hit) = hit {
                     break hit;
                 }
-                if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] == 0 {
+                if exec::iter_next(it, pm_u)? == 0 {
                     return Ok(false);
                 }
                 let blk = (*hyb_pm_ptr(&*ptr)).blk;
@@ -538,7 +540,7 @@ pub unsafe fn hyb_par_iter_hit_impl(
             };
             if !sure {
                 let mut tid = sift_hybrid_tid_of_core(k);
-                if !hybrid_recheck_tid(sh, (&raw mut tid) as usize as u64)? {
+                if !hybrid_recheck_tid(sh, (&raw mut tid).cast())? {
                     continue;
                 }
             }

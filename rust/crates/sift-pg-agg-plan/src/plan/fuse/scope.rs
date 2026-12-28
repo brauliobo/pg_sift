@@ -4,7 +4,8 @@ use crate::hooks::pg_alloc_in;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
-    bms_member, leaf_q, list_len, list_nth, sift_agg_scope_route_same, sift_agg_spec_part_info,
+    arm_has_marker, bms_member, estate_query_context, fuse_cohort_arms_offset, has_many_members,
+    list_len, list_nth, sift_agg_scope_route_same, sift_agg_spec_part_info, two_input_states,
 };
 pub use crate::plan::consts::{AGG_CMP_NE_LONG as AGG_CMP_NE, SIFT_SLDIM_DICT, SIFT_SLDIM_INT};
 pub use crate::plan::consts::{F_JSONB_ARRAY_LENGTH, INTEGER_BTREE_FAM_OID};
@@ -17,6 +18,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_host::SiftError;
 pub use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
@@ -28,7 +30,7 @@ use std::collections::HashMap;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFuseReg {
-    pub arms: *mut sift_abi::PgList,
+    pub arms: *mut PgList,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -245,25 +247,23 @@ pub unsafe fn fuse_dependencies(qd: *mut c_void) {
         let Some(reg) = fuse_find_reg(estate) else {
             return;
         };
-        {
-            let arms = (*reg).arms;
-            let count = list_len(arms.cast());
-            if count < 2 {
-                return;
-            }
-            let mut walk = FuseDepsCtx {
-                visited: HashMap::new(),
-                scope: 0,
-                nested: false,
-            };
-            sift_rs_plan_fuse_visit_deps_node(plan, ptr::from_mut(&mut walk).cast());
-            for i in 0..count {
-                let arm = list_nth(arms.cast(), i).cast::<CSiftAggFuseArm>();
-                (*arm).dependency = walk
-                    .visited
-                    .get(&((*arm).owner as usize))
-                    .is_some_and(|&(_, dep)| dep);
-            }
+        let arms = (*reg).arms;
+        let count = list_len(arms.cast());
+        if count < 2 {
+            return;
+        }
+        let mut walk = FuseDepsCtx {
+            visited: HashMap::new(),
+            scope: 0,
+            nested: false,
+        };
+        sift_rs_plan_fuse_visit_deps_node(plan, ptr::from_mut(&mut walk).cast());
+        for i in 0..count {
+            let arm = list_nth(arms.cast(), i).cast::<CSiftAggFuseArm>();
+            (*arm).dependency = walk
+                .visited
+                .get(&((*arm).owner as usize))
+                .is_some_and(|&(_, dep)| dep);
         }
     }
 }
@@ -285,10 +285,10 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
                 child_nested = true;
             }
             (*walk).visited.insert(key, (saved_scope, child_nested));
-            let mut psi = [0u64; 4];
-            let _ = leaf_q(6, ps, psi.as_mut_ptr().cast(), 3);
-            if psi[0] != 0 {
-                let inputs = psi[1] as usize as *const sift_abi::PgList;
+            let mut psi = [ptr::null_mut::<PgList>(); 4];
+            let _ = two_input_states(ps, psi.as_mut_ptr().cast());
+            if !psi[0].is_null() {
+                let inputs = psi[1].cast_const();
                 let n = list_len(inputs.cast());
                 for i in 0..n {
                     (*walk).scope = key;
@@ -296,10 +296,10 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
                     let _ = sift_rs_plan_fuse_visit_deps_node(list_nth(inputs.cast(), i), ctx);
                 }
             }
-            if psi[2] != 0 {
+            if !psi[2].is_null() {
                 child_nested = true;
             }
-            let cte_ps = psi[3] as usize as *mut c_void;
+            let cte_ps = psi[3].cast::<c_void>();
             if !cte_ps.is_null() {
                 (*walk).scope = saved_scope;
                 (*walk).nested = child_nested || saved_scope != 0;
@@ -334,7 +334,7 @@ pub fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> SiftRsFuseArmDesc {
         session_dep: false,
         nparts: a.nparts as u32,
         parts_sig: a.parts_sig,
-        snap_id: a.snap as usize as u64,
+        snap_id: (a.snap.cast_mut()) as usize as u64,
         raise_mask: u64::from(a.raise_mask),
         route_sig: 0,
         jsonqual_sig: 0,
@@ -342,7 +342,7 @@ pub fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> SiftRsFuseArmDesc {
 }
 #[inline]
 pub unsafe fn cohort_arms_ptr(c: *mut CSiftAggFuseCohort) -> *mut *mut CSiftAggFuseArm {
-    let off = leaf_q(1, ptr::null(), ptr::null(), 16) as usize;
+    let off = fuse_cohort_arms_offset() as usize;
     unsafe { c.byte_add(off).cast::<*mut CSiftAggFuseArm>() }
 }
 pub unsafe extern "C" fn sift_agg_fuse_lead(
@@ -376,8 +376,8 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             }
             let arms_list = (*r).arms;
             let nlist = list_len(arms_list.cast()) as usize;
-            let hdr_off = leaf_q(1, ptr::null(), ptr::null(), 16) as usize;
-            let qcxt = leaf_q(1, estate.cast(), ptr::null(), 4) as usize as *mut c_void;
+            let hdr_off = fuse_cohort_arms_offset() as usize;
+            let qcxt = estate_query_context(estate.cast()) as usize as *mut c_void;
             let c = pg_alloc_in(
                 qcxt.cast(),
                 hdr_off + nlist * size_of::<*mut CSiftAggFuseArm>(),
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 (*c).union_keys = lead.key_set;
                 (*c).union_time = lead.time_win;
             }
-            let lead_has_marker = leaf_q(1, arm.cast(), ptr::null(), 10) != 0;
+            let lead_has_marker = arm_has_marker(arm.cast()) != 0;
             for i in 0..nlist {
                 let b_ptr = list_nth(arms_list.cast(), i as c_int).cast::<CSiftAggFuseArm>();
                 if b_ptr == arm {
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                     || b.detached
                     || !sift_rs_fuse_arms_may_fuse(&lead_rs, &b_rs, cursor_exec)
                     || lead_has_marker
-                    || leaf_q(1, b_ptr.cast(), ptr::null(), 10) != 0
+                    || arm_has_marker(b_ptr.cast()) != 0
                 {
                     continue;
                 }
@@ -510,7 +510,7 @@ pub unsafe extern "C" fn sift_agg_fuse_keep(
     c: *mut CSiftAggFuseCohort,
     mut keep: *const c_void,
 ) -> bool {
-    if leaf_q(1, keep, ptr::null(), 8) == 0 {
+    if has_many_members(keep) == 0 {
         keep = ptr::null();
     }
     unsafe {

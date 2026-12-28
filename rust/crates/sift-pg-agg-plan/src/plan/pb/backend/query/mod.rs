@@ -2,16 +2,18 @@
 pub mod node_fields;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-use super::{p2u, u2p};
+use super::u2p;
 use crate::hooks::sift_cache_used_in_xact;
 use crate::plan::cost::model::SiftRsPbCostParams;
-use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, node_tags, read,
-};
+use crate::plan::host::client::fd_batch;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, list_length, node_tags, read};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::read_fields;
 use crate::plan::host::inspect;
+use crate::plan::host::snapshot;
 use core::ffi::c_void;
+use core::ptr;
+use sift_abi::PgList;
 const PB_AST_MAP: [u8; 67] = {
     let mut t = [0u8; 67];
     t[6] = 1;
@@ -120,9 +122,9 @@ pub fn map_pb_tag(p: *const c_void) -> u64 {
     PB_PLAN_MAP.get(plan as usize).copied().map_or(0, u64::from)
 }
 pub fn guc_snapshot(p0: *mut c_void) {
-    let g0 = crate::plan::host::snapshot::planner_settings();
-    let g6 = crate::plan::host::snapshot::path_settings();
-    let g8 = crate::plan::host::snapshot::scan_settings();
+    let g0 = snapshot::planner_settings();
+    let g6 = snapshot::path_settings();
+    let g8 = snapshot::scan_settings();
     let wm = (g0.work_mem.max(64) as u64) * 1024;
     let hm = ((wm as f64) * g8.hash_multiplier) as u64;
     let params = SiftRsPbCostParams {
@@ -151,10 +153,10 @@ pub struct GucFlags {
     pub work_mem: i64,
 }
 pub fn guc_flags() -> GucFlags {
-    let g0 = crate::plan::host::snapshot::planner_settings();
-    let g6 = crate::plan::host::snapshot::path_settings();
-    let g7 = crate::plan::host::snapshot::store_settings();
-    let g8 = crate::plan::host::snapshot::scan_settings();
+    let g0 = snapshot::planner_settings();
+    let g6 = snapshot::path_settings();
+    let g7 = snapshot::store_settings();
+    let g8 = snapshot::scan_settings();
     let (f0, f8) = (g0.flags, g8.flags);
     let flags = (f0 & 1) // sift_enable_agg
                 | (((f0 >> 6) & 1) << 1) // sift_planning_without_sift_agg
@@ -184,8 +186,8 @@ pub struct GucCosts {
     pub seq_cost: f64,
 }
 pub fn guc_costs() -> GucCosts {
-    let g0 = crate::plan::host::snapshot::planner_settings();
-    let g6 = crate::plan::host::snapshot::path_settings();
+    let g0 = snapshot::planner_settings();
+    let g6 = snapshot::path_settings();
     GucCosts {
         granule_rows: g6.granule_rows as u64,
         operator_cost: g0.operator_cost,
@@ -206,13 +208,13 @@ planner_setting!(explain_refusals, sift_ap_set_explain_refusals);
 planner_setting!(without_agg, sift_ap_set_without_agg);
 planner_setting!(hashjoin, sift_ap_set_hashjoin);
 pub fn pivot_filters() -> u64 {
-    (crate::plan::host::snapshot::scan_settings().flags >> 8) & 0xffff
+    (snapshot::scan_settings().flags >> 8) & 0xffff
 }
 pub fn text_arms() -> u64 {
-    (crate::plan::host::snapshot::scan_settings().flags >> 24) & 0xffff
+    (snapshot::scan_settings().flags >> 24) & 0xffff
 }
 pub fn window_offset() -> u64 {
-    (crate::plan::host::snapshot::scan_settings().flags >> 40) & 0xffff
+    (snapshot::scan_settings().flags >> 40) & 0xffff
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CatalogOids {
@@ -226,8 +228,8 @@ pub struct CatalogOids {
     pub match_index: u64,
 }
 pub fn catalog_oids() -> CatalogOids {
-    let g7 = crate::plan::host::snapshot::store_settings();
-    let g8 = crate::plan::host::snapshot::scan_settings();
+    let g7 = snapshot::store_settings();
+    let g8 = snapshot::scan_settings();
     CatalogOids {
         col_am: g8.col_am,
         scope_am: g8.scope_am,
@@ -243,71 +245,81 @@ pub fn catalog_oids() -> CatalogOids {
 pub struct PlannerInfo {
     pub parse: *mut c_void,
     pub base_rels: *mut sift_abi::PgBitmapset,
-    pub group_clause: *mut sift_abi::PgList,
+    pub group_clause: *mut PgList,
     pub row_marks: *mut c_void,
     pub equivalences: *mut c_void,
-    pub target_exprs: *mut sift_abi::PgList,
+    pub target_exprs: *mut PgList,
     pub parent_root: *mut c_void,
     pub parallel_ok: u64,
     pub array_size: i64,
     pub query_level: i64,
 }
 pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
-    let [parse, br, pgc, rm, ec, pr, glob, sras] = fd_batch(root.cast(), PLANNER_ROOT_FIELDS);
-    let [ut, ql] = fd_batch(
-        root.cast(),
-        [
-            FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG,
-            FD_PLANNERINFO_QUERY_LEVEL,
-        ],
-    );
-    let ut_ex = fd_get(u2p(ut), FD_PATHTARGET_EXPRS);
-    let pmok = u64::from(glob != 0 && fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
+    let parse = fd_ptr(root.cast(), FD_PLANNERINFO_PARSE);
+    let br = fd_ptr(root.cast(), FD_PLANNERINFO_ALL_BASERELS);
+    let pgc = fd_ptr(root.cast(), FD_PLANNERINFO_PROCESSED_GROUPCLAUSE);
+    let rm = fd_ptr(root.cast(), FD_PLANNERINFO_ROWMARKS);
+    let ec = fd_ptr(root.cast(), FD_PLANNERINFO_EQ_CLASSES);
+    let pr = fd_ptr(root.cast(), FD_PLANNERINFO_PARENT_ROOT);
+    let glob = fd_ptr(root.cast(), FD_PLANNERINFO_GLOB);
+    let sras = fd_get(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
+    let ut = fd_ptr(root.cast(), FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG);
+    let ql = fd_get(root.cast(), FD_PLANNERINFO_QUERY_LEVEL);
+    let ut_ex = fd_ptr(ut, FD_PATHTARGET_EXPRS);
+    let pmok = u64::from(!glob.is_null() && fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
     PlannerInfo {
-        parse: u2p(parse),
-        base_rels: u2p(br).cast(),
-        group_clause: u2p(pgc).cast(),
-        row_marks: u2p(rm),
-        equivalences: u2p(ec),
-        target_exprs: u2p(ut_ex).cast(),
-        parent_root: u2p(pr),
+        parse: parse,
+        base_rels: br.cast(),
+        group_clause: pgc.cast(),
+        row_marks: rm,
+        equivalences: ec,
+        target_exprs: ut_ex.cast(),
+        parent_root: pr,
         parallel_ok: pmok,
         array_size: sras as i64,
         query_level: ql as i64,
     }
 }
 pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut c_void {
-    let rtes = fd_get(root.cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
-    u2p(if rtes != 0 {
-        arr_rw(u2p(rtes), 8, u0, false, 0)
+    let rtes = fd_ptr(root.cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
+    if !rtes.is_null() {
+        arr_rw(rtes, 8, u0, false, 0) as usize as *mut c_void
     } else {
-        0
-    })
+        ptr::null_mut::<c_void>()
+    }
 }
 pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut sift_abi::HostRelOptInfo {
-    let rels = fd_get(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY);
-    u2p(if rels != 0 {
-        arr_rw(u2p(rels), 8, i0 as u64, false, 0)
+    let rels = fd_ptr(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY);
+    if !rels.is_null() {
+        arr_rw(rels, 8, i0 as u64, false, 0) as usize as *mut c_void
     } else {
-        0
-    })
+        ptr::null_mut::<c_void>()
+    }
     .cast()
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryInfo {
-    pub rtable: *mut sift_abi::PgList,
+    pub rtable: *mut PgList,
     pub limit_count: *mut c_void,
     pub command: u64,
     pub flags: u64,
     pub limit_option: u64,
 }
 pub fn query_info(p0: *mut c_void) -> QueryInfo {
-    let [rt, lc, ct, ha, hwf, hts, hdo, hsl] = fd_batch(p0, BRIDGE_QUERY_FLAGS_FIELDS);
-    let [hrs, lop] = fd_batch(p0, [FD_QUERY_HASROWSECURITY, FD_QUERY_LIMITOPTION]);
+    let rt = fd_ptr(p0, FD_QUERY_RTABLE);
+    let lc = fd_ptr(p0, FD_QUERY_LIMITCOUNT);
+    let ct = fd_get(p0, FD_QUERY_COMMANDTYPE);
+    let ha = fd_get(p0, FD_QUERY_HASAGGS);
+    let hwf = fd_get(p0, FD_QUERY_HASWINDOWFUNCS);
+    let hts = fd_get(p0, FD_QUERY_HASTARGETSRFS);
+    let hdo = fd_get(p0, FD_QUERY_HASDISTINCTON);
+    let hsl = fd_get(p0, FD_QUERY_HASSUBLINKS);
+    let hrs = fd_get(p0, FD_QUERY_HASROWSECURITY);
+    let lop = fd_get(p0, FD_QUERY_LIMITOPTION);
     let fl = ha | (hwf << 1) | (hts << 2) | (hdo << 3) | (hsl << 4) | (hrs << 5);
     QueryInfo {
-        rtable: u2p(rt).cast(),
-        limit_count: u2p(lc),
+        rtable: rt.cast(),
+        limit_count: lc,
         command: ct,
         flags: fl,
         limit_option: lop,
@@ -315,9 +327,9 @@ pub fn query_info(p0: *mut c_void) -> QueryInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryLists {
-    pub targets: *mut sift_abi::PgList,
+    pub targets: *mut PgList,
     pub groups: *mut c_void,
-    pub grouping_sets: *mut sift_abi::PgList,
+    pub grouping_sets: *mut PgList,
     pub distinct: *mut c_void,
     pub having: *mut c_void,
     pub ctes: *mut c_void,
@@ -325,16 +337,23 @@ pub struct QueryLists {
     pub set_operations: *mut c_void,
 }
 pub fn query_lists(p0: *mut c_void) -> QueryLists {
-    let [tl, gc, gs, dc, hq, cl, jt, so] = fd_batch(p0, BRIDGE_QUERY_CLAUSES_FIELDS);
+    let tl = fd_ptr(p0, FD_QUERY_TARGETLIST);
+    let gc = fd_ptr(p0, FD_QUERY_GROUPCLAUSE);
+    let gs = fd_ptr(p0, FD_QUERY_GROUPINGSETS);
+    let dc = fd_ptr(p0, FD_QUERY_DISTINCTCLAUSE);
+    let hq = fd_ptr(p0, FD_QUERY_HAVINGQUAL);
+    let cl = fd_ptr(p0, FD_QUERY_CTELIST);
+    let jt = fd_ptr(p0, FD_QUERY_JOINTREE);
+    let so = fd_ptr(p0, FD_QUERY_SETOPERATIONS);
     QueryLists {
-        targets: u2p(tl).cast(),
-        groups: u2p(gc),
-        grouping_sets: u2p(gs).cast(),
-        distinct: u2p(dc),
-        having: u2p(hq),
-        ctes: u2p(cl),
-        jointree: u2p(jt),
-        set_operations: u2p(so),
+        targets: tl.cast(),
+        groups: gc,
+        grouping_sets: gs.cast(),
+        distinct: dc,
+        having: hq,
+        ctes: cl,
+        jointree: jt,
+        set_operations: so,
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -342,11 +361,11 @@ pub struct RelInfo {
     pub relids: *mut sift_abi::PgBitmapset,
     pub target: *mut c_void,
     pub lateral_relids: *mut sift_abi::PgBitmapset,
-    pub paths: *mut sift_abi::PgList,
+    pub paths: *mut PgList,
     pub indexes: *mut c_void,
     pub cheapest: *mut c_void,
     pub partitions: *mut c_void,
-    pub target_exprs: *mut sift_abi::PgList,
+    pub target_exprs: *mut PgList,
     pub kind: u64,
     pub relid: u64,
     pub parallel: u64,
@@ -359,17 +378,17 @@ pub struct RelInfo {
     pub tuple_cost: f64,
 }
 pub fn rel_info(p0: *mut c_void) -> RelInfo {
-    let a = p2u(p0);
+    let a = p0;
     let rt = read::relopt_reltarget(a);
     RelInfo {
-        relids: u2p(read::relopt_relids(a)).cast(),
-        target: u2p(rt),
-        lateral_relids: u2p(read::relopt_lateral_relids(a)).cast(),
-        paths: u2p(read::relopt_pathlist(a)).cast(),
-        indexes: u2p(read::relopt_indexlist(a)),
-        cheapest: u2p(read::relopt_cheapest_total_path(a)),
-        partitions: u2p(read::relopt_scheme(a)),
-        target_exprs: u2p(read::target_exprs(rt)).cast(),
+        relids: read::relopt_relids(a).cast(),
+        target: rt,
+        lateral_relids: read::relopt_lateral_relids(a).cast(),
+        paths: read::relopt_pathlist(a).cast::<c_void>().cast(),
+        indexes: read::relopt_indexlist(a).cast(),
+        cheapest: read::relopt_cheapest_total_path(a),
+        partitions: read::relopt_scheme(a),
+        target_exprs: read::target_exprs(rt).cast::<c_void>().cast(),
         kind: read::relopt_reloptkind(a),
         relid: read::relopt_relid(a),
         parallel: read::relopt_parallel(a),
@@ -384,27 +403,24 @@ pub fn rel_info(p0: *mut c_void) -> RelInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RelLists {
-    pub restrictions: *mut sift_abi::PgList,
+    pub restrictions: *mut PgList,
     pub joins: *mut c_void,
     pub stats: *mut c_void,
     pub subroot: *mut c_void,
     pub cheapest_startup: *mut c_void,
 }
 pub fn rel_lists(p0: *mut c_void) -> RelLists {
-    read_fields!(
-        p0,
-        bri = FD_RELOPTINFO_BASERESTRICTINFO,
-        ji = FD_RELOPTINFO_JOININFO,
-        sl = FD_RELOPTINFO_STATLIST,
-        sr = FD_RELOPTINFO_SUBROOT,
-        csp = FD_RELOPTINFO_CHEAPEST_STARTUP_PATH
-    );
+    let bri = fd_ptr(p0, FD_RELOPTINFO_BASERESTRICTINFO);
+    let ji = fd_ptr(p0, FD_RELOPTINFO_JOININFO);
+    let sl = fd_ptr(p0, FD_RELOPTINFO_STATLIST);
+    let sr = fd_ptr(p0, FD_RELOPTINFO_SUBROOT);
+    let csp = fd_ptr(p0, FD_RELOPTINFO_CHEAPEST_STARTUP_PATH);
     RelLists {
-        restrictions: u2p(bri).cast(),
-        joins: u2p(ji),
-        stats: u2p(sl),
-        subroot: u2p(sr),
-        cheapest_startup: u2p(csp),
+        restrictions: bri.cast(),
+        joins: ji,
+        stats: sl,
+        subroot: sr,
+        cheapest_startup: csp,
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -413,7 +429,7 @@ pub struct RteInfo {
     pub security_quals: *mut c_void,
     pub subquery: *mut c_void,
     pub functions: *mut c_void,
-    pub values: *mut sift_abi::PgList,
+    pub values: *mut PgList,
     pub cte_name: *mut c_void,
     pub kind: u64,
     pub relkind: u64,
@@ -422,15 +438,27 @@ pub struct RteInfo {
     pub levelsup: u64,
 }
 pub fn rte_info(p0: *mut c_void) -> RteInfo {
-    let [ts, sq, sub, fns, vl, cn, rk, rkd] = fd_batch(p0, RTE_SOURCES_FIELDS);
-    let [inh, lat, sr, fo, rid, cl] = fd_batch(p0, BRIDGE_RTE_FLAGS_FIELDS);
+    let ts = fd_ptr(p0, FD_RANGETBLENTRY_TABLESAMPLE);
+    let sq = fd_ptr(p0, FD_RANGETBLENTRY_SECURITYQUALS);
+    let sub = fd_ptr(p0, FD_RANGETBLENTRY_SUBQUERY);
+    let fns = fd_ptr(p0, FD_RANGETBLENTRY_FUNCTIONS);
+    let vl = fd_ptr(p0, FD_RANGETBLENTRY_VALUES_LISTS);
+    let cn = fd_ptr(p0, FD_RANGETBLENTRY_CTENAME);
+    let rk = fd_get(p0, FD_RANGETBLENTRY_RTEKIND);
+    let rkd = fd_get(p0, FD_RANGETBLENTRY_RELKIND);
+    let inh = fd_get(p0, FD_RANGETBLENTRY_INH);
+    let lat = fd_get(p0, FD_RANGETBLENTRY_LATERAL);
+    let sr = fd_get(p0, FD_RANGETBLENTRY_SELF_REFERENCE);
+    let fo = fd_get(p0, FD_RANGETBLENTRY_FUNCORDINALITY);
+    let rid = fd_get(p0, FD_RANGETBLENTRY_RELID);
+    let cl = fd_get(p0, FD_RANGETBLENTRY_CTELEVELSUP);
     RteInfo {
-        sample: u2p(ts),
-        security_quals: u2p(sq),
-        subquery: u2p(sub),
-        functions: u2p(fns),
-        values: u2p(vl).cast(),
-        cte_name: u2p(cn),
+        sample: ts,
+        security_quals: sq,
+        subquery: sub,
+        functions: fns,
+        values: vl.cast(),
+        cte_name: cn,
         kind: rk,
         relkind: rkd & 0xFF,
         flags: inh | (lat << 1) | (sr << 2) | (fo << 3),
@@ -441,7 +469,7 @@ pub fn rte_info(p0: *mut c_void) -> RteInfo {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct IndexInfo {
     pub predicate: *mut c_void,
-    pub restrictions: *mut sift_abi::PgList,
+    pub restrictions: *mut PgList,
     pub oid: u64,
     pub am: u64,
     pub pages: u64,
@@ -451,16 +479,24 @@ pub struct IndexInfo {
     pub keys: i64,
 }
 pub fn index_info(p0: *mut c_void) -> IndexInfo {
-    let [ip, ir, oid, am, pgs, hyp, pok, ic] = fd_batch(p0, INDEX_PROPERTIES_FIELDS);
-    let [nc, nkc] = fd_batch(p0, [FD_INDEXOPTINFO_NCOLUMNS, FD_INDEXOPTINFO_NKEYCOLUMNS]);
-    let c0 = if ic != 0 {
-        arr_rw(u2p(ic), 4, 0, false, 0)
+    let ip = fd_ptr(p0, FD_INDEXOPTINFO_INDPRED);
+    let ir = fd_ptr(p0, FD_INDEXOPTINFO_INDRESTRICTINFO);
+    let oid = fd_get(p0, FD_INDEXOPTINFO_INDEXOID);
+    let am = fd_get(p0, FD_INDEXOPTINFO_RELAM);
+    let pgs = fd_get(p0, FD_INDEXOPTINFO_PAGES);
+    let hyp = fd_get(p0, FD_INDEXOPTINFO_HYPOTHETICAL);
+    let pok = fd_get(p0, FD_INDEXOPTINFO_PREDOK);
+    let ic = fd_ptr(p0, FD_INDEXOPTINFO_INDEXCOLLATIONS);
+    let nc = fd_get(p0, FD_INDEXOPTINFO_NCOLUMNS);
+    let nkc = fd_get(p0, FD_INDEXOPTINFO_NKEYCOLUMNS);
+    let c0 = if !ic.is_null() {
+        arr_rw(ic, 4, 0, false, 0)
     } else {
         0
     };
     IndexInfo {
-        predicate: u2p(ip),
-        restrictions: u2p(ir).cast(),
+        predicate: ip,
+        restrictions: ir.cast(),
         oid,
         am,
         pages: pgs,
@@ -480,12 +516,19 @@ pub struct RestrictInfo {
     pub selectivity: f64,
 }
 pub fn restrict_info(p0: *mut c_void) -> RestrictInfo {
-    let [cl, oc, cr, rr, pc, pd, cj, ns] = fd_batch(p0, BRIDGE_RESTRICTION_FIELDS);
+    let cl = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE);
+    let oc = fd_ptr(p0, FD_RESTRICTINFO_ORCLAUSE);
+    let cr = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE_RELIDS);
+    let rr = fd_ptr(p0, FD_RESTRICTINFO_REQUIRED_RELIDS);
+    let pc = fd_get(p0, FD_RESTRICTINFO_PSEUDOCONSTANT);
+    let pd = fd_get(p0, FD_RESTRICTINFO_IS_PUSHED_DOWN);
+    let cj = fd_get(p0, FD_RESTRICTINFO_CAN_JOIN);
+    let ns = fd_get(p0, FD_RESTRICTINFO_NORM_SELEC);
     RestrictInfo {
-        clause: u2p(cl),
-        or_clause: u2p(oc),
-        clause_relids: u2p(cr).cast(),
-        required_relids: u2p(rr).cast(),
+        clause: cl,
+        or_clause: oc,
+        clause_relids: cr.cast(),
+        required_relids: rr.cast(),
         flags: pc | (pd << 1) | (cj << 2),
         selectivity: f64::from_bits(ns),
     }
@@ -501,9 +544,20 @@ pub struct VarInfo {
     pub typmod: i64,
 }
 pub fn var_info(p0: *mut c_void) -> VarInfo {
-    let [vn, va, vl, vt, vc, vm, nr] = fd_batch(p0, VAR_FIELDS_FIELDS);
+    let [vn, va, vl, vt, vc, vm] = fd_batch(
+        p0,
+        [
+            FD_VAR_VARNO,
+            FD_VAR_VARATTNO,
+            FD_VAR_VARLEVELSUP,
+            FD_VAR_VARTYPE,
+            FD_VAR_VARCOLLID,
+            FD_VAR_VARTYPMOD,
+        ],
+    );
+    let nr = fd_ptr(p0, FD_VAR_VARNULLINGRELS);
     VarInfo {
-        nulling_rels: u2p(nr),
+        nulling_rels: nr,
         varno: vn,
         typid: vt,
         levelsup: vl,
@@ -523,14 +577,11 @@ pub struct ConstInfo {
     pub float: f64,
 }
 pub fn const_info(p0: *mut c_void) -> ConstInfo {
-    read_fields!(
-        p0,
-        ct = FD_CONST_CONSTTYPE,
-        nl = FD_CONST_CONSTISNULL,
-        bv = FD_CONST_CONSTBYVAL,
-        clen = FD_CONST_CONSTLEN,
-        cv = FD_CONST_CONSTVALUE
-    );
+    let ct = fd_get(p0, FD_CONST_CONSTTYPE);
+    let nl = fd_get(p0, FD_CONST_CONSTISNULL);
+    let bv = fd_get(p0, FD_CONST_CONSTBYVAL);
+    let clen = fd_get(p0, FD_CONST_CONSTLEN);
+    let cv = fd_get(p0, FD_CONST_CONSTVALUE);
     let iv: i64 = if nl != 0 {
         0
     } else if ct == 21 {
@@ -570,80 +621,3 @@ pub fn const_info(p0: *mut c_void) -> ConstInfo {
         float: dv,
     }
 }
-const PLANNER_ROOT_FIELDS: [u16; 8] = [
-    FD_PLANNERINFO_PARSE,
-    FD_PLANNERINFO_ALL_BASERELS,
-    FD_PLANNERINFO_PROCESSED_GROUPCLAUSE,
-    FD_PLANNERINFO_ROWMARKS,
-    FD_PLANNERINFO_EQ_CLASSES,
-    FD_PLANNERINFO_PARENT_ROOT,
-    FD_PLANNERINFO_GLOB,
-    FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-];
-const BRIDGE_QUERY_FLAGS_FIELDS: [u16; 8] = [
-    FD_QUERY_RTABLE,
-    FD_QUERY_LIMITCOUNT,
-    FD_QUERY_COMMANDTYPE,
-    FD_QUERY_HASAGGS,
-    FD_QUERY_HASWINDOWFUNCS,
-    FD_QUERY_HASTARGETSRFS,
-    FD_QUERY_HASDISTINCTON,
-    FD_QUERY_HASSUBLINKS,
-];
-const BRIDGE_QUERY_CLAUSES_FIELDS: [u16; 8] = [
-    FD_QUERY_TARGETLIST,
-    FD_QUERY_GROUPCLAUSE,
-    FD_QUERY_GROUPINGSETS,
-    FD_QUERY_DISTINCTCLAUSE,
-    FD_QUERY_HAVINGQUAL,
-    FD_QUERY_CTELIST,
-    FD_QUERY_JOINTREE,
-    FD_QUERY_SETOPERATIONS,
-];
-const RTE_SOURCES_FIELDS: [u16; 8] = [
-    FD_RANGETBLENTRY_TABLESAMPLE,
-    FD_RANGETBLENTRY_SECURITYQUALS,
-    FD_RANGETBLENTRY_SUBQUERY,
-    FD_RANGETBLENTRY_FUNCTIONS,
-    FD_RANGETBLENTRY_VALUES_LISTS,
-    FD_RANGETBLENTRY_CTENAME,
-    FD_RANGETBLENTRY_RTEKIND,
-    FD_RANGETBLENTRY_RELKIND,
-];
-const BRIDGE_RTE_FLAGS_FIELDS: [u16; 6] = [
-    FD_RANGETBLENTRY_INH,
-    FD_RANGETBLENTRY_LATERAL,
-    FD_RANGETBLENTRY_SELF_REFERENCE,
-    FD_RANGETBLENTRY_FUNCORDINALITY,
-    FD_RANGETBLENTRY_RELID,
-    FD_RANGETBLENTRY_CTELEVELSUP,
-];
-const INDEX_PROPERTIES_FIELDS: [u16; 8] = [
-    FD_INDEXOPTINFO_INDPRED,
-    FD_INDEXOPTINFO_INDRESTRICTINFO,
-    FD_INDEXOPTINFO_INDEXOID,
-    FD_INDEXOPTINFO_RELAM,
-    FD_INDEXOPTINFO_PAGES,
-    FD_INDEXOPTINFO_HYPOTHETICAL,
-    FD_INDEXOPTINFO_PREDOK,
-    FD_INDEXOPTINFO_INDEXCOLLATIONS,
-];
-const BRIDGE_RESTRICTION_FIELDS: [u16; 8] = [
-    FD_RESTRICTINFO_CLAUSE,
-    FD_RESTRICTINFO_ORCLAUSE,
-    FD_RESTRICTINFO_CLAUSE_RELIDS,
-    FD_RESTRICTINFO_REQUIRED_RELIDS,
-    FD_RESTRICTINFO_PSEUDOCONSTANT,
-    FD_RESTRICTINFO_IS_PUSHED_DOWN,
-    FD_RESTRICTINFO_CAN_JOIN,
-    FD_RESTRICTINFO_NORM_SELEC,
-];
-const VAR_FIELDS_FIELDS: [u16; 7] = [
-    FD_VAR_VARNO,
-    FD_VAR_VARATTNO,
-    FD_VAR_VARLEVELSUP,
-    FD_VAR_VARTYPE,
-    FD_VAR_VARCOLLID,
-    FD_VAR_VARTYPMOD,
-    FD_VAR_VARNULLINGRELS,
-];

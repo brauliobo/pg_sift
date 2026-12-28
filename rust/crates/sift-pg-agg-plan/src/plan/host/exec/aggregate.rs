@@ -1,15 +1,19 @@
 #![cfg(feature = "host-pg")]
-use super::{p2u, u2p};
+use super::u2p;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, struct_size,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, list_length, struct_size,
 };
 use crate::plan::host::fields::*;
+use crate::plan::host::inlines;
 use crate::plan::host::invoke;
 use crate::plan::host::{operations, pg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::float4;
 #[repr(C)]
 struct NullableDatum {
     value: u64,
@@ -38,14 +42,14 @@ struct ApI128 {
 struct ApStrView {
     len: u32,
     prefix: [u8; 4],
-    u: u64,
+    u: *mut c_void,
 }
 #[inline]
 fn strview_bytes(sv: &ApStrView) -> *const c_void {
     if sv.len <= 12 {
         sv.prefix.as_ptr().cast()
     } else {
-        sv.u as usize as *const c_void
+        sv.u.cast_const()
     }
 }
 use crate::hooks::{
@@ -110,22 +114,20 @@ fn hbytes_room(b: *mut ApHugeBytes, more: usize) -> Result<*mut u8, SiftError> {
         }
         hb.cap = ncap;
         hb.buf = if hb.buf.is_null() {
-            u2p(invoke::call!(
-                MemoryContextAllocExtended,
-                ptr_ptr_size_int,
-                p2u(hb.cx),
+            invoke::ptr_ptr_size_int(
+                MemoryContextAllocExtended as *mut c_void,
+                hb.cx,
                 ncap as u64,
-                1
-            )?)
+                1,
+            )?
             .cast()
         } else {
-            u2p(invoke::call!(
-                repalloc_extended,
-                ptr_ptr_size_int,
-                p2u(hb.buf),
+            invoke::ptr_ptr_size_int(
+                repalloc_extended as *mut c_void,
+                hb.buf.cast(),
                 ncap as u64,
-                1
-            )?)
+                1,
+            )?
             .cast()
         };
     }
@@ -157,8 +159,8 @@ fn gen_init_fn(
     fi: *mut c_void,
     nargs: i64,
     coll: u64,
-    as_p: u64,
-) -> Result<u64, SiftError> {
+    as_p: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     let mut ra = SiftApArgs::default();
     ra.u[0] = 7;
     ra.u[1] = fnid;
@@ -166,9 +168,9 @@ fn gen_init_fn(
     ra.i[0] = nargs;
     ra.p[0] = expr;
     ra.p[1] = fi;
-    ra.p[2] = u2p(as_p);
+    ra.p[2] = as_p;
     operations::pg_star_build(&mut ra)?;
-    Ok(p2u(ra.p[0]))
+    Ok(ra.p[0])
 }
 fn gen_invoke(
     gn: *mut c_void,
@@ -206,17 +208,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let ref_p = a.p[1];
             let j = a.u[1] as i64;
             let ntrans = a.u[2] as i64;
-            let [gcx, gspec, gas, gagg, gsort] = fd_batch(
-                gn,
-                [
-                    FD_AGGGEN_CX,
-                    FD_AGGGEN_SPEC,
-                    FD_AGGGEN_AS,
-                    FD_AGGGEN_AGG,
-                    FD_AGGGEN_SORTED,
-                ],
-            );
-            let old = pg::switch(u2p(gcx));
+            let gcx = fd_ptr(gn, FD_AGGGEN_CX);
+            let gspec = fd_ptr(gn, FD_AGGGEN_SPEC);
+            let gas = fd_ptr(gn, FD_AGGGEN_AS);
+            let gagg = fd_ptr(gn, FD_AGGGEN_AGG);
+            let gsort = fd_get(gn, FD_AGGGEN_SORTED);
+            let old = pg::switch(gcx);
             let nga = pg::alloc_zero(struct_size(SZ_AGGGENAGG))?;
             let [fnoid, args, akind, adist, aord, aty, adir, avar, icoll] = {
                 let b1 = fd_batch(
@@ -251,91 +248,78 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let [tfn_id, ffn, cfn, sfn, dfn, ag_tty, fextra, owner] = cat.u;
             let (init_txt, init_null) = (cat.i[0] as u64, cat.i[1] != 0);
             let (aggregate, function) = (cat.i[2] as u64, cat.i[3] as u64);
-            let uid = invoke::call!(GetUserId, u32)?;
+            let uid = invoke::u32(GetUserId as *mut c_void)?;
             let ar0 =
-                invoke::call!(object_aclcheck, int_u32_u32_u32_u32, 1255, fnoid, uid, 128)? as i64;
+                invoke::int_u32_u32_u32_u32(object_aclcheck as *mut c_void, 1255, fnoid, uid, 128)?
+                    as i64;
             if ar0 != 0 {
-                let nm = invoke::call!(get_func_name, ptr_u32, fnoid)?;
-                invoke::call!(aclcheck_error, void_int_int_ptr, ar0 as u64, aggregate, nm)?;
+                let nm = invoke::ptr_u32(get_func_name as *mut c_void, fnoid)?;
+                invoke::void_int_int_ptr(aclcheck_error as *mut c_void, ar0 as u64, aggregate, nm)?;
             }
             for f in [tfn_id, ffn] {
                 if f != 0 {
-                    let ar =
-                        invoke::call!(object_aclcheck, int_u32_u32_u32_u32, 1255, f, owner, 128)?
-                            as i64;
+                    let ar = invoke::int_u32_u32_u32_u32(
+                        object_aclcheck as *mut c_void,
+                        1255,
+                        f,
+                        owner,
+                        128,
+                    )? as i64;
                     if ar != 0 {
-                        let nm = invoke::call!(get_func_name, ptr_u32, f)?;
-                        invoke::call!(aclcheck_error, void_int_int_ptr, ar as u64, function, nm)?;
+                        let nm = invoke::ptr_u32(get_func_name as *mut c_void, f)?;
+                        invoke::void_int_int_ptr(
+                            aclcheck_error as *mut c_void,
+                            ar as u64,
+                            function,
+                            nm,
+                        )?;
                     }
                 }
             }
             let mut in_t = [0u32; 100];
-            let n_a = invoke::call!(
-                get_aggregate_argtypes,
-                int_ptr_ptr,
-                p2u(ref_p),
-                p2u(in_t.as_mut_ptr())
+            let n_a = invoke::int_ptr_ptr(
+                get_aggregate_argtypes as *mut c_void,
+                ref_p,
+                in_t.as_mut_ptr().cast(),
             )? as i64;
             let nargs = list_length(u2p(args).cast()) as i64;
             let ndirect = list_length(u2p(adir).cast()) as i64;
             let spec_j =
-                fd_get(u2p(gspec), FD_SIFTAGGSPEC_AGG) + (j as u64) * struct_size(SZ_SIFTAGGCALL);
+                fd_get(gspec, FD_SIFTAGGSPEC_AGG) + (j as u64) * struct_size(SZ_SIFTAGGCALL);
             let arg_arr = pg::alloc_zero((nargs.max(1) as u64) * struct_size(SZ_AGGGENARG))?;
             let ordered = (akind as u8) != b'n';
             let hyp = (akind as u8) == b'h';
             let distinct = adist != 0;
             let sorted = ordered || distinct || aord != 0;
-            let tty = invoke::call!(
-                resolve_aggregate_transtype,
-                u32_u32_u32_ptr_int,
+            let tty = invoke::u32_u32_u32_ptr_int(
+                resolve_aggregate_transtype as *mut c_void,
                 fnoid,
                 ag_tty,
-                p2u(in_t.as_ptr()),
-                n_a as u64
+                in_t.as_ptr().cast_mut().cast(),
+                n_a as u64,
             )?;
             let t_ti = pg::type_layout(tty as u32)?;
             let r_ti = pg::type_layout(aty as u32)?;
-            fd_set_batch(
-                nga,
-                [
-                    (FD_AGGGENAGG_J, j as u64),
-                    (FD_AGGGENAGG_SPEC, spec_j),
-                    (FD_AGGGENAGG_REF, p2u(ref_p)),
-                    (FD_AGGGENAGG_NARGS, nargs as u64),
-                ],
-            );
-            fd_set_batch(
-                nga,
-                [
-                    (FD_AGGGENAGG_NTRANS, ntrans as u64),
-                    (FD_AGGGENAGG_ARG, p2u(arg_arr)),
-                    (FD_AGGGENAGG_ORDERED, u64::from(ordered)),
-                    (FD_AGGGENAGG_HYP, u64::from(hyp)),
-                ],
-            );
-            fd_set_batch(
-                nga,
-                [
-                    (FD_AGGGENAGG_DISTINCT, u64::from(distinct)),
-                    (FD_AGGGENAGG_SORTED, u64::from(sorted)),
-                    (FD_AGGGENAGG_TRANSTYPE, tty),
-                    (FD_AGGGENAGG_TLEN, t_ti.len as u64),
-                ],
-            );
-            fd_set_batch(
-                nga,
-                [
-                    (FD_AGGGENAGG_TBYVAL, t_ti.byval),
-                    (FD_AGGGENAGG_RLEN, r_ti.len as u64),
-                    (FD_AGGGENAGG_RBYVAL, r_ti.byval),
-                    (FD_AGGGENAGG_NDIRECT, ndirect as u64),
-                ],
-            );
+            fd_set(nga, FD_AGGGENAGG_J, j as u64);
+            fd_set(nga, FD_AGGGENAGG_SPEC, spec_j);
+            fd_set_ptr(nga, FD_AGGGENAGG_REF, ref_p);
+            fd_set(nga, FD_AGGGENAGG_NARGS, nargs as u64);
+            fd_set(nga, FD_AGGGENAGG_NTRANS, ntrans as u64);
+            fd_set_ptr(nga, FD_AGGGENAGG_ARG, arg_arr);
+            fd_set(nga, FD_AGGGENAGG_ORDERED, u64::from(ordered));
+            fd_set(nga, FD_AGGGENAGG_HYP, u64::from(hyp));
+            fd_set(nga, FD_AGGGENAGG_DISTINCT, u64::from(distinct));
+            fd_set(nga, FD_AGGGENAGG_SORTED, u64::from(sorted));
+            fd_set(nga, FD_AGGGENAGG_TRANSTYPE, tty);
+            fd_set(nga, FD_AGGGENAGG_TLEN, t_ti.len as u64);
+            fd_set(nga, FD_AGGGENAGG_TBYVAL, t_ti.byval);
+            fd_set(nga, FD_AGGGENAGG_RLEN, r_ti.len as u64);
+            fd_set(nga, FD_AGGGENAGG_RBYVAL, r_ti.byval);
+            fd_set(nga, FD_AGGGENAGG_NDIRECT, ndirect as u64);
             let mut e: *mut c_void = ptr::null_mut();
-            invoke::call!(
-                build_aggregate_transfn_expr,
-                void_ptr_int_int_bool_u32_u32_u32_u32_ptr_ptr,
-                p2u(in_t.as_ptr()),
+            invoke::void_ptr_int_int_bool_u32_u32_u32_u32_ptr_ptr(
+                build_aggregate_transfn_expr as *mut c_void,
+                in_t.as_ptr().cast_mut().cast(),
                 n_a as u64,
                 ndirect as u64,
                 u64::from(avar != 0),
@@ -343,8 +327,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 icoll,
                 tfn_id,
                 0,
-                p2u(&raw mut e),
-                0
+                (&raw mut e).cast(),
+                ptr::null_mut(),
             )?;
             let tfc = gen_init_fn(
                 tfn_id,
@@ -355,27 +339,21 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 gas,
             )?;
             let strict = fd_get(nga, FD_AGGGENAGG_TRANSFN_FN_STRICT);
-            fd_set_batch(
-                nga,
-                [
-                    (FD_AGGGENAGG_TFC, tfc),
-                    (FD_AGGGENAGG_STRICT, strict),
-                    (FD_AGGGENAGG_INITNULL, u64::from(init_null)),
-                    (FD_AGGGENAGG_PERTRANS_AGGREF, p2u(ref_p)),
-                ],
-            );
+            fd_set_ptr(nga, FD_AGGGENAGG_TFC, tfc);
+            fd_set(nga, FD_AGGGENAGG_STRICT, strict);
+            fd_set(nga, FD_AGGGENAGG_INITNULL, u64::from(init_null));
+            fd_set_ptr(nga, FD_AGGGENAGG_PERTRANS_AGGREF, ref_p);
             if ffn != 0 {
                 let nfinal = if fextra != 0 { n_a + 1 } else { ndirect + 1 };
-                invoke::call!(
-                    build_aggregate_finalfn_expr,
-                    void_ptr_int_u32_u32_u32_u32_ptr,
-                    p2u(in_t.as_ptr()),
+                invoke::void_ptr_int_u32_u32_u32_u32_ptr(
+                    build_aggregate_finalfn_expr as *mut c_void,
+                    in_t.as_ptr().cast_mut().cast(),
                     nfinal as u64,
                     tty,
                     aty,
                     icoll,
                     ffn,
-                    p2u(&raw mut e)
+                    (&raw mut e).cast(),
                 )?;
                 let ffc = gen_init_fn(
                     ffn,
@@ -385,15 +363,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     icoll,
                     gas,
                 )?;
-                fd_set_batch(
-                    nga,
-                    [
-                        (FD_AGGGENAGG_HAS_FINAL, 1),
-                        (FD_AGGGENAGG_NFINAL, nfinal as u64),
-                        (FD_AGGGENAGG_FFC, ffc),
-                        (FD_AGGGENAGG_FFC, ffc),
-                    ],
-                );
+                fd_set(nga, FD_AGGGENAGG_HAS_FINAL, 1);
+                fd_set(nga, FD_AGGGENAGG_NFINAL, nfinal as u64);
+                fd_set_ptr(nga, FD_AGGGENAGG_FFC, ffc);
             }
             if cfn != 0 {
                 let cfc = gen_init_fn(
@@ -404,74 +376,54 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     icoll,
                     gas,
                 )?;
-                fd_set_batch(
-                    nga,
-                    [
-                        (FD_AGGGENAGG_HAS_COMBINE, 1),
-                        (FD_AGGGENAGG_CFC, cfc),
-                        (FD_AGGGENAGG_CFC, cfc),
-                        (FD_AGGGENAGG_CFC, cfc),
-                    ],
-                );
+                fd_set(nga, FD_AGGGENAGG_HAS_COMBINE, 1);
+                fd_set_ptr(nga, FD_AGGGENAGG_CFC, cfc);
             }
             if sfn != 0 {
-                invoke::call!(
-                    build_aggregate_serialfn_expr,
-                    void_u32_ptr,
+                invoke::void_u32_ptr(
+                    build_aggregate_serialfn_expr as *mut c_void,
                     sfn,
-                    p2u(&raw mut e)
+                    (&raw mut e).cast(),
                 )?;
                 let sfc = gen_init_fn(sfn, e, fd_addr(nga, FD_AGGGENAGG_SERIALFN), 1, 0, gas)?;
-                invoke::call!(
-                    build_aggregate_deserialfn_expr,
-                    void_u32_ptr,
+                invoke::void_u32_ptr(
+                    build_aggregate_deserialfn_expr as *mut c_void,
                     dfn,
-                    p2u(&raw mut e)
+                    (&raw mut e).cast(),
                 )?;
                 let dfc = gen_init_fn(dfn, e, fd_addr(nga, FD_AGGGENAGG_DESERIALFN), 2, 0, gas)?;
-                fd_set_batch(
-                    nga,
-                    [
-                        (FD_AGGGENAGG_SFC, sfc),
-                        (FD_AGGGENAGG_DFC, dfc),
-                        (FD_AGGGENAGG_DFC, dfc),
-                        (FD_AGGGENAGG_DFC, dfc),
-                    ],
-                );
+                fd_set_ptr(nga, FD_AGGGENAGG_SFC, sfc);
+                fd_set_ptr(nga, FD_AGGGENAGG_DFC, dfc);
             }
             if !init_null {
                 let (mut infn, mut iop) = (0u32, 0u32);
-                invoke::call!(
-                    getTypeInputInfo,
-                    void_u32_ptr_ptr,
+                invoke::void_u32_ptr_ptr(
+                    getTypeInputInfo as *mut c_void,
                     tty,
-                    p2u(&raw mut infn),
-                    p2u(&raw mut iop)
+                    (&raw mut infn).cast(),
+                    (&raw mut iop).cast(),
                 )?;
-                let cs = invoke::call!(text_to_cstring, ptr_ptr, init_txt)?;
-                let iv = invoke::call!(
-                    OidInputFunctionCall,
-                    u64_u32_ptr_u32_i32,
+                let cs = invoke::ptr_ptr(
+                    text_to_cstring as *mut c_void,
+                    init_txt as usize as *mut c_void,
+                )?;
+                let iv = invoke::u64_u32_ptr_u32_i32(
+                    OidInputFunctionCall as *mut c_void,
                     u64::from(infn),
                     cs,
                     u64::from(iop),
-                    (-1i64) as u64
+                    (-1i64) as u64,
                 )?;
                 fd_set(nga, FD_AGGGENAGG_INITVAL, iv);
             }
             let dir = pg::alloc_zero((ndirect.max(1) as u64) * 8)?;
             let dirnull = pg::alloc_zero(ndirect.max(1) as u64)?;
-            let ec = invoke::call!(CreateStandaloneExprContext, ptr)?;
-            fd_set_batch(
-                nga,
-                [
-                    (FD_AGGGENAGG_DIR, p2u(dir)),
-                    (FD_AGGGENAGG_DIRNULL, p2u(dirnull)),
-                    (FD_AGGGENAGG_CX, ec),
-                    (FD_AGGGENAGG_PERAGG_AGGREF, p2u(ref_p)),
-                ],
-            );
-            arr_rw(u2p(gagg), 8, j as u64, true, p2u(nga));
+            let ec = invoke::ptr(CreateStandaloneExprContext as *mut c_void)?;
+            fd_set_ptr(nga, FD_AGGGENAGG_DIR, dir);
+            fd_set_ptr(nga, FD_AGGGENAGG_DIRNULL, dirnull);
+            fd_set_ptr(nga, FD_AGGGENAGG_CX, ec);
+            fd_set_ptr(nga, FD_AGGGENAGG_PERAGG_AGGREF, ref_p);
+            arr_rw(gagg, 8, j as u64, true, (nga) as usize as u64);
             fd_set(gn, FD_AGGGEN_SORTED, u64::from(gsort != 0 || sorted));
             let _ = pg::switch(old);
             a.p[0] = nga;
@@ -499,19 +451,18 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 fc_set_arg(fc, 1, a.u[1], a.u[2] != 0);
             }
             let (mut nv, nl) = gen_invoke(gn, ga, fc, false, true)?;
-            let [tbv, tlen, gacx] = fd_batch(
-                ga,
-                [FD_AGGGENAGG_TBYVAL, FD_AGGGENAGG_TLEN, FD_AGGGENAGG_CX],
-            );
+            let tbv = fd_get(ga, FD_AGGGENAGG_TBYVAL);
+            let tlen = fd_get(ga, FD_AGGGENAGG_TLEN);
+            let gacx = fd_ptr(ga, FD_AGGGENAGG_CX);
             if tbv == 0 && nv != ov {
-                let ptm = fd_get(u2p(gacx), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
+                let ptm = fd_ptr(gacx, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 if !nl {
-                    let old = pg::switch(u2p(ptm));
+                    let old = pg::switch(ptm);
                     let mut ea = SiftApArgs::default();
                     ea.u[0] = 9;
                     ea.u[1] = nv;
                     ea.i[0] = tlen as i64;
-                    ea.p[0] = u2p(ptm);
+                    ea.p[0] = ptm;
                     operations::pg_star_build(&mut ea)?;
                     if ea.u[0] == 0 {
                         nv = pg::copy_datum(nv, 0, tlen as i64)?;
@@ -525,23 +476,17 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     ea.i[0] = tlen as i64;
                     operations::pg_star_build(&mut ea)?;
                     if ea.u[1] != 0 {
-                        invoke::call!(DeleteExpandedObject, void_u64, ov)?;
+                        invoke::void_u64(DeleteExpandedObject as *mut c_void, ov)?;
                     } else {
                         let _ = pg::free(u2p(ov))?;
                     }
                 }
             }
-            fd_set_batch(
-                acc,
-                [
-                    (FD_AGGACC_V0, nv),
-                    (FD_AGGACC_N, ((f & !6) | if nl { 2 } else { 0 }) as u64),
-                    (FD_AGGACC_V0, nv),
-                    (FD_AGGACC_V0, nv),
-                ],
-            );
+            fd_set(acc, FD_AGGACC_V0, nv);
+            fd_set(acc, FD_AGGACC_N, ((f & !6) | if nl { 2 } else { 0 }) as u64);
+            fd_set(acc, FD_AGGACC_V0, nv);
             if a.i[0] == 3 {
-                crate::plan::host::inlines::reset_expr_context(field_pointer(gn, FD_AGGGEN_TMP))?;
+                inlines::reset_expr_context(field_pointer(gn, FD_AGGGEN_TMP))?;
             }
             Ok(true)
         }
@@ -550,36 +495,32 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             || (a.i[0] == 0 && fd_get(ga, FD_AGGGENAGG_HAS_FINAL) == 0) =>
         {
             if a.i[0] == 0 {
-                let [v0, n] = fd_batch(a.p[2], [FD_AGGACC_V0, FD_AGGACC_N]);
+                let base = a.p[2];
+                let v0 = fd_get(base, FD_AGGACC_V0);
+                let n = fd_get(base, FD_AGGACC_N);
                 *a = SiftApArgs::default().with_u(&[v0, u64::from((n & 2) != 0)]);
                 return Ok(true);
             }
             if a.i[0] == 1 {
-                let [ffc, ndir, dir, dnl] = fd_batch(
-                    ga,
-                    [
-                        FD_AGGGENAGG_FFC,
-                        FD_AGGGENAGG_NDIRECT,
-                        FD_AGGGENAGG_DIR,
-                        FD_AGGGENAGG_DIRNULL,
-                    ],
-                );
+                let ffc = fd_ptr(ga, FD_AGGGENAGG_FFC);
+                let ndir = fd_get(ga, FD_AGGGENAGG_NDIRECT);
+                let dir = fd_ptr(ga, FD_AGGGENAGG_DIR);
+                let dnl = fd_ptr(ga, FD_AGGGENAGG_DIRNULL);
                 let idx = a.u[1] as usize;
                 let (v, nl) = if idx <= ndir as usize {
                     (
-                        arr_rw(u2p(dir), 8, (idx - 1) as u64, false, 0),
-                        arr_rw(u2p(dnl), 1, (idx - 1) as u64, false, 0) != 0,
+                        arr_rw(dir, 8, (idx - 1) as u64, false, 0),
+                        arr_rw(dnl, 1, (idx - 1) as u64, false, 0) != 0,
                     )
                 } else {
                     (0, true)
                 };
-                fc_set_arg(u2p(ffc), idx, v, nl);
+                fc_set_arg(ffc, idx, v, nl);
             } else {
-                let [ffc, rbv, rlen] = fd_batch(
-                    ga,
-                    [FD_AGGGENAGG_FFC, FD_AGGGENAGG_RBYVAL, FD_AGGGENAGG_RLEN],
-                );
-                let (mut res, nl) = gen_invoke(gn, ga, u2p(ffc), true, a.u[1] != 0)?;
+                let ffc = fd_ptr(ga, FD_AGGGENAGG_FFC);
+                let rbv = fd_get(ga, FD_AGGGENAGG_RBYVAL);
+                let rlen = fd_get(ga, FD_AGGGENAGG_RLEN);
+                let (mut res, nl) = gen_invoke(gn, ga, ffc, true, a.u[1] != 0)?;
                 if a.u[1] == 0 && !nl && rbv == 0 {
                     res = pg::copy_datum(res, 0, rlen as i64)?;
                 }
@@ -588,47 +529,47 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         3 => {
-            let tmp = fd_get(gn, FD_AGGGEN_TMP);
-            let ptm = fd_get(u2p(tmp), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-            let old = pg::switch(u2p(ptm));
+            let tmp = fd_ptr(gn, FD_AGGGEN_TMP);
+            let ptm = fd_ptr(tmp, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
+            let old = pg::switch(ptm);
             if a.i[0] == 0 {
                 let buf = a.p[2].cast::<ApHugeBytes>();
-                let [sfc, tbv, tlen] = fd_batch(
-                    ga,
-                    [FD_AGGGENAGG_SFC, FD_AGGGENAGG_TBYVAL, FD_AGGGENAGG_TLEN],
-                );
-                if sfc != 0 {
-                    fc_set_arg(u2p(sfc), 0, a.u[1], false);
-                    let (raw, _) = gen_invoke(gn, ga, u2p(sfc), false, false)?;
-                    let r = u2p(invoke::call!(pg_detoast_datum_packed, ptr_ptr, raw)?);
+                let sfc = fd_ptr(ga, FD_AGGGENAGG_SFC);
+                let tbv = fd_get(ga, FD_AGGGENAGG_TBYVAL);
+                let tlen = fd_get(ga, FD_AGGGENAGG_TLEN);
+                if !sfc.is_null() {
+                    fc_set_arg(sfc, 0, a.u[1], false);
+                    let (raw, _) = gen_invoke(gn, ga, sfc, false, false)?;
+                    let r = invoke::ptr_ptr(
+                        pg_detoast_datum_packed as *mut c_void,
+                        raw as usize as *mut c_void,
+                    )?;
                     let len = varsize_any(r.cast()) as u32;
                     hbytes_put(buf, (&raw const len).cast(), 4)?;
                     hbytes_put(buf, r.cast(), len as usize)?;
                 } else {
-                    let sz = invoke::call!(
-                        datumEstimateSpace,
-                        size_u64_bool_bool_int,
-                        a.u[1],
-                        0,
-                        tbv,
-                        tlen
-                    )? as usize;
-                    let len = sz as u32;
-                    hbytes_put(buf, (&raw const len).cast(), 4)?;
-                    let mut at = hbytes_room(buf, sz)?;
-                    invoke::call!(
-                        datumSerialize,
-                        void_u64_bool_bool_int_ptr,
+                    let sz = invoke::size_u64_bool_bool_int(
+                        datumEstimateSpace as *mut c_void,
                         a.u[1],
                         0,
                         tbv,
                         tlen,
-                        p2u(&raw mut at)
+                    )? as usize;
+                    let len = sz as u32;
+                    hbytes_put(buf, (&raw const len).cast(), 4)?;
+                    let mut at = hbytes_room(buf, sz)?;
+                    invoke::void_u64_bool_bool_int_ptr(
+                        datumSerialize as *mut c_void,
+                        a.u[1],
+                        0,
+                        tbv,
+                        tlen,
+                        (&raw mut at).cast(),
                     )?;
                     unsafe { (*buf).len += sz };
                 }
                 let _ = pg::switch(old);
-                crate::plan::host::inlines::reset_expr_context(u2p(tmp))?;
+                inlines::reset_expr_context(tmp)?;
             } else {
                 let mut tail = a.p[2].cast::<u8>();
                 let mut len = 0u32;
@@ -636,21 +577,20 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     ptr::copy_nonoverlapping(tail, (&raw mut len).cast::<u8>(), 4);
                     tail = tail.add(4);
                 }
-                let dfc = fd_get(ga, FD_AGGGENAGG_DFC);
-                let v = if dfc != 0 {
+                let dfc = fd_ptr(ga, FD_AGGGENAGG_DFC);
+                let v = if !dfc.is_null() {
                     let cp = pg::alloc(u64::from(len))?;
                     unsafe { ptr::copy_nonoverlapping(tail, cp.cast::<u8>(), len as usize) };
-                    fc_set_arg(u2p(dfc), 0, p2u(cp), false);
-                    fc_set_arg(u2p(dfc), 1, 0, false);
-                    gen_invoke(gn, ga, u2p(dfc), false, false)?.0
+                    fc_set_arg(dfc, 0, (cp) as usize as u64, false);
+                    fc_set_arg(dfc, 1, 0, false);
+                    gen_invoke(gn, ga, dfc, false, false)?.0
                 } else {
                     let mut at = tail.cast_const();
                     let mut nl = false;
-                    invoke::call!(
-                        datumRestore,
-                        u64_ptr_ptr,
-                        p2u(&raw mut at),
-                        p2u(&raw mut nl)
+                    invoke::u64_ptr_ptr(
+                        datumRestore as *mut c_void,
+                        (&raw mut at).cast(),
+                        (&raw mut nl).cast(),
                     )?
                 };
                 let _ = pg::switch(old);
@@ -664,80 +604,71 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let col = unsafe { &*a.p[0].cast::<AggGenCol>() };
             let v = a.p[1];
             let r = a.u[1] as usize;
-            let [vty, vdata, av, vval, vnan] = fd_batch(
-                v,
-                [
-                    FD_SIFTVEC_TYPE,
-                    FD_SIFTVEC_DATA,
-                    FD_SIFTVEC_ALL_VALID,
-                    FD_SIFTVEC_VALID,
-                    FD_SIFTVEC_NAN,
-                ],
-            );
+            let vty = fd_get(v, FD_SIFTVEC_TYPE);
+            let vdata = fd_ptr(v, FD_SIFTVEC_DATA);
+            let av = fd_get(v, FD_SIFTVEC_ALL_VALID);
+            let vval = fd_ptr(v, FD_SIFTVEC_VALID);
+            let vnan = fd_ptr(v, FD_SIFTVEC_NAN);
             let valid = av != 0
-                || (vval != 0
-                    && ((unsafe { *u2p(vval).cast::<u64>().add(r >> 6) } >> (r & 63)) & 1) != 0);
-            let is_nan = vnan != 0
-                && ((unsafe { *u2p(vnan).cast::<u64>().add(r >> 6) } >> (r & 63)) & 1) != 0;
+                || (!vval.is_null()
+                    && ((unsafe { *vval.cast::<u64>().add(r >> 6) } >> (r & 63)) & 1) != 0);
+            let is_nan = !vnan.is_null()
+                && ((unsafe { *vnan.cast::<u64>().add(r >> 6) } >> (r & 63)) & 1) != 0;
             let (d, nl) = if !valid {
                 if !is_nan {
                     (0u64, true)
                 } else {
-                    (invoke::call!(sift_col_nan_numeric, u64)?, false)
+                    (invoke::u64(sift_col_nan_numeric as *mut c_void)?, false)
                 }
             } else {
                 let d_val = match vty {
                     3 => {
-                        let fv = unsafe { *u2p(vdata).cast::<f64>().add(r) };
+                        let fv = unsafe { *vdata.cast::<f64>().add(r) };
                         if col.typid == 700 {
-                            u64::from(sift_pg_base::pg::float4::narrow(fv).to_bits())
+                            u64::from(float4::narrow(fv).to_bits())
                         } else {
                             fv.to_bits()
                         }
                     }
                     5 => {
-                        let i128v = unsafe { &*u2p(vdata).cast::<ApI128>().add(r) };
-                        invoke::call!(
-                            sift_agg_scaled_numeric,
-                            u64_wide_int,
+                        let i128v = unsafe { &*vdata.cast::<ApI128>().add(r) };
+                        invoke::u64_wide_int(
+                            sift_agg_scaled_numeric as *mut c_void,
                             i128v.lo,
                             i128v.hi as u64,
-                            col.scale as u64
+                            col.scale as u64,
                         )?
                     }
                     7 => {
-                        let sv = unsafe { &*u2p(vdata).cast::<ApStrView>().add(r) };
-                        invoke::call!(
-                            cstring_to_text_with_len,
-                            ptr_ptr_int,
-                            p2u(strview_bytes(sv)),
-                            u64::from(sv.len)
-                        )?
+                        let sv = unsafe { &*vdata.cast::<ApStrView>().add(r) };
+                        (invoke::ptr_ptr_int(
+                            cstring_to_text_with_len as *mut c_void,
+                            strview_bytes(sv).cast_mut(),
+                            u64::from(sv.len),
+                        )?) as usize as u64
                     }
-                    8 => invoke::call!(sift_agg_dict_text, u64_ptr_u16, p2u(v), r as u64)?,
-                    10 => unsafe { *u2p(vdata).cast::<u64>().add(r) },
+                    8 => invoke::u64_ptr_u16(sift_agg_dict_text as *mut c_void, v, r as u64)?,
+                    10 => unsafe { *vdata.cast::<u64>().add(r) },
                     _ => {
                         let x: i64 = if vty == 1 {
-                            i64::from(unsafe { *u2p(vdata).cast::<i32>().add(r) })
+                            i64::from(unsafe { *vdata.cast::<i32>().add(r) })
                         } else if vty == 0 {
-                            i64::from(unsafe { *u2p(vdata).cast::<u8>().add(r) })
+                            i64::from(unsafe { *vdata.cast::<u8>().add(r) })
                         } else {
-                            unsafe { *u2p(vdata).cast::<i64>().add(r) }
+                            unsafe { *vdata.cast::<i64>().add(r) }
                         };
                         if col.typid == 1700 {
-                            invoke::call!(
-                                sift_agg_scaled_numeric,
-                                u64_wide_int,
+                            invoke::u64_wide_int(
+                                sift_agg_scaled_numeric as *mut c_void,
                                 x as u64,
                                 if x < 0 { u64::MAX } else { 0 },
-                                col.scale as u64
+                                col.scale as u64,
                             )?
                         } else {
-                            invoke::call!(
-                                group_int_datum,
-                                u64_u32_u64,
+                            invoke::u64_u32_u64(
+                                group_int_datum as *mut c_void,
                                 u64::from(col.typid),
-                                x as u64
+                                x as u64,
                             )?
                         }
                     }
@@ -748,17 +679,19 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         6 if a.i[0] == 0 => {
-            let [cs, sfc, dfc, arg] = fd_batch(
-                a.p[0],
-                [
-                    FD_AGGGENAGG_COMBINEFN_FN_STRICT,
-                    FD_AGGGENAGG_SFC,
-                    FD_AGGGENAGG_DFC,
-                    FD_AGGGENAGG_ARG,
-                ],
-            );
-            let [var, ty] = fd_batch(u2p(arg), [FD_AGGGENARG_VARIES, FD_AGGGENARG_TYPID]);
-            *a = SiftApArgs::default().with_u(&[cs, u64::from(sfc != 0 && dfc != 0), var, ty]);
+            let base = a.p[0];
+            let cs = fd_get(base, FD_AGGGENAGG_COMBINEFN_FN_STRICT);
+            let sfc = fd_ptr(base, FD_AGGGENAGG_SFC);
+            let dfc = fd_ptr(base, FD_AGGGENAGG_DFC);
+            let arg = fd_ptr(base, FD_AGGGENAGG_ARG);
+            let var = fd_get(arg, FD_AGGGENARG_VARIES);
+            let ty = fd_get(arg, FD_AGGGENARG_TYPID);
+            *a = SiftApArgs::default().with_u(&[
+                cs,
+                u64::from(!sfc.is_null() && !dfc.is_null()),
+                var,
+                ty,
+            ]);
             Ok(true)
         }
         _ => Ok(false),

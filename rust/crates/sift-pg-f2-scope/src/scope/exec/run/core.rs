@@ -8,9 +8,9 @@ use crate::scope::exec::run::abi::{
     CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL,
 };
 use crate::scope::exec::run::pg::{
-    child_next, css_meta, deconstruct_array_raw, eval_expr, f2s_pg_entity_op,
-    f2s_pg_live_key_members, f2s_pg_rel_op, init_and_eval_expr, list_nth, pg_alloc, pg_pfree,
-    rel_close, rel_info, rel_open, scope_dict_count, scope_dict_find, scope_dict_get_raw,
+    EntityOp, child_next, css_meta, decode_scope_key, deconstruct_array_raw, encode_scope_key,
+    eval_expr, f2s_pg_entity_op, f2s_pg_live_key_members, init_and_eval_expr, list_nth, pg_alloc,
+    pg_pfree, rel_close, rel_info, rel_open, scope_dict_count, scope_dict_find, scope_dict_get_raw,
     scope_l2_find, scope_view, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
 };
 pub use crate::scope::exec::run::window::*;
@@ -64,25 +64,7 @@ pub unsafe fn scope_key_code(
     err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     let mut out = 0i64;
-    let st = unsafe {
-        f2s_pg_rel_op(
-            4,
-            typid,
-            false,
-            false,
-            ptr::null_mut(),
-            km,
-            0,
-            d,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut out,
-            err,
-        )
-    };
+    let st = unsafe { encode_scope_key(typid, km, d, &mut out, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -96,25 +78,7 @@ pub unsafe fn scope_key_datum(
     err: &mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
     let mut out = 0usize;
-    let st = unsafe {
-        f2s_pg_rel_op(
-            5,
-            typid,
-            false,
-            false,
-            ptr::null_mut(),
-            km,
-            0,
-            0,
-            code,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut out,
-            ptr::null_mut(),
-            err,
-        )
-    };
+    let st = unsafe { decode_scope_key(typid, km, code, &mut out, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -533,7 +497,7 @@ pub unsafe fn verify_member_cover(
             let mut leg_match = false;
             let st = f2s_pg_entity_op(
                 ptr::null_mut(),
-                15,
+                EntityOp::CoverLegs,
                 i64::from(sp.ord),
                 0,
                 sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
@@ -620,7 +584,7 @@ pub unsafe fn verify_member_cover(
                         let mut nvals_u = 0u32;
                         let st = f2s_pg_entity_op(
                             ptr::null_mut(),
-                            16,
+                            EntityOp::CoverValues,
                             d as i64,
                             member_cover_type,
                             sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,

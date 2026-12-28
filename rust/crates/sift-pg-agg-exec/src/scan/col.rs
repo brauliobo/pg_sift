@@ -1,10 +1,15 @@
-use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
+use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_in, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
 use crate::host::sift_rs_col_scan_opfamily_clause;
 use crate::host::{sift_agg_input_holds, sift_agg_source_usable};
+use crate::scan::direct::{
+    alloc_column_sources, bind_column_state, check_column_clauses, column_state, column_type,
+    explain_column_scan, filter_column_batch, next_column_batch, open_column_run,
+    pull_qual_columns,
+};
 use crate::scan::open::CSiftAggInCol;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::bridge_ast::PgAstBridge;
@@ -106,18 +111,6 @@ unsafe extern "C" {
         rescan: bool,
     ) -> ();
 }
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum ScanColOp {
-    ColAllocSrcs = 41,
-    ColClauseCheck = 43,
-    ColAddAttrLeaf = 44,
-    ColPullBqAttrs = 45,
-    ColBeginAttrs = 48,
-    ColOpenRun = 49,
-    ColNextEmit = 50,
-    ColReleaseExplain = 51,
-}
 pub use crate::shared::ile_keys_src::CSiftAggRelSource;
 #[repr(C)]
 struct ColScanStateRs {
@@ -153,7 +146,7 @@ fn col_scan_add_attr_rs(
             b0: false,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanColOp::ColAddAttrLeaf as u32, &mut a)?;
+        column_type(&mut a)?;
         let typid = a.u0 as u32;
         let typmod = a.i0 as i32;
         let collid = a.u1 as u32;
@@ -211,7 +204,7 @@ unsafe fn col_scan_add_bq_cols_rs(
         p0: bq_clauses.cast_mut(),
         ..SiftCoreBArgs::default()
     };
-    cb_scan(ScanColOp::ColPullBqAttrs as u32, &mut pa)?;
+    pull_qual_columns(&mut pa)?;
     let attrs = pa.p0;
     let mut x = pg_bms_next(attrs.cast(), -1)?;
     while x >= 0 {
@@ -289,7 +282,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
             p1: rel,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanColOp::ColAllocSrcs as u32, &mut sa)?;
+        alloc_column_sources(&mut sa)?;
         let srcs = sa.p0.cast::<CSiftAggRelSource>();
         let nsrc = sa.i0.max(0) as usize;
         for s_idx in 0..nsrc {
@@ -348,7 +341,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                     b0: true,
                     ..SiftCoreBArgs::default()
                 };
-                cb_scan(ScanColOp::ColClauseCheck as u32, &mut vc)?;
+                check_column_clauses(&mut vc)?;
                 if !vc.b0 {
                     continue;
                 }
@@ -467,7 +460,7 @@ pub unsafe extern "C" fn sift_col_scan_begin_rs(
             b0: true,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanColOp::ColBeginAttrs as u32, &mut set)
+        bind_column_state(&mut set)
     });
 }
 unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<(), SiftError> {
@@ -542,7 +535,7 @@ unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<()
             b0: true,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanColOp::ColOpenRun as u32, &mut oa2)?;
+        open_column_run(&mut oa2)?;
         st.src = oa2.p0;
         st.sel = oa2.p1.cast::<CSiftBatchSel>();
         st.bq = oa2.p2;
@@ -568,7 +561,7 @@ pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut c_void) -> *mut c_void {
             u0: 0,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanColOp::ColNextEmit as u32, &mut g)?;
+        column_state(&mut g)?;
         let st = &mut *g.p1.cast::<ColScanStateRs>();
         if !st.ran {
             col_scan_run_rs(ss, st)?;
@@ -583,7 +576,7 @@ pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut c_void) -> *mut c_void {
                         u0: 1,
                         ..SiftCoreBArgs::default()
                     };
-                    cb_scan(ScanColOp::ColNextEmit as u32, &mut na)?;
+                    next_column_batch(&mut na)?;
                     if !na.b0 {
                         break;
                     }
@@ -609,7 +602,7 @@ pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut c_void) -> *mut c_void {
                             u0: 2,
                             ..SiftCoreBArgs::default()
                         };
-                        cb_scan(ScanColOp::ColNextEmit as u32, &mut fa)?;
+                        filter_column_batch(&mut fa)?;
                         if sel.n_active == 0 {
                             continue;
                         }
@@ -652,7 +645,7 @@ unsafe fn col_scan_release_rs(node: *mut c_void, rescan: bool) {
             u0: 0,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanColOp::ColNextEmit as u32, &mut g)?;
+        column_state(&mut g)?;
         if !g.p1.is_null() {
             let st = &mut *g.p1.cast::<ColScanStateRs>();
             c_try(|| sift_scan_pg_release(&mut st.src, &mut st.cx, node, rescan))?;
@@ -683,7 +676,7 @@ pub unsafe extern "C" fn sift_col_scan_explain_rs(
             u0: 0,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanColOp::ColNextEmit as u32, &mut g)?;
+        column_state(&mut g)?;
         let st = &*g.p1.cast::<ColScanStateRs>();
         let mut b = PgAstBridge;
         let ints = b.list_nth(st.priv_list as usize as u64, 0)?;
@@ -697,6 +690,6 @@ pub unsafe extern "C" fn sift_col_scan_explain_rs(
             b0: st.ran && !cover,
             ..SiftCoreBArgs::default()
         };
-        cb_scan(ScanColOp::ColReleaseExplain as u32, &mut ex)
+        explain_column_scan(&mut ex)
     });
 }

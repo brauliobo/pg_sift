@@ -1,8 +1,9 @@
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::periods::window::{expr_grain, window_extract_bound};
-use crate::plan::scope::pg_leaf::{list_nth, p2u, u2p};
+use crate::plan::scope::pg_leaf::list_nth;
 use core::ffi::c_int;
+use core::ffi::c_void;
 use sift_scope_plan::window::{WindowBoundItem, windows_whole_units};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsWindowBound {
@@ -36,8 +37,9 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
             let mut hi_vec = Vec::with_capacity(np * nhi);
             for pi in 0..np {
                 for (i, &st) in strats.iter().enumerate().take(nlo) {
-                    let e = list_nth(p2u(plan.lo_exprs), (pi * nlo + i) as c_int)?;
-                    let b = window_extract_bound(u2p(e), st)?;
+                    let e = list_nth((plan.lo_exprs) as usize as u64, (pi * nlo + i) as c_int)?
+                        as usize as *mut c_void;
+                    let b = window_extract_bound(e, st)?;
                     lo_vec.push(WindowBoundItem {
                         is_const: b.is_const,
                         is_null: b.is_null,
@@ -47,8 +49,9 @@ pub unsafe fn sift_agg_scope_windows_whole_units(p: *const CScopePlan) -> bool {
                     });
                 }
                 for i in 0..nhi {
-                    let e = list_nth(p2u(plan.hi_exprs), (pi * nhi + i) as c_int)?;
-                    let b = window_extract_bound(u2p(e), strats[nlo + i])?;
+                    let e = list_nth((plan.hi_exprs) as usize as u64, (pi * nhi + i) as c_int)?
+                        as usize as *mut c_void;
+                    let b = window_extract_bound(e, strats[nlo + i])?;
                     hi_vec.push(WindowBoundItem {
                         is_const: b.is_const,
                         is_null: b.is_null,

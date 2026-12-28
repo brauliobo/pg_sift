@@ -5,7 +5,9 @@ use crate::plan::abi::scope::{
 };
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
+use crate::plan::pb::refuse;
 use crate::plan::rewrites::partition::{sift_agg_live_leaves, sift_agg_partitioned_rel_ok};
+use crate::plan::scope::compile;
 use crate::plan::scope::keys_cube::keys::key_count_ok;
 use crate::plan::scope::keys_cube::try_list_cube;
 use crate::plan::scope::match_driver::{
@@ -18,9 +20,11 @@ use crate::plan::scope::periods::cover::{outer_join, resolve_semi, semi_ok};
 use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::periods::{try_key_rels, try_periods};
 use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg::cat::tail;
+use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_count, bms_next, cat, copy_obj, expr_eq, lappend, list_free, list_len, list_nth, p2u,
-    pg_alloc_typed, pg_free, rel_at, scope_pg_call, u2p,
+    bms_count, bms_next, copy_obj, expr_eq, lappend, list_free, list_len, list_nth, pg_alloc_typed,
+    pg_free, rel_at, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
@@ -40,15 +44,18 @@ pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut c_void, wha
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            let len = list_len(p2u(plan.scan_tlist))?;
+            let len = list_len((plan.scan_tlist) as usize as u64)?;
             for i in 0..len {
-                let te = list_nth(p2u(plan.scan_tlist), i)?;
-                let te_expr = scope_pg::node_fields(te, 0, 11)?[0];
-                if expr_eq(te_expr, p2u(e))? {
+                let te = list_nth((plan.scan_tlist) as usize as u64, i)?;
+                let te_expr = nodes::target_entry_fields(te)?.0 as usize as *mut c_void;
+                if expr_eq(te_expr, e)? {
                     return Ok(());
                 }
             }
-            let _ = cat(5, p2u(&mut plan.scan_tlist), 2, 4, &[copy_obj(p2u(e))?])?;
+            let _ = tail::target_list_add(
+                (&raw mut plan.scan_tlist).cast(),
+                copy_obj((e) as usize as u64)?,
+            )?;
             {
                 pg_regrow_array(&mut plan.spec.col, plan.spec.ncols, &mut plan.cap_cols, 16);
                 let idx = plan.spec.ncols as usize;
@@ -72,13 +79,14 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
             if ncols == 0 {
                 return Ok(());
             }
-            let nt = list_len(p2u(target_exprs))?.max(0) as usize;
+            let nt = list_len((target_exprs.cast_mut()) as usize as u64)?.max(0) as usize;
             let mut tmatches = vec![-1i32; nt];
             for (ti, tm) in tmatches.iter_mut().enumerate() {
-                let e = list_nth(p2u(target_exprs), ti as c_int)?;
+                let e = list_nth((target_exprs.cast_mut()) as usize as u64, ti as c_int)? as usize
+                    as *mut c_void;
                 for i in 0..ncols {
-                    let te = list_nth(p2u(plan.scan_tlist), i as c_int)?;
-                    if expr_eq(scope_pg::node_fields(te, 0, 11)?[0], e)? {
+                    let te = list_nth((plan.scan_tlist) as usize as u64, i as c_int)?;
+                    if expr_eq(nodes::target_entry_fields(te)?.0 as usize as *mut c_void, e)? {
                         *tm = i as i32;
                         break;
                     }
@@ -95,8 +103,8 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
             );
             let mut sorted = 0u64;
             for (i, &pi) in perm.iter().enumerate().take(n) {
-                let te = list_nth(p2u(plan.scan_tlist), pi)?;
-                let _ = scope_pg::node_fields(te, (i + 1) as u64, 29)?;
+                let te = list_nth((plan.scan_tlist) as usize as u64, pi)?;
+                let _ = nodes::set_targetentry_resno(te as usize as *mut c_void, (i + 1) as u64)?;
                 sorted = lappend(sorted, te)?;
             }
             opt_slice_mut(plan.spec.col, n).copy_from_slice(&cols_out[..n]);
@@ -109,11 +117,11 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
     unsafe {
         let plan = &mut *p;
         let key_type = plan.spec.key_type;
-        let relid = cat(3, p2u(plan.irel), 12, 1, &[]).map_or(0, |r| r[0] as u32);
+        let relid = tail::relation_info(plan.irel).map_or(0, |r| r[0] as u32);
         let summary_oid = if plan.summary.is_null() {
             0
         } else {
-            cat(3, p2u(plan.summary), 12, 1, &[]).map_or(0, |r| r[0] as u32)
+            tail::relation_info(plan.summary).map_or(0, |r| r[0] as u32)
         };
         let mut sp: CScopeSpec = MaybeUninit::zeroed().assume_init();
         sp.relid = relid;
@@ -254,7 +262,7 @@ impl DirectCandHost {
         b.leaf_index = ptr::null_mut();
         b.table_opfamily = ptr::null();
         let rel = if b.leaf.is_null() { b.fact } else { b.leaf };
-        let n_idx = scope_pg::relation(p2u(rel), 4)
+        let n_idx = scope_pg::relation_size(rel)
             .and_then(|r| list_len(r[2]))
             .unwrap_or(0);
         Self {
@@ -272,9 +280,9 @@ impl DirectCandHost {
 }
 impl Drop for DirectCandHost {
     fn drop(&mut self) {
-        let _ = pg_free(p2u(self.base));
-        let _ = pg_free(p2u(self.best));
-        let _ = pg_free(p2u(self.cand));
+        let _ = pg_free(self.base.cast());
+        let _ = pg_free(self.best.cast());
+        let _ = pg_free(self.cand.cast());
     }
 }
 impl ScopeCandidateHost for DirectCandHost {
@@ -288,19 +296,25 @@ impl ScopeCandidateHost for DirectCandHost {
         crate::plan::pb::scope::scope_table_usable_rs(self.cand.cast()).unwrap_or(false)
     }
     fn try_index_candidate(&mut self, idx: i32) -> bool {
-        scope_pg::relation(p2u(self.rel), 4)
+        scope_pg::relation_size(self.rel)
             .and_then(|r| list_nth(r[2], idx))
-            .and_then(|ix| Ok(cat(5, p2u(self.cand), 0, 3, &[p2u(self.rel), ix])?[0] != 0))
+            .and_then(|ix| {
+                Ok(crate::plan::host::scope::summary::scope_candidate(
+                    self.cand.cast(),
+                    self.rel,
+                    ix as usize as *mut c_void,
+                )? != 0)
+            })
             .unwrap_or(false)
     }
     fn open_cand(&mut self) {
         let _ = crate::plan::pb::scope::scope_open_rs(self.cand.cast());
     }
     fn cand_scope_count(&self) -> i32 {
-        cat(5, p2u(self.cand), 2, 3, &[]).map_or(0, |r| r[0] as i32)
+        crate::plan::host::scope::summary::scope_count(self.cand.cast()).map_or(0, |r| r as i32)
     }
     fn close_cand(&mut self) {
-        let _ = cat(5, p2u(self.cand), 1, 4, &[]);
+        let _ = crate::plan::host::scope::summary::scope_close(self.cand.cast());
     }
     fn reset_spec(&mut self, ord: i32) {
         unsafe { reset_plan_spec(self.cand, ord) };
@@ -324,11 +338,11 @@ impl ScopeCandidateHost for DirectCandHost {
         unsafe { (*self.cand).spec.has_member_rel || (*self.cand).spec.has_cover_probe }
     }
     fn compile_target_and_semi(&mut self) -> bool {
-        (unsafe { crate::plan::scope::compile::compile_target_rs(self.cand, self.extra, self.out) })
+        (unsafe { compile::compile_target_rs(self.cand, self.extra, self.out) })
             && semi_ok(self.cand).unwrap_or(false)
     }
     fn compile_scan_and_semi(&mut self) -> bool {
-        (unsafe { crate::plan::scope::compile::compile_scan_rs(self.cand, self.extra, self.out) })
+        (unsafe { compile::compile_scan_rs(self.cand, self.extra, self.out) })
             && semi_ok(self.cand).unwrap_or(false)
     }
     fn check_alike(&mut self) -> bool {
@@ -388,8 +402,8 @@ impl ScopePlanHost for DirectUpperHost {
     }
     fn resolve_semi(&mut self) -> (i32, i32, bool) {
         let _ = resolve_semi(self.scope, self.root, self.input_rel, &mut self.semi);
-        let nji = scope_pg::relation(p2u(self.root), 2).map_or(0, |r| r[0] as i32);
-        let nrels = bms_count(p2u(self.semi.rels)).unwrap_or(0);
+        let nji = scope_pg::join_summary(self.root.cast()).map_or(0, |r| r[0] as i32);
+        let nrels = bms_count((self.semi.rels) as usize as u64).unwrap_or(0);
         (nji, nrels, self.semi.folded != 0)
     }
     fn try_multi_rel_strategies(&mut self) -> bool {
@@ -428,12 +442,12 @@ impl ScopePlanHost for DirectUpperHost {
         if let Ok(w) = crate::plan::pb::scope::scope_shape_why_rs(self.root, self.semi.base)
             && !w.is_null()
         {
-            crate::plan::pb::refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, w, true);
+            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, w, true);
         }
     }
     fn upper_rel_pair(&mut self) -> (i32, i32) {
-        let a = bms_next(p2u(self.semi.rels), -1).unwrap_or(-1);
-        let b = bms_next(p2u(self.semi.rels), a).unwrap_or(-1);
+        let a = bms_next((self.semi.rels) as usize as u64, -1).unwrap_or(-1);
+        let b = bms_next((self.semi.rels) as usize as u64, a).unwrap_or(-1);
         (a, b)
     }
     fn setup_pair_plan(&mut self, fact_rti: i32, pairs_rti: i32) -> (bool, bool) {
@@ -447,8 +461,8 @@ impl ScopePlanHost for DirectUpperHost {
             unsafe { ptr::write_bytes(self.plan, 0, 1) };
             self.plan
         };
-        let fact = u2p::<c_void>(rel_at(p2u(self.root), fact_rti).unwrap_or(0));
-        let pairs = u2p::<c_void>(rel_at(p2u(self.root), pairs_rti).unwrap_or(0));
+        let fact = rel_at(self.root.cast(), fact_rti).unwrap_or(ptr::null_mut::<c_void>());
+        let pairs = rel_at(self.root.cast(), pairs_rti).unwrap_or(ptr::null_mut::<c_void>());
         unsafe {
             let pl = &mut *p;
             pl.scope = self.scope;
@@ -470,13 +484,13 @@ impl ScopePlanHost for DirectUpperHost {
     }
     fn compile_partitioned(&mut self, mode: ScopeCompileMode) -> bool {
         let leaves = unsafe { sift_agg_live_leaves(self.root, (*self.plan).fact) };
-        let nleaves = list_len(p2u(leaves)).unwrap_or(0);
+        let nleaves = list_len((leaves) as usize as u64).unwrap_or(0);
         let mut parts = 0u64;
         let mut part_ptrs: Vec<*mut CScopePlan> = Vec::with_capacity(nleaves.max(0) as usize);
         let mut first_part: *const CScopePlan = ptr::null();
         let mut ok = true;
         for i in 0..nleaves {
-            let Ok(leaf) = list_nth(p2u(leaves), i) else {
+            let Ok(leaf) = list_nth((leaves) as usize as u64, i) else {
                 ok = false;
                 break;
             };
@@ -498,7 +512,7 @@ impl ScopePlanHost for DirectUpperHost {
             if first_part.is_null() {
                 first_part = part;
             }
-            parts = lappend(parts, p2u(part)).unwrap_or(0);
+            parts = lappend(parts, (part.cast::<c_void>()) as usize as u64).unwrap_or(0);
         }
         let emitted = if ok && parts != 0 {
             let _ = add_path_parts(parts, self.input_rel, self.out, self.extra);
@@ -508,7 +522,7 @@ impl ScopePlanHost for DirectUpperHost {
         };
         let _ = list_free(parts);
         for part in part_ptrs {
-            let _ = pg_free(p2u(part));
+            let _ = pg_free(part.cast());
         }
         emitted
     }
@@ -516,7 +530,7 @@ impl ScopePlanHost for DirectUpperHost {
         unsafe { compile_relation_direct(self.plan, ptr::null(), self.extra, self.out, mode) }
     }
     fn emit_single_path(&mut self) {
-        if let Ok(list) = lappend(0, p2u(self.plan)) {
+        if let Ok(list) = lappend(0, (self.plan.cast::<c_void>()) as usize as u64) {
             let _ = add_path_parts(list, self.input_rel, self.out, self.extra);
             let _ = list_free(list);
         }
@@ -532,19 +546,14 @@ impl ScopePlanHost for DirectUpperHost {
     }
     fn refuse_why(&mut self) {
         if !self.why.is_null() {
-            crate::plan::pb::refuse::arm_refused_cstr_rs(
-                "scope",
-                AGG_REFUSE_SCOPE,
-                self.why,
-                false,
-            );
+            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, self.why, false);
         }
     }
 }
 impl Drop for DirectUpperHost {
     fn drop(&mut self) {
         if !self.plan.is_null() {
-            let _ = pg_free(p2u(self.plan));
+            let _ = pg_free(self.plan.cast());
         }
     }
 }

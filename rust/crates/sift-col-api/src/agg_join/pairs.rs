@@ -123,11 +123,7 @@ pub(crate) fn raises_without_columns<H: JoinHost>(h: &H, n: u64) -> Result<bool,
     Ok(false)
 }
 
-pub(crate) fn placeholder_is_expr<H: JoinHost>(
-    h: &H,
-    root: u64,
-    phv: u64,
-) -> Result<bool, H::Error> {
+pub fn placeholder_is_expr<H: JoinHost>(h: &H, root: u64, phv: u64) -> Result<bool, H::Error> {
     let info = h.ext(PR_EXT_PHV_INFO, root, phv, 0, &[], &[], &mut [])?;
     let phexpr = info[0];
     let phlevelsup = info[1];
@@ -165,7 +161,7 @@ fn opaque_placeholder<H: JoinHost>(h: &H, root: u64, n: u64) -> Result<bool, H::
     Ok(false)
 }
 
-pub(crate) fn join_placeholder_in_quals<H: JoinHost>(
+pub fn join_placeholder_in_quals<H: JoinHost>(
     h: &H,
     root: u64,
     base_bms: u64,
@@ -201,7 +197,7 @@ pub(crate) fn join_placeholder_in_quals<H: JoinHost>(
 }
 
 /// Evaluates a single AST node visit inside `pair_var` (called by C's mutator bridge).
-pub(crate) fn pair_var_step<H: JoinHost>(
+pub fn pair_var_step<H: JoinHost>(
     h: &H,
     plan: u64,
     root: u64,
@@ -326,12 +322,7 @@ fn cond_level(dim_rels: &[RelSet], cl_rels: &RelSet, lateral: &RelSet) -> usize 
     }
 }
 
-pub(crate) fn seed_resid<H: JoinHost>(
-    h: &H,
-    plan: u64,
-    root: u64,
-    sh: u64,
-) -> Result<bool, H::Error> {
+pub fn seed_resid<H: JoinHost>(h: &H, plan: u64, root: u64, sh: u64) -> Result<bool, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let mut dim_rels = Vec::with_capacity(hdr.nd);
     let mut preserves_any = false;
@@ -386,11 +377,7 @@ pub(crate) fn seed_resid<H: JoinHost>(
     Ok(true)
 }
 
-pub(crate) fn has_custom_path<H: JoinHost>(
-    h: &H,
-    p: u64,
-    allow_sip: bool,
-) -> Result<bool, H::Error> {
+pub fn has_custom_path<H: JoinHost>(h: &H, p: u64, allow_sip: bool) -> Result<bool, H::Error> {
     if p == 0 {
         return Ok(false);
     }
@@ -509,7 +496,7 @@ fn path_base_raises<H: JoinHost>(
     Ok(h.pg(AggJoinOp::DimQualsRaise as u32, root, rels_bms, 0)?[0] != 0)
 }
 
-pub(crate) fn path_raises<H: JoinHost>(
+pub fn path_raises<H: JoinHost>(
     h: &H,
     root: u64,
     p: u64,
@@ -524,7 +511,7 @@ pub(crate) fn path_raises<H: JoinHost>(
     Ok(path_base_raises(h, root, p, true)? || path_tree_raises(h, root, p)?)
 }
 
-pub(crate) fn search_paths_raise<H: JoinHost>(
+pub fn search_paths_raise<H: JoinHost>(
     h: &H,
     root: u64,
     join_rels_bms: u64,
@@ -549,11 +536,11 @@ pub(crate) fn search_paths_raise<H: JoinHost>(
     )
 }
 
-pub(crate) fn need_block<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
+pub fn need_block<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
     Ok(h.ext(PR_EXT_BLOCK_META, root, 0, 0, &[], &[], &mut [])?[0] != 0)
 }
 
-pub(crate) fn whole_input_block<H: JoinHost>(
+pub fn whole_input_block<H: JoinHost>(
     h: &H,
     root: u64,
     p: u64,
@@ -584,7 +571,7 @@ pub(crate) fn whole_input_block<H: JoinHost>(
     }
 }
 
-pub(crate) fn subquery_blocking<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bool, H::Error> {
+pub fn subquery_blocking<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bool, H::Error> {
     let pi = h.path_info(p)?;
     if pi.tag != PTAG_SUBQUERY {
         return Ok(false);
@@ -627,11 +614,6 @@ pub(crate) fn subquery_blocking<H: JoinHost>(h: &H, root: u64, p: u64) -> Result
     Ok(false)
 }
 
-pub(crate) fn rel_index_key<H: JoinHost>(
-    h: &H,
-    root: u64,
-    rel: u64,
-    e: u64,
-) -> Result<bool, H::Error> {
+pub fn rel_index_key<H: JoinHost>(h: &H, root: u64, rel: u64, e: u64) -> Result<bool, H::Error> {
     Ok(h.ext(PR_EXT_REL_INDEX_KEY, root, rel, 0, &[e], &[], &mut [])?[0] != 0)
 }

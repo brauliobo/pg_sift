@@ -3,8 +3,8 @@ use crate::hooks::{sift_datebin_init, sift_datebin_one};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
-    leaf_q, list_len, list_nth, node_kind, pg_str_eq_ci, sift_agg_param_value, sift_f4_datum_wide,
-    strip_relabel_node,
+    const_fields, list_len, list_nth, node_kind, param_fields, pg_str_eq_ci, sift_agg_param_value,
+    sift_f4_datum_wide, strip_relabel_node,
 };
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
@@ -54,7 +54,7 @@ pub fn tb_eval_const(n: *const c_void, params: *const c_void) -> Option<(u32, us
     let k = node_kind(n);
     if k == 2 {
         let mut c = [0u64; 4];
-        let _ = leaf_q(2, n, c.as_mut_ptr().cast(), 0);
+        let _ = const_fields(n, c.as_mut_ptr().cast());
         if c[0] != 0 {
             return None;
         }
@@ -64,7 +64,7 @@ pub fn tb_eval_const(n: *const c_void, params: *const c_void) -> Option<(u32, us
         let (mut val, mut isnull) = (0usize, false);
         if unsafe { sift_agg_param_value(params, n, &mut val, &mut isnull) } && !isnull {
             let mut p = [0u64; 3];
-            let _ = leaf_q(2, n, p.as_mut_ptr().cast(), 4);
+            let _ = param_fields(n, p.as_mut_ptr().cast());
             return Some((p[0] as u32, val));
         }
     }
@@ -297,7 +297,7 @@ pub fn tb_peel_trunc(
                 return Ok(None);
             }
             let mut c = [0u64; 4];
-            let _ = leaf_q(2, tzc, c.as_mut_ptr().cast(), 0);
+            let _ = const_fields(tzc, c.as_mut_ptr().cast());
             if c[0] != 0 || (c[1] as u32) != TEXTOID || !sift_agg_utc_zone(tzc.cast_mut()) {
                 return Ok(None);
             }

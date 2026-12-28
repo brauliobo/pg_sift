@@ -1,11 +1,16 @@
 use super::*;
 use crate::plan::dim::keyed_open::keyed_next;
 use crate::plan::host::client::slot_has_row;
+use crate::plan::host::pg;
+use crate::plan::s1::exec::star_lazy;
+use crate::plan::s1::exec::star_leaves;
+use core::ffi::c_void;
+use core::mem;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch;
-pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> {
-    let r = unsafe { &mut *(r_u64 as usize as *mut CSiftAggStarRun) };
+pub fn star_build_dim(r_u64: *mut c_void, d: usize, pass: u32) -> Result<(), SiftError> {
+    let r = unsafe { &mut *r_u64.cast::<CSiftAggStarRun>() };
     let x = unsafe { &*r.x };
-    let old = s1_exec_q(1, r.cx as usize as u64, 0, 0, 0, 7)?[0];
+    let old = pg::switch(r.cx);
     let budget = star_dim_budget_impl(r_u64, d)?;
     let pres = star_shape_preserves_dim(x.dim[d].mode);
     let (mut gm_all, mut gm_any) = (0u32, 0u32);
@@ -16,11 +21,11 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
     star_free_dim(r, d)?;
     r.dc[d] = ptr::null_mut();
     if pass == 0 && !r.radix[d].is_null() {
-        let _ = s1_exec_6(23, [r.radix[d] as usize as u64, 0, 0, 0, 0, 0], 4, 1)?;
+        let _ = star_leaves::star_radix_free(r.radix[d])?;
         r.radix[d] = ptr::null_mut();
     }
     if pass == 0 && (gm_all & (1u32 << d)) == 0 && star_try_scope_probe(r_u64, d as i32, budget)? {
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let _ = pg::switch(old);
         return Ok(());
     }
     if pass == 0
@@ -28,143 +33,95 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
         && !(x.ntests > 0 && !x.quals_first)
         && (gm_all & (1u32 << d)) == 0
     {
-        r.found[d] = s1_exec_6(
-            23,
-            [
-                (&raw const r.fact) as usize as u64,
-                r.x as usize as u64,
-                d as u64,
-                r.ps[d] as usize as u64,
-                r.cx as usize as u64,
-                (&raw mut r.fstats) as usize as u64,
-            ],
-            5,
-            1,
-        )?[0] as usize as *mut c_void;
+        r.found[d] = star_leaves::found_open(
+            (&raw const r.fact).cast_mut().cast(),
+            r.x.cast_mut().cast(),
+            d as u64,
+            r.ps[d],
+            r.cx,
+            (&raw mut r.fstats).cast(),
+        )?;
     }
     if !r.found[d].is_null() {
         r.pass[d].dirty = false;
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let _ = pg::switch(old);
         return Ok(());
     }
-    if !r.radix[d].is_null()
-        && s1_exec_6(23, [r.radix[d] as usize as u64, 0, 0, 0, 0, 0], 4, 7)?[1] != 0
-    {
+    if !r.radix[d].is_null() && star_leaves::starradix_parts_fields(r.radix[d])?.1 != 0 {
         star_load_radix(r_u64, d, budget, pass)?;
         r.dim[d].nnull = r.nulls[d];
         r.pass[d].any_row = true;
         r.have[d] = true;
         r.pass[d].dirty = false;
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let _ = pg::switch(old);
         return Ok(());
     }
     if pass == 0 && r.leaves[d].is_null() {
-        r.keyed_read = s1_exec_6(
-            23,
-            [r.ps[d] as usize as u64, r.qcx as usize as u64, 0, 0, 0, 0],
-            5,
-            4,
-        )?[0] as usize as *mut c_void;
+        r.keyed_read = star_leaves::dimcache_keyed_open(r.ps[d], r.qcx)?;
     }
     if pass == 0
         && r.keyed_read.is_null()
         && (gm_any & (1u32 << d)) == 0
         && star_lazy_try(
-            r.ps[d] as usize as u64,
-            r.x as usize as u64,
+            r.ps[d],
+            r.x.cast_mut().cast(),
             d as i32,
             budget,
             r.unfiltered_fact_rows,
-            r.fact_src as usize as u64,
-            r.cx as usize as u64,
-            (&raw mut r.dim[d]) as usize as u64,
+            r.fact_src.cast_mut(),
+            r.cx,
+            (&raw mut r.dim[d]).cast(),
         )?
     {
         if !r.dim[d].lazy.is_null()
-            && (s1_exec_6(22, [r.dim[d].lazy as usize as u64, 0, 0, 0, 0, 0], 3, 8)?[0] >> 32) != 0
+            && (star_lazy::starlazy_col_to_key_fields(r.dim[d].lazy)?.0 >> 32) != 0
         {
             r.nshared += 1;
         }
         r.have[d] = true;
         r.pass[d].dirty = false;
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let _ = pg::switch(old);
         return Ok(());
     }
-    let mut sh: CSiftStarShape = unsafe { core::mem::zeroed() };
+    let mut sh: CSiftStarShape = unsafe { mem::zeroed() };
     if pass == 0 {
-        let _ = s1_exec_6(
-            23,
-            [
-                r.x as usize as u64,
-                d as u64,
-                budget,
-                (&raw mut sh) as usize as u64,
-                0,
-                0,
-            ],
-            3,
-            0,
+        let _ = star_leaves::star_shape_of(
+            r.x.cast_mut().cast(),
+            d as u64,
+            budget,
+            (&raw mut sh).cast(),
         )?;
-        r.dc[d] = s1_exec_6(
-            23,
-            [
-                r.ps[d] as usize as u64,
-                (&raw const x.dim[d]) as usize as u64,
-                (&raw const sh) as usize as u64,
-                r.cx as usize as u64,
-                0,
-                0,
-            ],
-            5,
-            7,
-        )?[0] as usize as *mut c_void;
+        r.dc[d] = star_leaves::dimcache_try(
+            r.ps[d],
+            (&raw const x.dim[d]).cast_mut().cast(),
+            (&raw const sh).cast_mut().cast(),
+            r.cx,
+        )?;
         if !r.dc[d].is_null()
-            && s1_exec_6(
-                23,
-                [
-                    r.dc[d] as usize as u64,
-                    budget,
-                    (&raw mut r.dim[d]) as usize as u64,
-                    0,
-                    0,
-                    0,
-                ],
-                5,
-                8,
-            )?[0]
-                != 0
+            && star_leaves::dimcache_find(r.dc[d], budget, (&raw mut r.dim[d]).cast())? != 0
         {
             return finish_cached_dim_hit(r, d, old, false);
         }
-        if !r.dc[d].is_null()
-            && s1_exec_6(23, [r.dc[d] as usize as u64, 0, 0, 0, 0, 0], 5, 9)?[0] == 0
-        {
+        if !r.dc[d].is_null() && star_leaves::dimcache_stamped(r.dc[d])? == 0 {
             r.dc[d] = ptr::null_mut();
         }
     }
     let mut keep = pass == 0 && !r.dc[d].is_null();
-    let mut share = 0u64;
+    let mut share = core::ptr::null_mut::<c_void>();
     let mut hit = false;
     if pass == 0 && (gm_any & (1u32 << d)) == 0 {
         sh = unsafe { star_fill_shape(r.x, d, budget) }?;
-        let so = s1_exec_6(
-            23,
-            [
-                r.ps[d] as usize as u64,
-                (&raw const x.dim[d]) as usize as u64,
-                (&raw const sh) as usize as u64,
-                (&raw mut r.dim[d]) as usize as u64,
-                0,
-                0,
-            ],
-            6,
-            0,
+        let so = star_leaves::shared_dim_open(
+            r.ps[d],
+            (&raw const x.dim[d]).cast_mut().cast(),
+            (&raw const sh).cast_mut().cast(),
+            (&raw mut r.dim[d]).cast(),
         )?;
-        share = so[0];
-        hit = so[1] != 0;
-        if keep && !hit && share != 0 {
-            let _ = s1_exec_6(23, [share, 0, 0, 0, 0, 0], 6, 1)?;
-            share = 0;
+        share = so.0 as usize as *mut c_void;
+        hit = so.1 != 0;
+        if keep && !hit && !share.is_null() {
+            let _ = star_leaves::shared_dim_abort(share)?;
+            share = core::ptr::null_mut();
         }
     }
     if hit {
@@ -172,47 +129,35 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
     }
     if r.read[d] {
         if !r.leaves[d].is_null() {
-            dim_leaves_close(r.leaves[d] as usize as u64)?;
+            dim_leaves_close(r.leaves[d])?;
         } else {
-            let o2 = s1_exec_q(1, r.qcx as usize as u64, 0, 0, 0, 7)?[0];
-            let _ = s1_exec_q(3, r.ps[d] as usize as u64, 0, 0, 0, 14)?;
-            let _ = s1_exec_q(1, o2, 0, 0, 0, 7)?;
+            let o2 = pg::switch(r.qcx);
+            let _ = pg::rescan(r.ps[d])?;
+            let _ = pg::switch(o2);
         }
     }
     r.read[d] = true;
     r.pass[d].any_row = false;
     r.nulls[d] = 0;
     if r.leaves[d].is_null() && r.keyed_read.is_null() {
-        r.keyed_read = s1_exec_6(
-            23,
-            [r.ps[d] as usize as u64, r.qcx as usize as u64, 0, 0, 0, 0],
-            5,
-            4,
-        )?[0] as usize as *mut c_void;
+        r.keyed_read = star_leaves::dimcache_keyed_open(r.ps[d], r.qcx)?;
     }
     let mut rd_buf = [0u64; 256];
-    let _ = s1_exec_6(
-        22,
-        [
-            r.x as usize as u64,
-            budget,
-            rd_buf.as_mut_ptr() as usize as u64,
-            0,
-            0,
-            0,
-        ],
-        13,
+    let _ = star_lazy::star_read_of(
+        r.x.cast_mut().cast(),
+        budget,
+        rd_buf.as_mut_ptr().cast(),
         d as i64,
     )?;
     let rd_shape = unsafe { &*(rd_buf.as_ptr().cast::<CSiftStarShape>()) };
     let dim_cx = if keep {
-        s1_exec_6(23, [r.dc[d] as usize as u64, 0, 0, 0, 0, 0], 5, 10)?[0]
-    } else if share != 0 {
-        s1_exec_6(23, [share, 0, 0, 0, 0, 0], 6, 2)?[0]
+        star_leaves::dimcache_read_cx(r.dc[d])?
+    } else if !share.is_null() {
+        star_leaves::shared_dim_cx(share)?
     } else {
-        r.cx as usize as u64
+        r.cx
     };
-    let _ = s1_exec_q(1, dim_cx, 0, 0, 0, 7)?;
+    let _ = pg::switch(dim_cx);
     unsafe { sift_star_dim_init(&mut r.dim[d], rd_shape) };
     let dedup = star_filters(rd_shape.mode)
         && !rd_shape.on
@@ -222,80 +167,78 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
     loop {
         let old_cx = unsafe { sift_cpg_mcxt_switch(r.qcx.cast()) };
         let next = if !r.keyed_read.is_null() {
-            unsafe { keyed_next(r.keyed_read.cast()) }.map(|slot| slot as usize as u64)
+            unsafe { keyed_next(r.keyed_read.cast()) }.map(|slot| slot)
         } else if !r.leaves[d].is_null() {
-            dim_leaves_next(r.leaves[d] as usize as u64)
+            dim_leaves_next(r.leaves[d])
         } else {
-            s1_exec_q(3, r.ps[d] as usize as u64, 0, 0, 0, 13).map(|out| out[0])
+            pg::proc_node(r.ps[d]).map(|out| out.slot)
         };
         unsafe { sift_cpg_mcxt_switch(old_cx) };
-        let slot = next?;
-        if !slot_has_row(slot as usize as *const sift_abi::HostSlot) {
+        let slot = next?.cast::<sift_abi::HostSlot>();
+        if !slot_has_row(slot) {
             break;
         }
         r.pass[d].any_row = true;
-        let _ = s1_exec_q(1, 0, 0, 0, 0, 5)?;
-        let _ = s1_exec_q(1, r.rowcx as usize as u64, 0, 0, 0, 2)?;
-        let o4 = s1_exec_q(1, r.rowcx as usize as u64, 0, 0, 0, 7)?[0];
-        let mut row: CSiftStarRow = unsafe { core::mem::zeroed() };
-        let anynull = s1_exec_6(
-            23,
-            [
-                r.x as usize as u64,
-                d as u64,
-                rd_buf.as_ptr() as usize as u64,
-                slot,
-                u64::from(pres),
-                (&raw mut row) as usize as u64,
-            ],
-            3,
-            7,
-        )?[0]
-            != 0;
-        let _ = s1_exec_q(1, o4, 0, 0, 0, 7)?;
+        let _ = pg::ast_check_stack()?;
+        let _ = pg::reset_context(r.rowcx)?;
+        let o4 = pg::switch(r.rowcx);
+        let mut row: CSiftStarRow = unsafe { mem::zeroed() };
+        let anynull = star_leaves::star_take_row(
+            r.x.cast_mut().cast(),
+            d as u64,
+            rd_buf.as_ptr().cast_mut().cast(),
+            slot.cast(),
+            u64::from(pres),
+            (&raw mut row).cast(),
+        )? != 0;
+        let _ = pg::switch(o4);
         if anynull {
             r.nulls[d] += 1;
             if pres {
-                let cur = s1_exec_q(1, r.cx as usize as u64, 0, 0, 0, 7)?[0];
+                let cur = pg::switch(r.cx);
                 if r.radix[d].is_null() {
-                    r.radix[d] = s1_exec_6(23, [r.cx as usize as u64, 0, 0, 0, 0, 0], 4, 0)?[0]
-                        as usize as *mut c_void;
+                    r.radix[d] = star_leaves::star_radix_new(r.cx)?;
                 }
-                star_radix_put_row(r.radix[d], &rd_buf, (&raw const row) as usize as u64, 1)?;
-                let _ = s1_exec_q(1, cur, 0, 0, 0, 7)?;
+                star_radix_put_row(
+                    r.radix[d],
+                    &rd_buf,
+                    (&raw const row).cast_mut().cast::<c_void>(),
+                    1,
+                )?;
+                let _ = pg::switch(cur);
             }
             continue;
         }
         if spilled {
-            star_radix_put_row(r.radix[d], &rd_buf, (&raw const row) as usize as u64, 0)?;
+            star_radix_put_row(
+                r.radix[d],
+                &rd_buf,
+                (&raw const row).cast_mut().cast::<c_void>(),
+                0,
+            )?;
             continue;
         }
-        let added = s1_exec_6(
-            23,
-            [
-                (&raw mut r.dim[d]) as usize as u64,
-                (&raw const row) as usize as u64,
-                0,
-                0,
-                0,
-                0,
-            ],
-            3,
-            if dedup { 4 } else { 3 },
-        )?[0]
-            != 0;
+        let add = if dedup {
+            star_leaves::add_keyed_dimension_row
+        } else {
+            star_leaves::add_dimension_row
+        };
+        let added = add(
+            (&raw mut r.dim[d]).cast(),
+            (&raw const row).cast_mut().cast(),
+        )?;
         if !added {
             let mut nparts = 1u32;
-            let _ = s1_exec_q(1, r.cx as usize as u64, 0, 0, 0, 7)?;
+            let _ = pg::switch(r.cx);
             if star_parts_split(rd_shape) && unsafe { sift_star_dim_splits(&r.dim[d], 2) } {
-                let pm = s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 5)?;
-                let er = f64::from_bits(pm[0]).max(f64::from(r.dim[d].nrows));
+                let pm = star_leaves::aggstarrun_ps_fields(r_u64, d as u64)?;
+                let er = f64::from_bits(pm.0).max(f64::from(r.dim[d].nrows));
                 let avs = if r.dim[d].nrows > 0 {
                     (r.dim[d].bytes as f64) / f64::from(r.dim[d].nrows)
                 } else {
-                    pm[1] as f64
+                    pm.1 as f64
                 };
-                let maxp = s1_exec_6(23, [0; 6], 6, 11)?[0] as u32;
+                let maxp = star_leaves::star_run_star_join_parts()? as u32;
                 let mut n = 2u32;
                 while n < maxp
                     && sift_star_table_est(rd_shape, er / f64::from(n), avs) > (budget as f64)
@@ -305,34 +248,25 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
                 nparts = n;
             }
             if r.radix[d].is_null() {
-                r.radix[d] = s1_exec_6(23, [r.cx as usize as u64, 0, 0, 0, 0, 0], 4, 0)?[0] as usize
-                    as *mut c_void;
+                r.radix[d] = star_leaves::star_radix_new(r.cx)?;
             }
-            let _ = s1_exec_6(
-                23,
-                [
-                    r.radix[d] as usize as u64,
-                    (&raw const r.dim[d]) as usize as u64,
-                    u64::from(nparts),
-                    0,
-                    0,
-                    0,
-                ],
-                4,
-                3,
+            let _ = star_leaves::star_radix_spill_dim(
+                r.radix[d],
+                (&raw const r.dim[d]).cast_mut().cast(),
+                u64::from(nparts),
             )?;
-            let _ = s1_exec_6(
-                23,
-                [(&raw mut r.dim[d]) as usize as u64, 0, 0, 0, 0, 0],
-                3,
-                1,
-            )?;
-            if share != 0 {
-                let _ = s1_exec_6(23, [share, 0, 0, 0, 0, 0], 6, 1)?;
-                share = 0;
+            let _ = star_leaves::star_dim_free((&raw mut r.dim[d]).cast())?;
+            if !share.is_null() {
+                let _ = star_leaves::shared_dim_abort(share)?;
+                share = core::ptr::null_mut();
             }
             keep = false;
-            star_radix_put_row(r.radix[d], &rd_buf, (&raw const row) as usize as u64, 0)?;
+            star_radix_put_row(
+                r.radix[d],
+                &rd_buf,
+                (&raw const row).cast_mut().cast::<c_void>(),
+                0,
+            )?;
             r.pass[d].nparts = nparts;
             r.pass[d].part = 0;
             spilled = true;
@@ -341,101 +275,53 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
         }
     }
     if !r.keyed_read.is_null() {
-        let _ = s1_exec_6(23, [r.keyed_read as usize as u64, 0, 0, 0, 0, 0], 5, 6)?;
+        let _ = star_leaves::dimcache_keyed_close(r.keyed_read)?;
         r.keyed_read = ptr::null_mut();
     }
-    let _ = s1_exec_q(1, r.cx as usize as u64, 0, 0, 0, 7)?;
+    let _ = pg::switch(r.cx);
     if spilled {
         star_load_radix(r_u64, d, budget, pass)?;
     } else {
-        let _ = s1_exec_q(1, dim_cx, 0, 0, 0, 7)?;
-        let _ = s1_exec_6(
-            23,
-            [(&raw mut r.dim[d]) as usize as u64, 0, 0, 0, 0, 0],
-            3,
-            2,
-        )?;
+        let _ = pg::switch(dim_cx);
+        let _ = star_leaves::star_dim_finish((&raw mut r.dim[d]).cast())?;
         r.dim[d].nnull = r.nulls[d];
-        let _ = s1_exec_q(1, r.cx as usize as u64, 0, 0, 0, 7)?;
+        let _ = pg::switch(r.cx);
         if keep {
             r.built += 1;
-            r.kept[d] = s1_exec_6(
-                23,
-                [
-                    r.dc[d] as usize as u64,
-                    (&raw mut r.dim[d]) as usize as u64,
-                    0,
-                    0,
-                    0,
-                    0,
-                ],
-                5,
-                11,
-            )?[0]
-                != 0;
-        } else if share != 0 {
-            let _ = s1_exec_6(
-                23,
-                [share, (&raw mut r.dim[d]) as usize as u64, 0, 0, 0, 0],
-                6,
-                3,
-            )?;
+            r.kept[d] = star_leaves::dimcache_keep(r.dc[d], (&raw mut r.dim[d]).cast())? != 0;
+        } else if !share.is_null() {
+            let _ = star_leaves::shared_dim_publish(share, (&raw mut r.dim[d]).cast())?;
             r.shared[d] = true;
         }
     }
     r.dim[d].nnull = r.nulls[d];
     r.have[d] = true;
     r.pass[d].dirty = false;
-    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+    let _ = pg::switch(old);
     Ok(())
 }
-pub fn star_record_and_pair(r_u64: u64) -> Result<(), SiftError> {
+pub fn star_record_and_pair(r_u64: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let r = &mut *(r_u64 as usize as *mut CSiftAggStarRun);
+        let r = &mut *r_u64.cast::<CSiftAggStarRun>();
         let ndims = ((*r.x).ndims) as usize;
         let (mut live, mut peak) = (0u64, 0u64);
         for d in 0..ndims {
             if r.have[d] {
                 live += r.dim[d].bytes;
-                peak = peak.max(
-                    s1_exec_6(
-                        23,
-                        [(&raw const r.dim[d]) as usize as u64, 0, 0, 0, 0, 0],
-                        3,
-                        5,
-                    )?[0],
-                );
+                peak = peak.max(star_leaves::star_dim_peak_extra(
+                    (&raw const r.dim[d]).cast_mut().cast(),
+                )?);
             }
         }
         r.bytes = r.bytes.max(live + peak);
         if peak > 0 {
-            let _ = s1_exec_6(
-                23,
-                [
-                    r.exec_budget as usize as u64,
-                    (&raw mut r.tracked_dim) as usize as u64,
-                    live + peak,
-                    0,
-                    0,
-                    0,
-                ],
-                6,
-                7,
+            let _ = star_leaves::budget_update(
+                r.exec_budget,
+                (&raw mut r.tracked_dim).cast(),
+                live + peak,
             )?;
         }
-        let _ = s1_exec_6(
-            23,
-            [
-                r.exec_budget as usize as u64,
-                (&raw mut r.tracked_dim) as usize as u64,
-                live,
-                0,
-                0,
-                0,
-            ],
-            6,
-            7,
-        )?;
+        let _ = star_leaves::budget_update(r.exec_budget, (&raw mut r.tracked_dim).cast(), live)?;
         let mut pushes = [false; SIFT_STAR_MAX_DIMS];
         for (d, slot) in pushes.iter_mut().take(ndims).enumerate() {
             *slot = star_filters_fact_impl(r_u64, d)?;
@@ -443,9 +329,9 @@ pub fn star_record_and_pair(r_u64: u64) -> Result<(), SiftError> {
         star_set_pair_empty(r, &pushes)
     }
 }
-pub fn star_open_impl(r_u64: u64, pass: u32, scans: u32) -> Result<u64, SiftError> {
+pub fn star_open_impl(r_u64: *mut c_void, pass: u32, scans: u32) -> Result<u64, SiftError> {
     unsafe {
-        let r = &mut *(r_u64 as usize as *mut CSiftAggStarRun);
+        let r = &mut *r_u64.cast::<CSiftAggStarRun>();
         let x = &*r.x;
         let ndims = x.ndims as usize;
         if pass == 0 {
@@ -475,13 +361,13 @@ pub fn star_open_impl(r_u64: u64, pass: u32, scans: u32) -> Result<u64, SiftErro
             if (d as i32) != r.deferred
                 && x.dim[d].guard_dims == 0
                 && r.pass[d].dirty
-                && s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 3)?[0] != 0
+                && star_leaves::subplan_is_quiet(r_u64, d as u64)? != 0
             {
                 any_raises = true;
             }
         }
         if r.deferred >= 0 {
-            r.dim[r.deferred as usize] = core::mem::zeroed();
+            r.dim[r.deferred as usize] = mem::zeroed();
         }
         let (mut gd, mut dt, mut hs, mut md, mut pc) = (
             [0u32; SIFT_STAR_MAX_DIMS],
@@ -495,7 +381,7 @@ pub fn star_open_impl(r_u64: u64, pass: u32, scans: u32) -> Result<u64, SiftErro
             dt[d] = r.pass[d].dirty;
             hs[d] = x.dim[d].scope_summary_oid != 0;
             md[d] = x.dim[d].mode;
-            pc[d] = f64::from_bits(s1_exec_6(23, [r_u64, d as u64, 0, 0, 0, 0], 2, 4)?[0]);
+            pc[d] = f64::from_bits(star_leaves::star_run_aggstarrun_ps_fields(r_u64, d as u64)?);
         }
         let mut order: [c_int; SIFT_STAR_MAX_DIMS] = [0; SIFT_STAR_MAX_DIMS];
         let norder = star_order_build_dims(
@@ -539,7 +425,7 @@ pub fn star_open_impl(r_u64: u64, pass: u32, scans: u32) -> Result<u64, SiftErro
                 }
             }
         }
-        let _ = s1_exec_6(23, [(&raw mut r.mt) as usize as u64, 0, 0, 0, 0, 0], 6, 5)?;
+        let _ = star_leaves::mem_used((&raw mut r.mt).cast())?;
         let mut split = 0u32;
         for d in 0..ndims {
             split += u32::from(star_dim_split(r, d));
@@ -569,7 +455,7 @@ pub fn star_open_impl(r_u64: u64, pass: u32, scans: u32) -> Result<u64, SiftErro
                 return if empty_none {
                     Ok(SSO_EMPTY)
                 } else {
-                    first_row_open(r.x as usize as u64, r.first as usize as u64)
+                    first_row_open(r.x.cast_mut().cast(), r.first)
                 };
             }
         }
@@ -577,7 +463,7 @@ pub fn star_open_impl(r_u64: u64, pass: u32, scans: u32) -> Result<u64, SiftErro
             return Ok(SSO_EMPTY);
         }
         if !pres && star_joins_none_impl(r)? {
-            return first_row_open(r.x as usize as u64, r.first as usize as u64);
+            return first_row_open(r.x.cast_mut().cast(), r.first);
         }
         Ok(SSO_SCAN)
     }

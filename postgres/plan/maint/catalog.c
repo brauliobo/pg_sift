@@ -255,7 +255,7 @@ SiftStatus sift_ile_regex(const Const *arg1, uint64 arg2, uint64 arg3, uint64 *o
 	done:
 		(void)0;
 	); }
-SiftStatus sift_ile_subtransaction(uint64 arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_subtransaction(void *arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ErrorData *e = sift_run_in_subxact((void (*)(void *))(uintptr_t)arg1, arg2, NULL, NULL, 0);
 		out[0] = (e ? (FreeErrorData(e), 1) : 0);
 	); }

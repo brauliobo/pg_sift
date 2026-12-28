@@ -3,9 +3,10 @@ use crate::scope::store::chunk::cow::{
     CScopeCowDir, CScopeCowSpan, cow_spans, cow_spans_mut, sift_f2b_hook_cow_batch_cost,
     sift_f2b_hook_cow_flush_batch, sift_f2b_hook_cow_plan_read_packed,
     sift_f2b_hook_cow_repack_run, sift_f2b_hook_cow_root_close_cx, sift_f2b_hook_cow_root_open_dir,
-    sift_f2b_hook_cow_same_payload, sift_f2b_hook_cow_stats_add, sift_f2b_hook_ctree_cow_ptr,
-    sift_f2b_hook_write_meta, sift_scope_cow_size,
+    sift_f2b_hook_cow_same_payload, sift_f2b_hook_ctree_cow_ptr, sift_f2b_hook_write_meta,
+    sift_scope_cow_size,
 };
+use crate::scope::store::pg_leaf::{count_cow_spans_deduplicated, count_cow_spans_reused};
 use crate::scope::store::{SEC_SCOPE_COW_CHUNK, host_palloc};
 use core::ffi::c_void;
 use core::ptr;
@@ -253,7 +254,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                     slots[prev_slot] = (i as u32) + 1;
                 }
                 s.part_slot = slots[prev_slot] - 1;
-                sift_f2b_hook_cow_stats_add(1);
+                count_cow_spans_reused(1);
                 continue;
             }
             s.crc = span_crc(packed, in_s.off, s.len)?;
@@ -290,7 +291,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                             None => head[b] = nxt,
                             Some(pl) => next[pl] = nxt,
                         }
-                        sift_f2b_hook_cow_stats_add(2);
+                        count_cow_spans_deduplicated(1);
                         break;
                     }
                     prev_link = Some(p);

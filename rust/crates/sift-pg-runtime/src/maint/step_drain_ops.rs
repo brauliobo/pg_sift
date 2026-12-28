@@ -40,6 +40,7 @@ use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_vac_holds_set_seq,
 };
 use sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK;
+use sift_pg_base::pg::externs;
 /* ---- 2. Vacuum rel-hold PG hooks ---- */
 fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
     if sift_rs_vac_holds_empty() {
@@ -101,10 +102,7 @@ pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
     });
 }
 pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool {
-    if relid == 0
-        || recovery_in_progress()
-        || unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() }
-    {
+    if relid == 0 || recovery_in_progress() || unsafe { externs::sift_pg_is_parallel_worker() } {
         return false;
     }
     let db = my_db_id();

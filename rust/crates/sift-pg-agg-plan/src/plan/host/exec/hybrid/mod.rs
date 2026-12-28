@@ -1,5 +1,8 @@
 pub use crate::hooks::key_value;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
+use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
 #[cfg(feature = "host-pg")]
 pub mod tail;
@@ -22,13 +25,12 @@ use crate::hooks::{
 use crate::pg::externs::ReleaseBuffer;
 use crate::plan::bridge::shells::{sift_hybrid_agg_b, sift_hybrid_agg_b_pages};
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
+    SiftApArgs, arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, struct_size,
 };
 use crate::plan::host::externs::{
     ExecIndexBuildScanKeys, IndexGetRelation, deparse_expression, sift_ap_s1_cb,
 };
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::read_fields;
 use crate::plan::node::direct::tuplestore_gettupleslot;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -87,8 +89,8 @@ pub fn key_of_tid(t: [u16; 3]) -> u64 {
     ((u64::from(blk)) << 16) | u64::from(t[2])
 }
 #[inline]
-pub fn s1_cb(idx: u32) -> u64 {
-    p2u(unsafe { sift_ap_s1_cb(idx) })
+pub fn s1_cb(idx: u32) -> *mut c_void {
+    unsafe { sift_ap_s1_cb(idx) }
 }
 #[repr(C)]
 pub(crate) struct HybridFields {
@@ -124,7 +126,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let k = a.i[0];
-    let [p0, p1, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
+    let [p0, p1, p2, p3] = [a.p[0], a.p[1], a.p[2], a.p[3]];
     match k {
         1 => {
             let hp = hybrid_fields(a.p[0]);
@@ -133,8 +135,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 hp.rs_owned.cast::<*mut c_void>(),
             );
             if !a.p[1].is_null() {
-                let qcx = fd_get(a.p[2], FD_ESTATE_ES_QUERY_CXT);
-                let own = u2p(invoke::call!(sift_rs_own, ptr_ptr_ptr_ptr, qcx, p1, p3)?);
+                let qcx = fd_ptr(a.p[2], FD_ESTATE_ES_QUERY_CXT);
+                let own = invoke::ptr_ptr_ptr_ptr(sift_rs_own as *mut c_void, qcx, p1, p3)?;
                 unsafe {
                     *rs_p = a.p[1];
                     *own_p = own;
@@ -142,7 +144,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 let cur = unsafe { *own_p };
                 if !cur.is_null() {
-                    invoke::call!(sift_rs_owned_drop, void_ptr, p2u(cur))?;
+                    invoke::void_ptr(sift_rs_owned_drop as *mut c_void, cur)?;
                 }
                 unsafe {
                     *own_p = ptr::null_mut();
@@ -154,18 +156,17 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         2 => {
             let hp = hybrid_fields(a.p[0]);
             let tsch = hp.tsch;
-            let ops = u2p(invoke::call!(
-                sift_store_ops_require,
-                ptr_u32_bool,
+            let ops = invoke::ptr_u32_bool(
+                sift_store_ops_require as *mut c_void,
                 a.u[1],
-                u64::from(a.u[2] != 0)
-            )?);
+                u64::from(a.u[2] != 0),
+            )?;
             if a.u[2] != 0 {
                 invoke::bool_u32_bool_ptr(
                     field_pointer(ops, FD_SIFTSTOREOPS_SCHEMA),
                     a.u[1],
                     1,
-                    p2u(tsch),
+                    tsch,
                 )?;
             }
             let af = if a.u[2] != 0 {
@@ -173,28 +174,27 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 ptr::null_mut()
             };
-            let rid = invoke::call!(IndexGetRelation, u32_u32_bool, a.u[1], 1)?;
+            let rid = invoke::u32_u32_bool(IndexGetRelation as *mut c_void, a.u[1], 1)?;
             *a = SiftApArgs::default().ptrs((ops, af)).with_u(&[rid]);
             Ok(true)
         }
         3 => {
             let hp = hybrid_fields(a.p[0]);
-            let ii = u2p(invoke::call!(BuildIndexInfo, ptr_ptr, p1)?);
-            let hs = u2p(invoke::call!(table_slot_create, ptr_ptr_ptr, p2, 0)?);
+            let ii = invoke::ptr_ptr(BuildIndexInfo as *mut c_void, p1)?;
+            let hs = invoke::ptr_ptr_ptr(table_slot_create as *mut c_void, p2, ptr::null_mut())?;
             unsafe {
                 *hp.iinfo.cast::<*mut c_void>() = ii;
                 *hp.heapslot.cast::<*mut c_void>() = hs;
             }
-            let es = fd_get(a.p[0], FD_PLANSTATE_STATE);
-            let qcx = fd_get(u2p(es), FD_ESTATE_ES_QUERY_CXT);
-            let ec1 = u2p(invoke::call!(CreateExprContext, ptr_ptr, es)?);
-            let ec2 = u2p(invoke::call!(CreateExprContext, ptr_ptr, es)?);
-            let mcx = u2p(invoke::call!(
-                sift_mem_allocset_create,
-                ptr_ptr_ptr,
+            let es = fd_ptr(a.p[0], FD_PLANSTATE_STATE);
+            let qcx = fd_ptr(es, FD_ESTATE_ES_QUERY_CXT);
+            let ec1 = invoke::ptr_ptr(CreateExprContext as *mut c_void, es)?;
+            let ec2 = invoke::ptr_ptr(CreateExprContext as *mut c_void, es)?;
+            let mcx = invoke::ptr_ptr_ptr(
+                sift_mem_allocset_create as *mut c_void,
                 qcx,
-                p2u(c"sift hybrid scan".as_ptr())
-            )?);
+                c"sift hybrid scan".as_ptr().cast_mut().cast(),
+            )?;
             *a = SiftApArgs::default().ptrs((ec1, ec2, hs, mcx));
             Ok(true)
         }
@@ -208,18 +208,15 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         5 => {
             let sk = if a.u[3] != 0 {
-                let rki = u2p(p1 + a.u[1] * struct_size(SZ_INDEXRUNTIMEKEYINFO));
+                let rki = u2p((p1 as usize as u64) + a.u[1] * struct_size(SZ_INDEXRUNTIMEKEYINFO));
                 field_pointer(rki, FD_INDEXRUNTIMEKEYINFO_SCAN_KEY)
             } else {
-                u2p(p1 + a.u[1] * struct_size(SZ_SCANKEYDATA))
+                u2p((p1 as usize as u64) + a.u[1] * struct_size(SZ_SCANKEYDATA))
             };
-            read_fields!(
-                sk,
-                fl = FD_SCANKEYDATA_SK_FLAGS,
-                att = FD_SCANKEYDATA_SK_ATTNO,
-                sub = FD_SCANKEYDATA_SK_SUBTYPE,
-                arg = FD_SCANKEYDATA_SK_ARGUMENT
-            );
+            let fl = fd_get(sk, FD_SCANKEYDATA_SK_FLAGS);
+            let att = fd_get(sk, FD_SCANKEYDATA_SK_ATTNO);
+            let sub = fd_get(sk, FD_SCANKEYDATA_SK_SUBTYPE);
+            let arg = fd_get(sk, FD_SCANKEYDATA_SK_ARGUMENT);
             let flags = fl as u32;
             let sz = if flags & (SK_SEARCHARRAY | SK_ISNULL) == SK_SEARCHARRAY {
                 pg::array_info(arg)?.count as u64
@@ -238,7 +235,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             {
                 true
             } else if ty == 1700 {
-                let cr = u2p(invoke::call!(sift_col_rel, ptr_ptr, p2)?);
+                let cr = invoke::ptr_ptr(sift_col_rel as *mut c_void, p2)?;
                 let first = arr_rw(field_pointer(cr, FD_SIFTCOLREL_FIRST), 4, att, false, 1);
                 let cols = fd_get(
                     field_pointer(cr, FD_SIFTCOLREL_SCHEMA),
@@ -248,7 +245,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     u2p(cols + first * struct_size(SZ_SIFTCOLDEF)),
                     FD_SIFTCOLDEF_SCALE,
                 );
-                invoke::call!(sift_col_numeric_key_fits, bool_int_u64, sc, arg)? != 0
+                invoke::bool_int_u64(sift_col_numeric_key_fits as *mut c_void, sc, arg)? != 0
             } else if ty == 700 || ty == 701 {
                 let eff = if sub != 0 { sub as u32 } else { ty };
                 let fv = if eff == 700 {
@@ -264,25 +261,17 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         6 => {
-            let cr = u2p(invoke::call!(sift_col_rel, ptr_ptr, p1)?);
+            let cr = invoke::ptr_ptr(sift_col_rel as *mut c_void, p1)?;
             let sc = field_pointer(cr, FD_SIFTCOLREL_SCHEMA);
             let d = u2p(fd_get(sc, FD_SIFTCOLSCHEMA_COLS) + a.u[1] * struct_size(SZ_SIFTCOLDEF));
-            read_fields!(
-                d,
-                fl = FD_SIFTCOLDEF_FLAGS,
-                ty = FD_SIFTCOLDEF_TYPE,
-                scale = FD_SIFTCOLDEF_SCALE,
-                lanes = FD_SIFTCOLDEF_LANES
-            );
+            let fl = fd_get(d, FD_SIFTCOLDEF_FLAGS);
+            let ty = fd_get(d, FD_SIFTCOLDEF_TYPE);
+            let scale = fd_get(d, FD_SIFTCOLDEF_SCALE);
+            let lanes = fd_get(d, FD_SIFTCOLDEF_LANES);
             let arrlen_h = ty == 19 && lanes == 3 && (fl & 0x0004) == 0;
             let num_ok = if a.u[2] == 1700 && ty == 7 && lanes <= 1 {
                 let relid = fd_get(a.p[1], FD_RELATIONDATA_RD_ID);
-                let ops = u2p(invoke::call!(
-                    sift_store_ops_require,
-                    ptr_u32_bool,
-                    relid,
-                    0
-                )?);
+                let ops = invoke::ptr_u32_bool(sift_store_ops_require as *mut c_void, relid, 0)?;
                 let hy = field_pointer(ops, FD_SIFTSTOREOPS_HYBRID);
                 fd_get(hy, FD_SIFTHYBRIDOPS_NUMERIC_KEYS) != 0
             } else {
@@ -297,13 +286,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         7 => {
             let ty = a.u[1];
             let eff_ty = if ty == 1043 { 25 } else { ty };
-            invoke::call!(
-                key_value,
-                void_u32_i32_u64_ptr,
+            invoke::void_u32_i32_u64_ptr(
+                key_value as *mut c_void,
                 eff_ty,
                 (-1i64) as u64,
                 a.u[2],
-                p1
+                p1,
             )?;
             if ty == 25 || ty == 1043 {
                 let cv = unsafe { &mut *a.p[1].cast::<ApColValue>() };
@@ -315,19 +303,18 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         cv.len as usize,
                     )
                 };
-                cv.v = p2u(dst);
+                cv.v = (dst) as usize as u64;
             }
             Ok(true)
         }
         8 if a.u[1] != 0 => {
             if a.u[1] == 1 {
                 let (mut val, mut nu) = (0u64, false);
-                if invoke::call!(
-                    array_iterate,
-                    bool_ptr_ptr_ptr,
+                if invoke::bool_ptr_ptr_ptr(
+                    array_iterate as *mut c_void,
                     p1,
-                    p2u(&raw mut val),
-                    p2u(&raw mut nu)
+                    (&raw mut val).cast(),
+                    (&raw mut nu).cast(),
                 )? == 0
                 {
                     a.u[0] = 0;
@@ -339,14 +326,13 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let kd = fd_get(a.p[2], FD_SIFTARRQUERY_KIND);
                     let added = if kd == u64::from(SIFT_ARR_TEXT) {
                         let ta = pg::packed_bytes(val)?;
-                        invoke::call!(
-                            sift_arr_query_add,
-                            bool_ptr_ptr_int_i64_ptr,
+                        invoke::bool_ptr_ptr_int_i64_ptr(
+                            sift_arr_query_add as *mut c_void,
                             p2,
-                            p2u(ta.data),
+                            ta.data,
                             ta.len,
                             0,
-                            p3
+                            p3,
                         )?
                     } else {
                         let iv = if kd == u64::from(SIFT_ARR_INT4) {
@@ -354,14 +340,13 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         } else {
                             val as i64
                         };
-                        invoke::call!(
-                            sift_arr_query_add,
-                            bool_ptr_ptr_int_i64_ptr,
+                        invoke::bool_ptr_ptr_int_i64_ptr(
+                            sift_arr_query_add as *mut c_void,
                             p2,
-                            0,
+                            ptr::null_mut(),
                             0,
                             iv as u64,
-                            p3
+                            p3,
                         )?
                     };
                     let _ = pg::switch(old);
@@ -369,11 +354,13 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     a.u[1] = u64::from(added == 0);
                 }
             } else {
-                invoke::call!(array_free_iterator, void_ptr, p1)?;
-                let [n, hn] = fd_batch(a.p[2], [FD_SIFTARRQUERY_N, FD_SIFTARRQUERY_HAS_NULL]);
+                invoke::void_ptr(array_free_iterator as *mut c_void, p1)?;
+                let base = a.p[2];
+                let n = fd_get(base, FD_SIFTARRQUERY_N);
+                let hn = fd_get(base, FD_SIFTARRQUERY_HAS_NULL);
                 if a.u[2] == 0 && n > 0 {
                     let seen = pg::context_zero(a.p[3], n * 4)?;
-                    fd_set(a.p[2], FD_SIFTARRQUERY_SEEN, p2u(seen));
+                    fd_set_ptr(a.p[2], FD_SIFTARRQUERY_SEEN, seen);
                 }
                 *a = SiftApArgs::default().with_u(&[n, hn, struct_size(SZ_SIFTARRQUERY)]);
             }
@@ -383,7 +370,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let cx = hybrid_context(c"sift hybrid bound selectivity")?;
             let old = pg::switch(cx);
             let mk = |id: u64| -> Result<*mut c_void, SiftError> {
-                pg::make_or_copy(id, core::ptr::null_mut())
+                pg::make_or_copy(id, ptr::null_mut())
             };
             let q = mk(1)?; // Query
             let glob = mk(39)?; // PlannerGlobal
@@ -398,114 +385,108 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             fd_set_batch(
                 r,
                 [
-                    (FD_PLANNERINFO_PARSE, p2u(q)),
-                    (FD_PLANNERINFO_GLOB, p2u(glob)),
+                    (FD_PLANNERINFO_PARSE, (q) as usize as u64),
+                    (FD_PLANNERINFO_GLOB, (glob) as usize as u64),
                     (FD_PLANNERINFO_QUERY_LEVEL, 1),
-                    (FD_PLANNERINFO_PLANNER_CXT, p2u(cx)),
+                    (FD_PLANNERINFO_PLANNER_CXT, (cx) as usize as u64),
                 ],
             );
-            fd_set_batch(
-                r,
-                [
-                    (FD_PLANNERINFO_WT_PARAM_ID, (-1i64) as u64),
-                    (FD_PLANNERINFO_JOIN_DOMAINS, p2u(jds)),
-                ],
-            );
+            fd_set(r, FD_PLANNERINFO_WT_PARAM_ID, (-1i64) as u64);
+            fd_set_ptr(r, FD_PLANNERINFO_JOIN_DOMAINS, jds);
             let relid = fd_get(a.p[1], FD_RELATIONDATA_RD_ID);
-            fd_set_batch(
-                rte,
-                [
-                    (FD_RANGETBLENTRY_RTEKIND, 0),
-                    (FD_RANGETBLENTRY_RELID, relid),
-                    (FD_RANGETBLENTRY_RELKIND, u64::from(b'r')),
-                    (FD_RANGETBLENTRY_RELLOCKMODE, 1),
-                ],
-            );
+            fd_set(rte, FD_RANGETBLENTRY_RTEKIND, 0);
+            fd_set(rte, FD_RANGETBLENTRY_RELID, relid);
+            fd_set(rte, FD_RANGETBLENTRY_RELKIND, u64::from(b'r'));
+            fd_set(rte, FD_RANGETBLENTRY_RELLOCKMODE, 1);
             fd_set(rte, FD_RANGETBLENTRY_INFROMCL, 1);
             let rtbl = pg::list1(rte)?;
-            fd_set(q, FD_QUERY_RTABLE, p2u(rtbl));
-            invoke::call!(
-                addRTEPermissionInfo,
-                ptr_ptr_ptr,
-                p2u(fd_addr(q, FD_QUERY_RTEPERMINFOS)),
-                p2u(rte)
+            fd_set_ptr(q, FD_QUERY_RTABLE, rtbl);
+            invoke::ptr_ptr_ptr(
+                addRTEPermissionInfo as *mut c_void,
+                fd_addr(q, FD_QUERY_RTEPERMINFOS),
+                rte,
             )?;
-            invoke::call!(setup_simple_rel_arrays, void_ptr, p2u(r))?;
-            invoke::call!(build_simple_rel, ptr_ptr_int_ptr, p2u(r), 1, 0)?;
+            invoke::void_ptr(setup_simple_rel_arrays as *mut c_void, r)?;
+            invoke::ptr_ptr_int_ptr(build_simple_rel as *mut c_void, r, 1, ptr::null_mut())?;
             let cl_cp = pg::make_or_copy(0, a.p[2])?;
-            let est = invoke::call!(estimate_expression_value, ptr_ptr_ptr, p2u(r), p2u(cl_cp))?;
-            let sel = f64::from_bits(invoke::call!(
-                clauselist_selectivity,
-                f64_ptr_ptr_int_int_ptr,
-                p2u(r),
+            let est = invoke::ptr_ptr_ptr(estimate_expression_value as *mut c_void, r, cl_cp)?;
+            let sel = f64::from_bits(invoke::f64_ptr_ptr_int_int_ptr(
+                clauselist_selectivity as *mut c_void,
+                r,
                 est,
                 1,
                 0,
-                0
+                ptr::null_mut(),
             )?);
             let _ = pg::switch(old);
-            invoke::call!(MemoryContextDelete, void_ptr, p2u(cx))?;
+            invoke::void_ptr(MemoryContextDelete as *mut c_void, cx)?;
             a.d[0] = sel;
             Ok(true)
         }
         9 if a.u[1] == 1 => {
             let hp = hybrid_fields(a.p[0]);
             let par = hp.par;
-            let es = fd_get(a.p[0], FD_PLANSTATE_STATE);
-            let dsa = fd_get(u2p(es), FD_ESTATE_ES_QUERY_DSA);
+            let es = fd_ptr(a.p[0], FD_PLANSTATE_STATE);
+            let dsa = fd_ptr(es, FD_ESTATE_ES_QUERY_DSA);
             if a.u[2] == 3 {
-                fd_set_batch(par, [(FD_SIFTPAR_SH, p2), (FD_SIFTPAR_AREA, dsa)]);
+                fd_set_ptr(par, FD_SIFTPAR_SH, p2);
+                fd_set_ptr(par, FD_SIFTPAR_AREA, dsa);
             } else {
                 let sbp = hp.sb_pages;
-                let nblk = invoke::call!(sift_vis_nblocks, u32_ptr, p3)?;
+                let nblk = invoke::u32_ptr(sift_vis_nblocks as *mut c_void, p3)?;
                 let nsb = (nblk + sbp - 1) / sbp;
                 let tmp = hybrid_context(c"sift hybrid par dir")?;
                 let old = pg::switch(tmp);
-                let ist = u2p(invoke::call!(
-                    sift_state_open,
-                    ptr_ptr_ptr,
-                    p2u(a.p[4]),
-                    p2u(tmp)
-                )?);
+                let ist = invoke::ptr_ptr_ptr(sift_state_open as *mut c_void, a.p[4], tmp)?;
                 let mut len: usize = 0;
-                let dir = fd_get(ist, FD_SIFTINDEXSTATE_DIR);
-                let blob = invoke::call!(sift_dir_export, ptr_ptr_ptr, dir, p2u(&raw mut len))?;
+                let dir = fd_ptr(ist, FD_SIFTINDEXSTATE_DIR);
+                let blob = invoke::ptr_ptr_ptr(
+                    sift_dir_export as *mut c_void,
+                    dir,
+                    (&raw mut len).cast(),
+                )?;
                 let sh_p = if a.u[2] == 2 {
-                    fd_get(par, FD_SIFTPAR_SH)
+                    fd_ptr(par, FD_SIFTPAR_SH)
                 } else {
                     p2
                 };
-                fd_set_batch(par, [(FD_SIFTPAR_SH, sh_p), (FD_SIFTPAR_AREA, dsa)]);
+                fd_set_ptr(par, FD_SIFTPAR_SH, sh_p);
+                fd_set_ptr(par, FD_SIFTPAR_AREA, dsa);
                 let nw = fd_get(a.p[1], FD_PARALLELCONTEXT_NWORKERS);
                 if a.u[2] == 2 {
-                    invoke::call!(sift_par_reinit, void_ptr_ptr_int_u32, sh_p, dsa, nw, nsb)?;
+                    invoke::void_ptr_ptr_int_u32(
+                        sift_par_reinit as *mut c_void,
+                        sh_p,
+                        dsa,
+                        nw,
+                        nsb,
+                    )?;
                 } else {
-                    invoke::call!(sift_par_init, void_ptr_int_u32, sh_p, nw, nsb)?;
+                    invoke::void_ptr_int_u32(sift_par_init as *mut c_void, sh_p, nw, nsb)?;
                 }
-                invoke::call!(
-                    sift_par_set_bind,
-                    void_ptr_ptr_ptr_size,
+                invoke::void_ptr_ptr_ptr_size(
+                    sift_par_set_bind as *mut c_void,
                     sh_p,
                     dsa,
                     blob,
-                    len as u64
+                    len as u64,
                 )?;
-                invoke::call!(sift_state_close, void_ptr, p2u(ist))?;
+                invoke::void_ptr(sift_state_close as *mut c_void, ist)?;
                 let _ = pg::switch(old);
-                invoke::call!(MemoryContextDelete, void_ptr, p2u(tmp))?;
+                invoke::void_ptr(MemoryContextDelete as *mut c_void, tmp)?;
             }
             Ok(true)
         }
         9 if a.u[1] == 2 && a.u[2] != 0 => {
-            let es = fd_get(a.p[0], FD_PLANSTATE_STATE);
-            let dsa = fd_get(u2p(es), FD_ESTATE_ES_QUERY_DSA);
+            let es = fd_ptr(a.p[0], FD_PLANSTATE_STATE);
+            let dsa = fd_ptr(es, FD_ESTATE_ES_QUERY_DSA);
             if a.u[2] == 1 {
-                if a.u[3] != 0 && dsa != 0 {
-                    invoke::call!(dsa_free, void_ptr_i64, dsa, a.u[3])?;
+                if a.u[3] != 0 && !dsa.is_null() {
+                    invoke::void_ptr_i64(dsa_free as *mut c_void, dsa, a.u[3])?;
                 }
             } else {
-                a.p[0] = if a.u[3] != 0 && dsa != 0 {
-                    u2p(invoke::call!(dsa_get_address, ptr_ptr_u64, dsa, a.u[3])?)
+                a.p[0] = if a.u[3] != 0 && !dsa.is_null() {
+                    invoke::ptr_ptr_u64(dsa_get_address as *mut c_void, dsa, a.u[3])?
                 } else {
                     ptr::null_mut()
                 };
@@ -516,41 +497,38 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let hp = hybrid_fields(a.p[0]);
             let (owner, eng) = (hp.owner, hp.eng);
             let old = pg::switch(a.p[4]);
-            invoke::call!(
-                sift_agg_par_launched,
-                void_ptr_ptr_ptr,
-                p2u(owner),
-                p2u(a.p[4]),
-                p2u(fd_addr(a.p[1], FD_SIFTAGGPARDSMHDR_MEM_BUDGET))
+            invoke::void_ptr_ptr_ptr(
+                sift_agg_par_launched as *mut c_void,
+                owner,
+                a.p[4],
+                fd_addr(a.p[1], FD_SIFTAGGPARDSMHDR_MEM_BUDGET),
             )?;
             let mut run = a.p[3];
             if run.is_null() {
                 let ec = field_pointer(a.p[0], FD_PLANSTATE_PS_EXPRCONTEXT);
-                let ptm = fd_get(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
+                let ptm = fd_ptr(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 let es = field_pointer(a.p[0], FD_PLANSTATE_STATE);
-                let snap = fd_get(es, FD_ESTATE_ES_SNAPSHOT);
-                invoke::call!(
-                    sift_agg_par_engine_make,
-                    void_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr,
-                    p2u(eng),
-                    p2u(a.p[5]),
-                    p2u(a.p[4]),
+                let snap = fd_ptr(es, FD_ESTATE_ES_SNAPSHOT);
+                invoke::void_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr(
+                    sift_agg_par_engine_make as *mut c_void,
+                    eng,
+                    a.p[5],
+                    a.p[4],
                     ptm,
-                    p2u(a.p[6]),
+                    a.p[6],
                     p1,
-                    0,
-                    0,
-                    snap
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    snap,
                 )?;
-                fd_set(eng, FD_SIFTAGGPARENGINE_SCAN_MORSEL, s1_cb(27));
+                fd_set_ptr(eng, FD_SIFTAGGPARENGINE_SCAN_MORSEL, s1_cb(27));
                 fd_set(eng, FD_SIFTAGGPARENGINE_SCAN_UNMATCHED, 0);
-                run = u2p(invoke::call!(
-                    sift_agg_par_run_new,
-                    ptr_ptr_ptr_ptr,
+                run = invoke::ptr_ptr_ptr_ptr(
+                    sift_agg_par_run_new as *mut c_void,
                     p1,
-                    p2u(eng),
-                    0
-                )?);
+                    eng,
+                    ptr::null_mut(),
+                )?;
             }
             let _ = pg::switch(old);
             a.p[3] = run;
@@ -560,9 +538,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
 }
 pub(crate) fn build_scan_keys(
-    p0: u64,
-    p1: u64,
-    p2: u64,
+    p0: *mut c_void,
+    p1: *mut c_void,
+    p2: *mut c_void,
     arrays: bool,
 ) -> Result<(*mut c_void, *mut c_void, c_int, c_int), SiftError> {
     let (mut sk, mut rt, mut ak) = (
@@ -571,28 +549,34 @@ pub(crate) fn build_scan_keys(
         ptr::null_mut::<c_void>(),
     );
     let (mut nk, mut nrt, mut na): (c_int, c_int, c_int) = (0, 0, 0);
-    invoke::call!(
-        ExecIndexBuildScanKeys,
-        void_ptr_ptr_ptr_bool_ptr_ptr_ptr_ptr_ptr_ptr,
+    invoke::void_ptr_ptr_ptr_bool_ptr_ptr_ptr_ptr_ptr_ptr(
+        ExecIndexBuildScanKeys as *mut c_void,
         p0,
         p1,
         p2,
         0,
-        p2u(&raw mut sk),
-        p2u(&raw mut nk),
-        p2u(&raw mut rt),
-        p2u(&raw mut nrt),
-        if arrays { p2u(&raw mut ak) } else { 0 },
-        if arrays { p2u(&raw mut na) } else { 0 }
+        (&raw mut sk).cast(),
+        (&raw mut nk).cast(),
+        (&raw mut rt).cast(),
+        (&raw mut nrt).cast(),
+        if arrays {
+            (&raw mut ak).cast::<c_void>()
+        } else {
+            ptr::null_mut::<c_void>()
+        },
+        if arrays {
+            (&raw mut na).cast::<c_void>()
+        } else {
+            ptr::null_mut::<c_void>()
+        },
     )?;
     Ok((sk, rt, nk, nrt))
 }
 fn hybrid_context(name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
-    let context = crate::plan::host::snapshot::planner_settings().current_context;
-    Ok(u2p(invoke::call!(
-        sift_mem_allocset_create,
-        ptr_ptr_ptr,
-        p2u(context),
-        p2u(name.as_ptr())
-    )?))
+    let context = snapshot::planner_settings().current_context;
+    Ok(invoke::ptr_ptr_ptr(
+        sift_mem_allocset_create as *mut c_void,
+        context,
+        name.as_ptr().cast_mut().cast(),
+    )?)
 }

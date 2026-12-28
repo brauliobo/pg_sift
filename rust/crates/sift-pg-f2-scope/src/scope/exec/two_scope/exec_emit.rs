@@ -7,10 +7,12 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts};
 use crate::f2::scope::common::{SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT};
 use crate::f2::scope::exec::run::core::{int_key_datum, switch_cx};
 use crate::f2::scope::exec::run::pg::{
-    PV_TWO_EMIT, PV_TWO_TARGET, cstring_to_text, datum_copy, f2s_pg_phase_visit, f2s_pg_two_op,
-    init_expr, list_nth, pg_alloc, pg_alloc_aligned, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
-    plan_arm_att_typid, scope_dict_text, scope_view, two_base_type, two_const_unpack, two_ecxt_op,
-    two_slot_op, two_spine_next, type_ops,
+    PV_TWO_EMIT, PV_TWO_TARGET, cstring_to_text, datum_copy, drop_tuple_slot, f2s_pg_phase_visit,
+    fold_distinct_batch, fold_group_batch, free_expression_context, init_expr, list_nth,
+    make_expression_context, make_tuple_slot, out_pointer, pg_alloc, pg_alloc_aligned,
+    pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, plan_arm_att_typid, reset_expression_context,
+    scope_dict_text, scope_view, spine_key_value, spine_next_group, two_base_type,
+    two_const_unpack, two_slot_op, two_spine_next, type_ops,
 };
 use crate::host::agg_class_of_oid;
 use crate::shared::{
@@ -394,18 +396,12 @@ unsafe fn emit_one_target(
                 *kv_buf[i].valid = 0;
                 kv_buf[i].len = 1;
                 if kp.kind == STWO_KEY_SPINE && !sp.is_null() {
-                    crate::check_status(f2s_pg_two_op(
-                        19,
+                    crate::check_status(spine_key_value(
                         spine_cx.cast(),
                         sp,
                         spine_expr[i],
                         (&raw mut kv_buf[i]).cast(),
                         ktype as i32,
-                        0,
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
                         err,
                     ))?;
                 } else if kp.kind == STWO_KEY_CONST {
@@ -433,18 +429,12 @@ unsafe fn emit_one_target(
         bs.all_active = true;
         bs.mask[0] = 1;
         let upd_res = if g.neids == 0 {
-            let st = f2s_pg_two_op(
-                17,
+            let st = fold_group_batch(
                 outer_group,
                 (&raw mut bs).cast(),
                 keyvec.as_mut_ptr().cast(),
                 acc.as_ptr().cast_mut().cast(),
                 0,
-                0,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
                 err,
             );
             if st != SiftStatus::Ok {
@@ -490,18 +480,12 @@ unsafe fn emit_one_target(
                         *dv.data.cast::<i64>().add(idx) = id;
                     }
                 }
-                let st = f2s_pg_two_op(
-                    18,
+                let st = fold_distinct_batch(
                     outer_group,
                     (&raw mut dbs).cast(),
                     keyvec.as_mut_ptr().cast(),
                     argvec.as_mut_ptr().cast(),
                     j as i32,
-                    0,
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
                     err,
                 );
                 argvec[j] = ptr::null_mut();
@@ -514,7 +498,7 @@ unsafe fn emit_one_target(
         };
         pg_mcxt_reset(batch_cx);
         if !spine_cx.is_null() {
-            let _ = two_ecxt_op(spine_cx.cast(), 4, err);
+            let _ = reset_expression_context(spine_cx.cast(), err);
         }
         upd_res
     }
@@ -606,11 +590,11 @@ pub unsafe fn two_scope_emit_groups(
         }
         let (mut probe_slot, mut spine_cx) = (ptr::null_mut(), ptr::null_mut());
         if !spine_hash.is_null() {
-            probe_slot = two_ecxt_op(arm_desc, 0, err)?;
-            spine_cx = match two_ecxt_op(ptr::null_mut(), 1, err) {
+            probe_slot = out_pointer(|out| make_tuple_slot(arm_desc, out, err))?;
+            spine_cx = match out_pointer(|out| make_expression_context(out, err)) {
                 Ok(c) => c,
                 Err(st) => {
-                    let _ = two_ecxt_op(probe_slot, 2, err);
+                    let _ = drop_tuple_slot(probe_slot, err);
                     return Err(st);
                 }
             };
@@ -619,10 +603,10 @@ pub unsafe fn two_scope_emit_groups(
             Ok(cx) => cx,
             Err(st) => {
                 if !probe_slot.is_null() {
-                    let _ = two_ecxt_op(probe_slot, 2, err);
+                    let _ = drop_tuple_slot(probe_slot, err);
                 }
                 if !spine_cx.is_null() {
-                    let _ = two_ecxt_op(spine_cx, 3, err);
+                    let _ = free_expression_context(spine_cx, err);
                 }
                 return Err(st);
             }
@@ -687,20 +671,7 @@ pub unsafe fn two_scope_emit_groups(
                     ret_st = s;
                     break;
                 }
-                let st = f2s_pg_two_op(
-                    16,
-                    spine_hash,
-                    probe_slot,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    err,
-                );
+                let st = spine_next_group(spine_hash, probe_slot, 0, ptr::null_mut(), err);
                 if st != SiftStatus::Ok {
                     ret_st = st;
                     break;
@@ -762,10 +733,10 @@ pub unsafe fn two_scope_emit_groups(
             }
         }
         if !probe_slot.is_null() {
-            let _ = two_ecxt_op(probe_slot, 2, err);
+            let _ = drop_tuple_slot(probe_slot, err);
         }
         if !spine_cx.is_null() {
-            let _ = two_ecxt_op(spine_cx, 3, err);
+            let _ = free_expression_context(spine_cx, err);
         }
         pg_mcxt_delete(batch_cx);
         let _ = SAGG_COUNT_STAR;

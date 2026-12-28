@@ -588,7 +588,7 @@ fn preserved_exists_order<H: JoinHost>(
     Ok(seen)
 }
 
-pub(crate) fn preserved_exists_reads<H: JoinHost>(
+pub fn preserved_exists_reads<H: JoinHost>(
     h: &H,
     plan: u64,
     sh: u64,
@@ -634,7 +634,7 @@ struct TdSched {
     stage: i32,
 }
 
-pub(crate) fn prep_test_dim<H: JoinHost>(
+pub fn prep_test_dim<H: JoinHost>(
     h: &H,
     root: u64,
     upper: u64,

@@ -1,16 +1,18 @@
 use crate::plan::host::client::{list_length, list_ptr, node_tags};
+use core::ffi::c_void;
+use core::ptr;
 use sift_abi::{PgList, PgNode};
 #[inline]
 pub fn length(list: *const PgList) -> u64 {
     list_length(list)
 }
 #[inline]
-pub fn nth(list: *const PgList, index: i64) -> u64 {
-    list_ptr(list, index)
+pub fn nth(list: *const PgList, index: i64) -> *mut c_void {
+    list_ptr(list, index).cast::<c_void>()
 }
 #[inline]
-pub fn strip(node: *const PgNode) -> u64 {
-    node_tags(node.cast(), true).4 as u64
+pub fn strip(node: *const PgNode) -> *mut c_void {
+    node_tags(node.cast(), true).4
 }
 #[inline]
 pub fn tag(node: *const PgNode) -> u64 {
@@ -43,11 +45,11 @@ pub fn const_info(node: *const PgNode) -> u64 {
         | ((unsafe { sift_pg_sys::pg_const_isnull(node.cast()) } as u64) << 32)
 }
 #[inline]
-pub fn op_args(node: *const PgNode) -> u64 {
+pub fn op_args(node: *const PgNode) -> *mut PgList {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_op_args(node.cast()) }) as u64
+    ((unsafe { sift_pg_sys::pg_op_args(node.cast()) }).cast::<c_void>()).cast::<PgList>()
 }
 #[inline]
 pub fn op_collation(node: *const PgNode) -> u64 {
@@ -57,11 +59,11 @@ pub fn op_collation(node: *const PgNode) -> u64 {
     (unsafe { sift_pg_sys::pg_op_inputcollid(node.cast()) }) as u64
 }
 #[inline]
-pub fn func_args(node: *const PgNode) -> u64 {
+pub fn func_args(node: *const PgNode) -> *mut c_void {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_func_args(node.cast()) }) as u64
+    (unsafe { sift_pg_sys::pg_func_args(node.cast()) }).cast::<c_void>()
 }
 #[inline]
 pub fn func_collation(node: *const PgNode) -> u64 {
@@ -78,84 +80,85 @@ pub fn result_type(node: *const PgNode) -> u64 {
     (unsafe { sift_pg_sys::pg_func_resulttype(node.cast()) }) as u64
 }
 #[inline]
-pub fn agg_args(node: *const PgNode) -> u64 {
+pub fn agg_args(node: *const PgNode) -> *mut c_void {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_agg_args(node.cast()) }) as u64
+    (unsafe { sift_pg_sys::pg_agg_args(node.cast()) }).cast::<c_void>()
 }
 #[inline]
-pub fn agg_filter(node: *const PgNode) -> u64 {
+pub fn agg_filter(node: *const PgNode) -> *mut c_void {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_agg_filter(node.cast()) }) as u64
+    (unsafe { sift_pg_sys::pg_agg_filter(node.cast()) }).cast::<c_void>()
 }
 #[inline]
-pub fn target_expr(node: *const PgNode) -> u64 {
+pub fn target_expr(node: *const PgNode) -> *mut PgNode {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_tle_expr(node.cast()) }) as u64
+    ((unsafe { sift_pg_sys::pg_tle_expr(node.cast()) }).cast::<c_void>()).cast::<PgNode>()
 }
 #[inline]
-pub fn rtable(node: *const PgNode) -> u64 {
+pub fn rtable(node: *const PgNode) -> *mut PgList {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_query_rtable(node.cast()) }) as u64
+    ((unsafe { sift_pg_sys::pg_query_rtable(node.cast()) }).cast::<c_void>()).cast::<PgList>()
 }
 #[inline]
-pub fn targets(node: *const PgNode) -> u64 {
+pub fn targets(node: *const PgNode) -> *mut c_void {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_query_target_list(node.cast()) }) as u64
+    (unsafe { sift_pg_sys::pg_query_target_list(node.cast()) }).cast::<c_void>()
 }
 #[inline]
 pub fn windows(node: *const PgNode) -> *mut PgList {
     if node.is_null() {
-        return core::ptr::null_mut();
+        return ptr::null_mut();
     }
     unsafe { sift_pg_sys::pg_query_window_clause(node.cast()) }.cast()
 }
 #[inline]
-pub fn distinct(node: *const PgNode) -> u64 {
+pub fn distinct(node: *const PgNode) -> *mut c_void {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_query_distinct_clause(node.cast()) }) as u64
+    (unsafe { sift_pg_sys::pg_query_distinct_clause(node.cast()) }).cast::<c_void>()
 }
 #[inline]
-pub fn sort(node: *const PgNode) -> u64 {
+pub fn sort(node: *const PgNode) -> *mut PgList {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_query_sort_clause(node.cast()) }) as u64
+    ((unsafe { sift_pg_sys::pg_query_sort_clause(node.cast()) }).cast::<c_void>()).cast::<PgList>()
 }
 #[inline]
 pub fn groups(node: *const PgNode) -> *mut PgList {
     if node.is_null() {
-        return core::ptr::null_mut();
+        return ptr::null_mut();
     }
     unsafe { sift_pg_sys::pg_query_group_clause(node.cast()) }.cast()
 }
 #[inline]
 pub fn limit(node: *const PgNode) -> *mut PgNode {
     if node.is_null() {
-        return core::ptr::null_mut();
+        return ptr::null_mut();
     }
     unsafe { sift_pg_sys::pg_query_limit_count(node.cast()) }.cast()
 }
 #[inline]
-pub fn rte(node: *const PgNode, other: u32) -> u64 {
+pub fn rte(node: *const PgNode, other: u32) -> *mut c_void {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
     list_ptr(
         unsafe { sift_pg_sys::pg_query_rtable(node.cast()) }.cast(),
         i64::from(other) - 1,
     )
+    .cast::<c_void>()
 }
 #[inline]
 pub fn relid(node: *const PgNode) -> u64 {
@@ -165,11 +168,11 @@ pub fn relid(node: *const PgNode) -> u64 {
     (unsafe { sift_pg_sys::pg_rte_relid(node.cast()) }) as u64
 }
 #[inline]
-pub fn subquery(node: *const PgNode) -> u64 {
+pub fn subquery(node: *const PgNode) -> *mut c_void {
     if node.is_null() {
-        return 0;
+        return ptr::null_mut();
     }
-    (unsafe { sift_pg_sys::pg_rte_subquery_ptr(node.cast()) }) as u64
+    (unsafe { sift_pg_sys::pg_rte_subquery_ptr(node.cast()) }).cast::<c_void>()
 }
 #[inline]
 pub fn var_info(node: *const PgNode) -> u64 {

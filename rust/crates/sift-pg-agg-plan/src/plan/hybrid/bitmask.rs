@@ -1,4 +1,5 @@
-use crate::plan::s1::host::s1_exec_6;
+use crate::hooks;
+use crate::plan::s1::hybrid::exec;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
@@ -78,20 +79,10 @@ pub unsafe extern "C" fn sift_match_page_next(
     }
 }
 fn iter_next_page(it: *mut c_void, pm: &mut CSiftPageMatch) -> Result<bool, SiftError> {
-    Ok(s1_exec_6(
-        50,
-        [
-            0,
-            0,
-            it as usize as u64,
-            (pm as *mut CSiftPageMatch) as usize as u64,
-            0,
-            0,
-        ],
-        29,
-        0,
-    )?[0]
-        != 0)
+    Ok(exec::iter_next(
+        (it) as usize as u64,
+        ((pm as *mut CSiftPageMatch).cast::<c_void>()) as usize as u64,
+    )? != 0)
 }
 pub unsafe fn match_keys_next_impl(
     mk: *mut CSiftMatchKeys,
@@ -145,11 +136,11 @@ pub fn hybrid_usable_output_core(
     hybrid_type_usable(typid) || hybrid_array_output_type(typid)
 }
 pub unsafe fn hybrid_visible_batch_impl(
-    vis: u64,
+    vis: *mut c_void,
     tid: &[u64],
     n: c_int,
     vm_trusted: u64,
-    vm_arg: u64,
+    vm_arg: *mut c_void,
     live: *mut u64,
 ) -> Result<(), SiftError> {
     let n_u = n.max(0) as usize;
@@ -171,21 +162,14 @@ pub unsafe fn hybrid_visible_batch_impl(
         return Ok(());
     }
     let mut allvis = vec![0u64; m.div_ceil(64) + 1];
-    let _ = s1_exec_6(
-        50,
-        [
-            0,
-            1,
-            vis,
-            blocks.as_ptr() as usize as u64,
-            m as u64,
-            allvis.as_mut_ptr() as usize as u64,
-        ],
-        29,
-        0,
+    let _ = exec::vis_blocks_allvisible(
+        vis,
+        blocks.as_ptr().cast_mut().cast(),
+        m as u64,
+        allvis.as_mut_ptr().cast(),
     )?;
     if vm_trusted != 0 {
-        let trusted = s1_exec_6(50, [0, 3, vm_trusted, vm_arg, 0, 0], 29, 0)?[0] != 0;
+        let trusted = exec::accepts_key(vm_trusted, vm_arg)? != 0;
         if !trusted {
             allvis.fill(0);
         }
@@ -216,19 +200,7 @@ pub unsafe fn hybrid_visible_batch_impl(
                 offmask[idx >> 6] |= 1u64 << (idx & 63);
             }
         }
-        let _ = s1_exec_6(
-            50,
-            [
-                0,
-                2,
-                vis,
-                u64::from(blk),
-                offmask.as_mut_ptr() as usize as u64,
-                0,
-            ],
-            29,
-            0,
-        )?;
+        let _ = exec::vis_filter_page(vis, u64::from(blk), offmask.as_mut_ptr().cast())?;
         for &(_, r) in &dirty[i..j] {
             let off = (tids[r] & 0xFFFF) as u32;
             let keep = if off > 0 && off <= max_off {
@@ -317,8 +289,7 @@ pub unsafe fn hybrid_eval_string_core(
         }
         let mut litlen = len;
         let shape = if !is_ieq {
-            (crate::hooks::sift_like_parse(dst.cast::<u8>(), len, dst.cast::<u8>(), &mut litlen))
-                as u32
+            (hooks::sift_like_parse(dst.cast::<u8>(), len, dst.cast::<u8>(), &mut litlen)) as u32
         } else {
             sift_planner::hybrid_scan::SIFT_LIKE_EQUAL
         };

@@ -30,6 +30,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_base::pg::error;
 const GATE_OTHER: u64 = 0;
 const GATE_LATERAL_CASE: u64 = 1;
 const GATE_CASE: u64 = 2;
@@ -96,8 +97,8 @@ fn to_exec(n: *mut c_void, t: &mut ToExec) -> Result<*mut c_void, SiftError> {
     }
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
-    let out = unsafe { to_exec_mut_cb(n, core::ptr::from_mut(t).cast(), &mut st, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let out = unsafe { to_exec_mut_cb(n, ptr::from_mut(t).cast(), &mut st, &mut eb) };
+    error::check_status(st, &eb)?;
     Ok(out)
 }
 fn reads_late(n: *mut c_void, p: *mut c_void) -> Result<bool, SiftError> {
@@ -220,15 +221,15 @@ unsafe fn late_gate_cb(
                 let len = list_len(kids)?;
                 let ptrs = mcxt_alloc(
                     ptr::null_mut(),
-                    (len.max(1) as usize) * size_of::<u64>(),
+                    (len.max(1) as usize) * size_of::<*mut c_void>(),
                     false,
                 )?
-                .cast::<u64>();
+                .cast::<*mut c_void>();
                 for i in 0..len {
-                    *ptrs.add(i as usize) = list_nth(kids, i)? as usize as u64;
+                    *ptrs.add(i as usize) = list_nth(kids, i)?;
                 }
                 *out = kind;
-                *out.add(1) = ptrs as usize as u64;
+                *out.add(1) = (ptrs.cast::<c_void>()) as usize as u64;
                 *out.add(2) = len as u64;
             } else if op == LateGateOp::ReadsLate as u32 {
                 *out = u64::from(reads_late(n, p)?);

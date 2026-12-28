@@ -1,4 +1,5 @@
 use crate::plan::node::ca::{self, Request};
+use crate::plan::node::snapshot;
 use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, pg_bms_add, pg_bms_free, pg_bms_subset, pg_list_len, pg_list_nth,
     pg_list_nth_int, pg_list_nth_oid, rs_out,
@@ -6,11 +7,13 @@ use crate::plan::node::{
 use crate::plan::order::first_path::distinct_on_res;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_ht::fuse_plan::{
     FusePlanHost, FusePlanWalker, InitPlanView, PlanId, PlanNodeView, fuse_index_meta_raises,
     fuse_win_op_raises,
 };
+use sift_pg_base::guard;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 /// C-ABI mirror of `PlanRaiseWalk` (`src/agg/accumulator.h`).
 #[repr(C)]
@@ -51,8 +54,8 @@ fn node_bad(n: *const c_void, mode: i32) -> Result<bool, SiftError> {
     })
 }
 fn plan_exprs_hit(p: *const c_void, stmt: *const c_void, m: i32) -> Result<bool, SiftError> {
-    let p0 = crate::plan::node::snapshot::plan_tree(p.cast_mut(), stmt.cast_mut())?;
-    let p1 = crate::plan::node::snapshot::plan_details(p.cast_mut())?;
+    let p0 = snapshot::plan_tree(p.cast_mut(), stmt.cast_mut())?;
+    let p1 = snapshot::plan_details(p.cast_mut())?;
     let kind = p1.kind; // Fuse plan kind code (1..18)
     match kind {
         1 => node_bad(p1.expressions, m), // Result
@@ -101,10 +104,10 @@ fn plan_exprs_hit(p: *const c_void, stmt: *const c_void, m: i32) -> Result<bool,
     }
 }
 fn plan_session_dep(ps: *mut c_void, visited: &mut Vec<usize>) -> Result<bool, SiftError> {
-    let a = crate::plan::node::snapshot::plan_state(ps, false)?;
+    let a = snapshot::plan_state(ps, false)?;
     let plan = a.plan;
     let stmt = a.statement;
-    let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
+    let p0 = snapshot::plan_tree(plan, ptr::null_mut())?;
     if node_bad(p0.targets, 0)?
         || node_bad(p0.quals, 0)?
         || node_bad(p0.init_plans, 0)?
@@ -112,7 +115,7 @@ fn plan_session_dep(ps: *mut c_void, visited: &mut Vec<usize>) -> Result<bool, S
     {
         return Ok(true);
     }
-    let b = crate::plan::node::snapshot::scan_state(ps, core::ptr::null_mut())?;
+    let b = snapshot::scan_state(ps, ptr::null_mut())?;
     if b.kind == 11 {
         let prod = b.child_or_index;
         if !visited.contains(&(prod as usize)) {
@@ -129,7 +132,7 @@ fn plan_session_dep(ps: *mut c_void, visited: &mut Vec<usize>) -> Result<bool, S
             }
         }
     }
-    let kids = crate::plan::node::snapshot::walk_state(ps, 2)?;
+    let kids = snapshot::walk_state(ps, 2)?;
     let list = kids.states;
     for i in 0..pg_list_len(list.cast())? {
         if plan_session_dep(pg_list_nth(list.cast(), i)?, visited)? {
@@ -140,14 +143,14 @@ fn plan_session_dep(ps: *mut c_void, visited: &mut Vec<usize>) -> Result<bool, S
 }
 pub unsafe extern "C" fn sift_agg_fuse_session_dependent(arm: *mut c_void) -> bool {
     rs_out(|| {
-        let a = crate::plan::node::snapshot::plan_state(arm, false)?;
+        let a = snapshot::plan_state(arm, false)?;
         let (plan, stmt) = (a.plan, a.statement);
-        let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
+        let p0 = snapshot::plan_tree(plan, ptr::null_mut())?;
         if plan_exprs_hit(plan, stmt, 0)? || node_bad(p0.init_plans, 0)? {
             return Ok(true);
         }
         let mut visited = Vec::new();
-        let kids = crate::plan::node::snapshot::walk_state(arm, 2)?;
+        let kids = snapshot::walk_state(arm, 2)?;
         let list = kids.states;
         for i in 0..pg_list_len(list.cast())? {
             if plan_session_dep(pg_list_nth(list.cast(), i)?, &mut visited)? {
@@ -189,7 +192,7 @@ fn cols_may_raise(
         if child.is_null() || col_idx.is_null() || ops.is_null() {
             return Ok(true);
         }
-        for (i, &att) in (sift_pg_base::guard::opt_slice(col_idx, ncols as usize))
+        for (i, &att) in (guard::opt_slice(col_idx, ncols as usize))
             .iter()
             .enumerate()
         {
@@ -207,11 +210,11 @@ fn cols_may_raise(
     }
 }
 fn plan_cols_bad(p: *const c_void, left: *const c_void) -> Result<bool, SiftError> {
-    let p2 = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
+    let p2 = snapshot::sort_keys(p.cast_mut(), false)?;
     if p2.count <= 0 {
         return Ok(false);
     }
-    let p1 = crate::plan::node::snapshot::plan_details(p.cast_mut())?;
+    let p1 = snapshot::plan_details(p.cast_mut())?;
     if matches!(p1.kind, 7 | 14) || (p1.kind == 8 && p1.subtype == 2) {
         return Ok(false);
     }
@@ -261,7 +264,7 @@ fn scan_relation_unsafe(pl: *const c_void, rv: bool, rel: u32) -> Result<bool, S
     if !rv {
         return Ok(false);
     }
-    let a = crate::plan::node::snapshot::subplan(pl.cast_mut(), core::ptr::null_mut(), rel)?;
+    let a = snapshot::subplan(pl.cast_mut(), ptr::null_mut(), rel)?;
     if a.requires_check {
         return Ok(true);
     }
@@ -349,8 +352,8 @@ impl FusePlanHost for RsFusePlanHost {
     ) -> Result<PlanNodeView, SiftError> {
         let p = plan.0 as usize as *const c_void;
         let m = if rv { 2 } else { 1 };
-        let p0 = crate::plan::node::snapshot::plan_tree(p.cast_mut(), self.planned.cast_mut())?;
-        let p1 = crate::plan::node::snapshot::plan_details(p.cast_mut())?;
+        let p0 = snapshot::plan_tree(p.cast_mut(), self.planned.cast_mut())?;
+        let p1 = snapshot::plan_details(p.cast_mut())?;
         let left = p0.left;
         let right = p0.right;
         let tlist = p0.targets;
@@ -417,7 +420,7 @@ impl FusePlanHost for RsFusePlanHost {
                     ps_bms = pg_bms_add(ps_bms, paramno)?.cast();
                 }
                 if !right.is_null() {
-                    let rp = crate::plan::node::snapshot::plan_tree(right, ptr::null_mut())?;
+                    let rp = snapshot::plan_tree(right, ptr::null_mut())?;
                     if pg_bms_subset(rp.external_params, ps_bms)? {
                         fl |= 1 << 20;
                     }
@@ -446,7 +449,7 @@ impl FusePlanHost for RsFusePlanHost {
                 list_len = pg_list_len(list.cast())?;
             }
             7 => {
-                let p2 = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
+                let p2 = snapshot::sort_keys(p.cast_mut(), false)?;
                 if p1.requires_check
                     || cols_may_raise(left, p2.count, p2.columns.cast(), p2.operators.cast())?
                 {
@@ -455,7 +458,7 @@ impl FusePlanHost for RsFusePlanHost {
             }
             8 => {
                 if p1.subtype == 2 {
-                    let p2a = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
+                    let p2a = snapshot::sort_keys(p.cast_mut(), false)?;
                     let p2b = ca::Ordering {
                         plan: p.cast_mut(),
                         ordering: true,
@@ -546,7 +549,7 @@ impl FusePlanHost for RsFusePlanHost {
                     fl |= 4;
                 }
                 if kind == 14 {
-                    let p2 = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
+                    let p2 = snapshot::sort_keys(p.cast_mut(), false)?;
                     if p2.count > 0 {
                         let mut bad = list_len == 0;
                         for i in 0..list_len {
@@ -645,18 +648,18 @@ impl FusePlanHost for RsFusePlanHost {
             flags: fl,
             cte_id,
             two_ndims,
-            left: PlanId(left as usize as u64),
-            right: PlanId(right as usize as u64),
-            subplan: PlanId(subplan as usize as u64),
-            list: PlanId(list as usize as u64),
+            left: PlanId((left) as usize as u64),
+            right: PlanId((right) as usize as u64),
+            subplan: PlanId((subplan) as usize as u64),
+            list: PlanId((list) as usize as u64),
             list_len,
-            init_list: PlanId(init_plan as usize as u64),
+            init_list: PlanId((init_plan) as usize as u64),
             init_len: pg_list_len(init_plan.cast())?,
         })
     }
     fn inspect_init(&mut self, list: PlanId, idx: usize) -> Result<InitPlanView, SiftError> {
-        let sp = pg_list_nth(list.0 as usize as *const sift_abi::PgList, idx)?;
-        let a = crate::plan::node::snapshot::subplan(self.planned.cast_mut(), sp, 0)?;
+        let sp = pg_list_nth(list.0 as usize as *const PgList, idx)?;
+        let a = snapshot::subplan(self.planned.cast_mut(), sp, 0)?;
         let pid = a.id;
         let subplans = a.subplans;
         let sub =
@@ -669,21 +672,21 @@ impl FusePlanHost for RsFusePlanHost {
             kind_ok: a.requires_check,
             use_hash_table: a.hashed,
             expr_raises: node_bad(a.args, 1)? || node_bad(a.test, 1)?,
-            subplan: PlanId(sub as usize as u64),
+            subplan: PlanId((sub) as usize as u64),
         })
     }
     fn list_plan(&mut self, list: PlanId, idx: usize) -> Result<PlanId, SiftError> {
         Ok(PlanId(
-            pg_list_nth(list.0 as usize as *const sift_abi::PgList, idx)? as usize as u64,
+            (pg_list_nth(list.0 as usize as *const PgList, idx)?) as usize as u64,
         ))
     }
     fn cte_subplan(&mut self, cte_id: i32) -> Result<PlanId, SiftError> {
-        let a = crate::plan::node::snapshot::subplan(self.planned.cast_mut(), ptr::null_mut(), 0)?;
+        let a = snapshot::subplan(self.planned.cast_mut(), ptr::null_mut(), 0)?;
         let subplans = a.subplans;
         if !subplans.is_null() && cte_id >= 1 && (cte_id as usize) <= pg_list_len(subplans.cast())?
         {
             Ok(PlanId(
-                pg_list_nth(subplans.cast(), (cte_id - 1) as usize)? as usize as u64,
+                (pg_list_nth(subplans.cast(), (cte_id - 1) as usize)?) as usize as u64,
             ))
         } else {
             Ok(PlanId(0))
@@ -694,7 +697,7 @@ impl FusePlanHost for RsFusePlanHost {
         plan: PlanId,
         target_mask: u8,
     ) -> Result<(bool, bool), SiftError> {
-        let p1 = crate::plan::node::snapshot::plan_details(plan.0 as usize as *mut c_void)?;
+        let p1 = snapshot::plan_details(plan.0 as usize as *mut c_void)?;
         let mut sa = ca::Append::default();
         sa.oid0 = 5;
         sa.arg0 = p1.secondary;
@@ -708,7 +711,7 @@ impl FusePlanHost for RsFusePlanHost {
         target_mask: u8,
         dim_idx: i32,
     ) -> Result<bool, SiftError> {
-        let p1 = crate::plan::node::snapshot::plan_details(plan.0 as usize as *mut c_void)?;
+        let p1 = snapshot::plan_details(plan.0 as usize as *mut c_void)?;
         let priv_list = p1.secondary;
         let dp = if pg_list_len(priv_list.cast())? >= 5 {
             pg_list_nth(priv_list.cast(), 4)?
@@ -733,13 +736,12 @@ impl FusePlanHost for RsFusePlanHost {
         Ok(bad)
     }
     fn agg_chain_sort_cols_bad(&mut self, agg: PlanId, ch: PlanId) -> Result<bool, SiftError> {
-        let p0 =
-            crate::plan::node::snapshot::plan_tree(agg.0 as usize as *mut c_void, ptr::null_mut())?;
-        let p2 = crate::plan::node::snapshot::sort_keys(ch.0 as usize as *mut c_void, false)?;
+        let p0 = snapshot::plan_tree(agg.0 as usize as *mut c_void, ptr::null_mut())?;
+        let p2 = snapshot::sort_keys(ch.0 as usize as *mut c_void, false)?;
         cols_may_raise(p0.left, p2.count, p2.columns.cast(), p2.operators.cast())
     }
     fn probe_spec_raises(&mut self, keys_cs: PlanId) -> Result<bool, SiftError> {
-        let p1 = crate::plan::node::snapshot::plan_details(keys_cs.0 as usize as *mut c_void)?;
+        let p1 = snapshot::plan_details(keys_cs.0 as usize as *mut c_void)?;
         let mut sa = ca::Append::default();
         sa.oid0 = 5;
         sa.flag2 = true;
@@ -767,7 +769,11 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_may_raise(
 ) -> bool {
     rs_out(|| {
         let (mut host, mut walker) = make_plan_walker(w_ptr);
-        walker.plan_may_raise(&mut host, PlanId(plan as usize as u64), target_raise_mask)
+        walker.plan_may_raise(
+            &mut host,
+            PlanId((plan.cast_mut()) as usize as u64),
+            target_raise_mask,
+        )
     })
 }
 pub unsafe extern "C" fn agg_lookup_skip_unsafe(
@@ -776,14 +782,14 @@ pub unsafe extern "C" fn agg_lookup_skip_unsafe(
     fact: *const c_void,
 ) -> bool {
     rs_out(|| {
-        let a = crate::plan::node::snapshot::plan_state(state.cast_mut(), false)?;
+        let a = snapshot::plan_state(state.cast_mut(), false)?;
         let mut host = RsFusePlanHost {
             estate: ptr::null_mut(),
             planned: a.statement,
             fact,
         };
         let mut walker = FusePlanWalker::new(0, true, false);
-        walker.lookup_skip_unsafe(&mut host, PlanId(a.plan as usize as u64), probed)
+        walker.lookup_skip_unsafe(&mut host, PlanId((a.plan) as usize as u64), probed)
     })
 }
 pub unsafe extern "C" fn sift_agg_subplan_is_quiet(
@@ -794,7 +800,7 @@ pub unsafe extern "C" fn sift_agg_subplan_is_quiet(
         if planned.is_null() || plan.is_null() {
             return Ok(false);
         }
-        let p0 = crate::plan::node::snapshot::plan_tree(plan.cast_mut(), ptr::null_mut())?;
+        let p0 = snapshot::plan_tree(plan.cast_mut(), ptr::null_mut())?;
         if p0.has_external_params {
             return Ok(false);
         }
@@ -804,7 +810,7 @@ pub unsafe extern "C" fn sift_agg_subplan_is_quiet(
             fact: ptr::null(),
         };
         let mut walker = FusePlanWalker::new(0, true, true);
-        Ok(!walker.plan_may_raise(&mut host, PlanId(plan as usize as u64), 0)?)
+        Ok(!walker.plan_may_raise(&mut host, PlanId((plan.cast_mut()) as usize as u64), 0)?)
     })
 }
 pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
@@ -818,8 +824,8 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
         let (mut host, mut walker) = make_plan_walker(w_ptr);
         walker.plan_exec_unconditional(
             &mut host,
-            PlanId(plan as usize as u64),
-            PlanId(target as usize as u64),
+            PlanId((plan.cast_mut()) as usize as u64),
+            PlanId((target.cast_mut()) as usize as u64),
             target_raise_mask,
             check_siblings,
         )

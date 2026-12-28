@@ -7,21 +7,24 @@ use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PLACEHOLDER_VAR,
     TAG_PROJECTION_PATH, TAG_SUBLINK, TAG_VAR, TAG_WINFUNC, copy_object, list_append, list_len,
-    list_nth, mcxt_switch, node_tag, ptr_u64, tree_mutate, u64_ptr,
+    list_nth, mcxt_switch, node_tag, tree_mutate, u64_ptr,
 };
 use crate::ile::pg::{raise_cte_level, remap_var, set_join_quals};
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::dim::lateral_memo::{
     CLatDimPlan, CLatKeyedPlan, lat_memo_with_reg, sift_rs_lat_memo_gone,
 };
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::{
     FD_FUNCEXPR_LOCATION, FD_QUERY_JOINTREE, FD_QUERY_LIMITOFFSET, FD_QUERY_RTABLE,
     FD_QUERY_RTEPERMINFOS, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS, FD_TARGETENTRY_EXPR,
 };
 use crate::plan::host::pg::bms_free;
+use crate::plan::join::pg::u64_p;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::INT8OID;
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::lateral_memo::{
@@ -56,7 +59,7 @@ pub fn lat_levels_walk(n: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), 
             return Ok(());
         }
         TAG_PLACEHOLDER_VAR => {
-            let pw = native::make_raw(1, ptr_u64(n), 0, 0, 0, 0, 0, 0, 0)?;
+            let pw = native::make_raw(1, n, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
             if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2]))? == TAG_VAR {
                 return lat_levels_walk(u64_ptr(pw[2]), r);
             }
@@ -69,13 +72,13 @@ pub fn lat_levels_walk(n: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), 
         }
         _ => {}
     }
-    for ch in pg_children_iter(ptr_u64(n), 0, 0, false)? {
+    for ch in pg_children_iter(n as usize as u64, 0, 0, false)? {
         lat_levels_walk(u64_ptr(ch), r)?;
     }
     Ok(())
 }
 pub fn lat_levels_query(q: *mut c_void, r: &mut CSiftAggLatLevels) -> Result<(), SiftError> {
-    for ch in pg_children_iter(ptr_u64(q), 1, 0, false)? {
+    for ch in pg_children_iter(u64_p(q), 1, 0, false)? {
         lat_levels_walk(u64_ptr(ch), r)?;
     }
     Ok(())
@@ -95,7 +98,7 @@ pub fn lat_lift_columns_impl(
     let mut ok = true;
     let res = tree_mutate(n, false, 0, |cur| {
         if node_tag(cur)? == TAG_PLACEHOLDER_VAR {
-            let pw = native::make_raw(1, ptr_u64(cur), 0, 0, 0, 0, 0, 0, 0)?;
+            let pw = native::make_raw(1, cur, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
             if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2]))? == TAG_VAR {
                 let (lifted, lok) = lat_lift_columns_impl(u64_ptr(pw[2]), map)?;
                 ok &= lok;
@@ -152,7 +155,7 @@ fn path_has_func_scan(p: *const c_void) -> Result<bool, SiftError> {
     }
 }
 fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
-    let rtable = u64_ptr::<c_void>(pg_fields::rtable(keys.cast()));
+    let rtable = pg_fields::rtable(keys.cast()).cast::<c_void>();
     let n = list_len(rtable)? as usize;
     if n > 18 {
         return Ok(false);
@@ -160,17 +163,17 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     let mut base_map = [0u32; 19];
     let mut lat_map = [0u32; 19];
     let mut lat_set: *mut c_void = ptr::null_mut();
-    let mut sub_rtes: *mut sift_abi::PgList = ptr::null_mut();
-    let mut sub_from: *mut sift_abi::PgList = ptr::null_mut();
-    let mut lat_rtes: *mut sift_abi::PgList = ptr::null_mut();
+    let mut sub_rtes: *mut PgList = ptr::null_mut();
+    let mut sub_from: *mut PgList = ptr::null_mut();
+    let mut lat_rtes: *mut PgList = ptr::null_mut();
     let mut out_from = list_append(ptr::null_mut(), native::upper_ptr(16, 1, 0, 0, 0, 0, 0, 0)?)?;
     for idx in 0..n {
         let i = idx + 1;
         let rte = list_nth(rtable, idx as i32)?;
-        let rw = fields::rte(ptr_u64(rte));
+        let rw = fields::rte((rte).cast());
         let is_lat = ((native_ast::rte_flags(rte.cast())? >> 19) & 1) != 0;
         if is_lat && rw[0] == RTE_FUNCTION {
-            lat_set = native::change_ptr(ptr_u64(lat_set), 2, i as u64, 0)?;
+            lat_set = native::change_ptr(lat_set, 2, i as u64, 0)?;
             lat_rtes = list_append(lat_rtes, rte)?;
             lat_map[i] = 1 + (list_len(lat_rtes.cast())? as u32);
             out_from = list_append(
@@ -192,16 +195,16 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     if sub_rtes.is_null() || lat_rtes.is_null() {
         return Ok(false);
     }
-    let kperms = fields::query(ptr_u64(keys))[2];
-    let sub = native::upper_ptr(14, ptr_u64(sub_rtes), kperms, ptr_u64(sub_from), 0, 0, 0, 0)?;
-    let kquals = native_ast::quals(keys.cast());
-    let conjs = u64_ptr::<c_void>(native_ast::implicit(kquals as *const _)?);
-    let mut sub_quals: *mut sift_abi::PgList = ptr::null_mut();
-    let mut out_quals: *mut sift_abi::PgList = ptr::null_mut();
+    let kperms = fields::query((keys).cast())[2];
+    let sub = native::upper_ptr(14, sub_rtes, kperms, sub_from, 0, 0, 0, 0)?;
+    let kquals = native_ast::quals(keys.cast()) as usize as *mut sift_abi::PgNode;
+    let conjs = u64_ptr::<c_void>(native_ast::implicit(kquals.cast_const())?);
+    let mut sub_quals: *mut PgList = ptr::null_mut();
+    let mut out_quals: *mut PgList = ptr::null_mut();
     for i in 0..list_len(conjs)? {
         let qual = list_nth(conjs, i)?;
-        let vnos = native::varnos_ptr(core::ptr::null_mut(), qual as *mut _)?;
-        if !native::bitmap_bool(ptr_u64(vnos), 2, ptr_u64(lat_set))? {
+        let vnos = native::varnos_ptr(ptr::null_mut(), qual as *mut _)?;
+        if !native::bitmap_bool(vnos, 2, lat_set)? {
             let bq = tree_mutate(qual, false, 0, |cur| {
                 if node_tag(cur)? == TAG_VAR {
                     let v = copy_object(cur)?;
@@ -225,11 +228,11 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     } else {
         u64_ptr::<c_void>(native_ast::explicit(sub_quals.cast())?)
     };
-    set_join_quals(sub, ptr_u64(sq_node));
+    set_join_quals(sub, sq_node);
     let zero_c = native::constant_ptr(u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, 0, 0, 1)?;
-    fd_set(sub, FD_QUERY_LIMITOFFSET, ptr_u64(zero_c));
-    let mut sub_tl: *mut sift_abi::PgList = ptr::null_mut();
-    let mut mutate_outer = |node: *mut sift_abi::PgList| -> Result<*mut c_void, SiftError> {
+    fd_set_ptr(sub, FD_QUERY_LIMITOFFSET, zero_c);
+    let mut sub_tl: *mut PgList = ptr::null_mut();
+    let mut mutate_outer = |node: *mut PgList| -> Result<*mut c_void, SiftError> {
         tree_mutate(node.cast(), false, 0, |cur| {
             if node_tag(cur)? != TAG_VAR {
                 return Ok(MutAction::Recurse);
@@ -240,7 +243,17 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
             if ((vv >> 32) & 0xffff) == 0 && vno >= 1 && vno <= n {
                 if lat_map[vno] > 0 {
                     let nv = copy_object(cur)?;
-                    native::make(0, ptr_u64(nv), 1, u64::from(lat_map[vno]), 0, 0, 0, 0, 0)?;
+                    native::make(
+                        0,
+                        nv,
+                        1,
+                        u64::from(lat_map[vno]),
+                        0,
+                        0,
+                        ptr::null_mut(),
+                        0,
+                        ptr::null_mut(),
+                    )?;
                     return Ok(MutAction::Replace(nv));
                 }
                 if base_map[vno] > 0 {
@@ -248,7 +261,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
                     let mut found_resno: i16 = 0;
                     for j in 0..list_len(sub_tl.cast())? {
                         let cand = list_nth(sub_tl.cast(), j)?;
-                        let cex = u64_ptr::<c_void>(pg_fields::target_expr(cand.cast()));
+                        let cex = pg_fields::target_expr(cand.cast()).cast::<c_void>();
                         if node_tag(cex)? == TAG_VAR {
                             let cvv = pg_fields::var_info(cex.cast());
                             if (cvv & 0xffff) as u32 == sub_vno
@@ -273,16 +286,8 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
                             0,
                         )?;
                         let nm = format!("c{}\0", list_len(sub_tl.cast())? + 1);
-                        let te = native::upper_ptr(
-                            17,
-                            ptr_u64(&mut sub_tl),
-                            ptr_u64(mv),
-                            ptr_u64(nm.as_ptr()),
-                            0,
-                            0,
-                            0,
-                            0,
-                        )?;
+                        let te =
+                            leaf::append_named_target((&raw mut sub_tl).cast::<c_void>(), mv, &nm)?;
                         found_resno = ((pg_fields::target_info(te.cast()) >> 33) & 0xffff) as i16;
                     }
                     return Ok(MutAction::Replace(native::var_ptr(
@@ -300,12 +305,11 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     };
     for i in 0..list_len(lat_rtes.cast())? {
         let rte = list_nth(lat_rtes.cast(), i)?;
-        let fns = u64_ptr::<c_void>(fields::rte(ptr_u64(rte))[4]);
+        let fns = u64_ptr::<c_void>(fields::rte((rte).cast())[4]);
         let nfns = mutate_outer(fns.cast())?;
-        fd_set(rte, FD_RANGETBLENTRY_FUNCTIONS, ptr_u64(nfns));
+        fd_set_ptr(rte, FD_RANGETBLENTRY_FUNCTIONS, nfns);
         for j in 0..list_len(nfns)? {
-            let fe =
-                fields::range_function(ptr_u64(list_nth(nfns, j)?))[0] as *mut core::ffi::c_void;
+            let fe = fields::range_function((list_nth(nfns, j)?).cast())[0] as *mut c_void;
             if node_tag(fe)? == TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
@@ -314,20 +318,20 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
         }
     }
     out_quals = mutate_outer(out_quals)?.cast();
-    let ktl = u64_ptr::<c_void>(pg_fields::targets(keys.cast()));
+    let ktl = pg_fields::targets(keys.cast());
     for i in 0..list_len(ktl)? {
         let te = list_nth(ktl, i)?;
-        let ex = u64_ptr::<c_void>(pg_fields::target_expr(te.cast()));
+        let ex = pg_fields::target_expr(te.cast()).cast::<c_void>();
         let nex = mutate_outer(ex.cast())?;
-        fd_set(te, FD_TARGETENTRY_EXPR, ptr_u64(nex));
+        fd_set_ptr(te, FD_TARGETENTRY_EXPR, nex);
     }
-    fd_set(sub, FD_QUERY_TARGETLIST, ptr_u64(sub_tl));
+    fd_set_ptr(sub, FD_QUERY_TARGETLIST, sub_tl.cast::<c_void>());
     let sub_rte = subquery_rte_impl(sub, c"sift_keys_base".as_ptr(), false)?;
     let new_rt = native::cons_ptr(sub_rte as *mut _, lat_rtes as *mut _)?;
-    fd_set(keys, FD_QUERY_RTABLE, ptr_u64(new_rt));
-    fd_set(keys, FD_QUERY_RTEPERMINFOS, 0);
+    fd_set_ptr(keys, FD_QUERY_RTABLE, new_rt);
+    fd_set_ptr(keys, FD_QUERY_RTEPERMINFOS, ptr::null_mut::<c_void>());
     let ojt = outer_join_tree(out_from, out_quals)?;
-    fd_set(keys, FD_QUERY_JOINTREE, ptr_u64(ojt));
+    fd_set_ptr(keys, FD_QUERY_JOINTREE, ojt);
     Ok(true)
 }
 #[derive(Debug)]
@@ -335,7 +339,7 @@ pub struct IleMemoBridge(pub PgAstBridge);
 impl_pg_ast_host_forward!(IleMemoBridge);
 impl LateralMemoHost for IleMemoBridge {
     fn root_glob_cxt(&mut self, root: PgPtr) -> Result<(PgPtr, PgPtr), SiftError> {
-        let glob = fields::planner(root)[2];
+        let glob = fields::planner(root as usize as *const c_void)[2];
         let cxt = leaf::chunk_context(glob)?;
         Ok((glob, cxt))
     }
@@ -343,7 +347,9 @@ impl LateralMemoHost for IleMemoBridge {
         native::upper(
             3,
             cxt,
-            sift_rs_lat_memo_gone as *const () as usize as u64,
+            (sift_rs_lat_memo_gone as *const ())
+                .cast_mut()
+                .cast::<c_void>(),
             glob,
             0,
             0,
@@ -353,13 +359,13 @@ impl LateralMemoHost for IleMemoBridge {
         Ok(())
     }
     fn root_parent(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(fields::planner(root)[0])
+        Ok(fields::planner(root as usize as *const c_void)[0])
     }
     fn bms_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         native::change_bool(a, 3, b, 0)
     }
     fn bms_is_subset(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
-        native::expression_bool(a, 7, b)
+        native::expression_bool(a as usize as *mut c_void, 7, b)
     }
     fn call_superset(
         &mut self,
@@ -370,7 +376,11 @@ impl LateralMemoHost for IleMemoBridge {
         if build_sup == 0 {
             return Ok(0);
         }
-        leaf::build_superset(build_sup, have, sup_arg)
+        leaf::build_superset(
+            build_sup,
+            have as usize as *mut c_void,
+            sup_arg as usize as *mut c_void,
+        )
     }
     fn copy_in_cxt(
         &mut self,
@@ -380,17 +390,17 @@ impl LateralMemoHost for IleMemoBridge {
     ) -> Result<(PgPtr, PgPtr), SiftError> {
         let old = mcxt_switch(u64_ptr(cxt))?;
         let res = (|| -> Result<(PgPtr, PgPtr), SiftError> {
-            let cq = ptr_u64(copy_object(u64_ptr(q))?);
+            let cq = copy_object(u64_ptr(q))?;
             let ca = leaf::copy_bitmap(attrs)?;
-            Ok((cq, ca))
+            Ok((u64_p(cq), ca))
         })();
         let _ = mcxt_switch(old);
         res
     }
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, SiftError> {
         for i in 0..list_len(u64_ptr(functions))? {
-            let fe = fields::range_function(ptr_u64(list_nth(u64_ptr(functions), i)?))[0]
-                as *mut core::ffi::c_void;
+            let fe =
+                fields::range_function((list_nth(u64_ptr(functions), i)?).cast())[0] as *mut c_void;
             if node_tag(fe)? == crate::ile::pg::TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
@@ -407,21 +417,21 @@ impl LateralMemoHost for IleMemoBridge {
     ) -> Result<(bool, LatKeyedPlanSnap), SiftError> {
         let planned = leaf::plan_subquery(root, kq, aliasname)?;
         let fw = native::upper_raw(4, planned, 1, 0, 0, 0, 0, 0)?;
-        let fp = fw[2];
-        let loop_p = if node_tag(u64_ptr(fp))? == TAG_PROJECTION_PATH {
-            native::path_info_raw(fp as *mut _)?[1]
+        let fp = fw[2] as usize as *mut c_void;
+        let loop_p = if node_tag(fp)? == TAG_PROJECTION_PATH {
+            native::path_info_raw(fp)?[1] as usize as *mut c_void
         } else {
             fp
         };
-        if node_tag(u64_ptr(loop_p))? == TAG_NEST_PATH {
-            let lw = native::path_info_raw(loop_p as *mut _)?;
+        if node_tag(loop_p)? == TAG_NEST_PATH {
+            let lw = native::path_info_raw(loop_p)?;
             let run = native::upper_f64(23, lw[5], 0, 0, 0, 0, 0, 0)?;
             if run >= 0.0 {
                 return Ok((
                     true,
                     LatKeyedPlanSnap {
                         planned,
-                        final_path: fp,
+                        final_path: u64_p(fp),
                         outerjoinpath: lw[4],
                         run_cost: run,
                     },
@@ -434,17 +444,17 @@ impl LateralMemoHost for IleMemoBridge {
         path_has_func_scan(u64_ptr(path))
     }
     fn copy_obj(&mut self, node: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(ptr_u64(copy_object(u64_ptr(node))?))
+        Ok(u64_p(copy_object(u64_ptr(node))?))
     }
     fn fence_deferred_keys_on(&mut self, kq_fenced: PgPtr) -> Result<bool, SiftError> {
-        let rt = u64_ptr::<c_void>(pg_fields::rtable(kq_fenced as *const _));
+        let rt = pg_fields::rtable(kq_fenced as *const _).cast::<c_void>();
         if rt.is_null() {
             return Ok(false);
         }
         let krte = list_nth(rt, 0)?;
-        let rw = fields::rte(ptr_u64(krte));
+        let rw = fields::rte((krte).cast());
         if rw[0] == u64::from(RTE_SUBQUERY) {
-            let sub = u64_ptr::<c_void>(pg_fields::subquery(krte.cast()));
+            let sub = pg_fields::subquery(krte.cast());
             return fence_deferred_keys(sub);
         }
         Ok(false)
@@ -467,14 +477,14 @@ pub fn lateral_memo_find_dim_impl(
         memo_find_dim(
             reg,
             &mut h,
-            ptr_u64(root),
-            ptr_u64(dq),
+            u64_p(root),
+            u64_p(dq.cast_mut()),
             ix_oid,
-            ptr_u64(attrs),
+            u64_p(attrs.cast_mut()),
             unread,
             ranked,
-            ptr_u64(build_sup),
-            ptr_u64(sup_arg),
+            u64_p(build_sup.cast_mut()),
+            u64_p(sup_arg),
         )
     })?;
     match res {
@@ -507,18 +517,18 @@ pub fn lateral_memo_put_dim_impl(
     let snap = {
         let p = plan;
         sift_agg_vexpr::lateral_memo::LatDimPlanSnap {
-            sub: ptr_u64(p.sub),
-            subpath: ptr_u64(p.subpath),
+            sub: u64_p(p.sub),
+            subpath: u64_p(p.subpath),
         }
     };
     lat_memo_with_reg(|reg| {
         memo_put_dim(
             reg,
             &mut h,
-            ptr_u64(root),
-            ptr_u64(dq),
+            u64_p(root),
+            u64_p(dq.cast_mut()),
             ix_oid,
-            ptr_u64(attrs),
+            u64_p(attrs.cast_mut()),
             unread,
             ranked,
             ok,
@@ -541,13 +551,13 @@ pub fn lateral_memo_plan_keyed_impl(
         memo_plan_keyed(
             reg,
             &mut h,
-            ptr_u64(root),
-            ptr_u64(kq),
-            ptr_u64(keys),
-            ptr_u64(attrs),
-            ptr_u64(aliasname),
-            ptr_u64(build_sup),
-            ptr_u64(sup_arg),
+            u64_p(root),
+            u64_p(kq),
+            u64_p(keys.cast_mut()),
+            u64_p(attrs.cast_mut()),
+            u64_p(aliasname.cast_mut().cast::<c_void>()),
+            u64_p(build_sup.cast_mut()),
+            u64_p(sup_arg),
         )
     })?;
     let (ok, p) = res;
@@ -570,19 +580,13 @@ pub fn lateral_memo_plan_keyed_impl(
 pub use super::exists_rel::exists_plain_rel_dim_impl;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION};
 fn outer_join_tree(
-    out_from: *mut sift_abi::PgList,
-    out_quals: *mut sift_abi::PgList,
+    out_from: *mut PgList,
+    out_quals: *mut PgList,
 ) -> Result<*mut c_void, SiftError> {
     let oq_node = if out_quals.is_null() {
         ptr::null_mut()
     } else {
         u64_ptr::<c_void>(native_ast::explicit(out_quals.cast())?)
     };
-    native::operand_ptr(
-        19,
-        ptr_u64(out_from),
-        ptr_u64(oq_node),
-        0,
-        core::ptr::null_mut(),
-    )
+    native::operand_ptr(19, out_from, oq_node, 0, ptr::null_mut())
 }

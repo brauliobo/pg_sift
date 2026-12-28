@@ -218,11 +218,7 @@ fn is_decidable<H: JoinHost>(h: &H, rel_ptr: u64) -> Result<bool, H::Error> {
     Ok(reloptkind == RELOPT_KIND_BASEREL || reloptkind == RELOPT_KIND_OTHER_MEMBER_REL)
 }
 
-pub(crate) fn rels_have_index<H: JoinHost>(
-    h: &H,
-    root: u64,
-    relids_bms: u64,
-) -> Result<bool, H::Error> {
+pub fn rels_have_index<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result<bool, H::Error> {
     let ready = h.ext(RELS_EXT_DB_STORE_READY, 0, 0, 0, &[], &[], &mut [])?;
     if ready[0] == 0 || ready[1] == 0 {
         return Ok(false);
@@ -244,7 +240,7 @@ pub(crate) fn rels_have_index<H: JoinHost>(
     Ok(PLAN_RELS.with(|c| relids.overlaps(&c.borrow().owned)))
 }
 
-pub(crate) fn query_touches_sift<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
+pub fn query_touches_sift<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
     let ready = h.ext(RELS_EXT_DB_STORE_READY, 0, 0, 0, &[], &[], &mut [])?;
     if ready[0] == 0 {
         return Ok(false);
@@ -263,7 +259,7 @@ pub(crate) fn query_touches_sift<H: JoinHost>(h: &H, root: u64) -> Result<bool, 
     Ok(PLAN_RELS.with(|c| !c.borrow().touched.is_empty()))
 }
 
-pub(crate) fn child_resno<H: JoinHost>(
+pub fn child_resno<H: JoinHost>(
     h: &H,
     tlist: u64,
     varno: u32,
@@ -283,7 +279,7 @@ pub(crate) fn child_resno<H: JoinHost>(
     Ok(0)
 }
 
-pub(crate) fn target_has<H: JoinHost>(
+pub fn target_has<H: JoinHost>(
     h: &H,
     target_exprs: u64,
     varno: u32,
@@ -360,7 +356,7 @@ where
     }))
 }
 
-pub(crate) fn relids_have_volatile_rte<H: JoinHost>(
+pub fn relids_have_volatile_rte<H: JoinHost>(
     h: &H,
     root: u64,
     relids_bms: u64,
@@ -379,7 +375,7 @@ pub(crate) fn relids_have_volatile_rte<H: JoinHost>(
     })
 }
 
-pub(crate) fn relids_have_volatile_quals<H: JoinHost>(
+pub fn relids_have_volatile_quals<H: JoinHost>(
     h: &H,
     root: u64,
     relids_bms: u64,
@@ -452,7 +448,7 @@ pub(crate) fn join_expr_in_targets<H: JoinHost>(
     expr_vars_in_targets(h, n, ot_exprs, it_exprs, allow_inner)
 }
 
-pub(crate) fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
+pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
     let pi = h.path_info(path)?;
     if pi.tag == PTAG_CUSTOM {
         let info = h.ext(RELS_EXT_BATCH_PATH_INFO, path, 0, 0, &[], &[], &mut [])?;
@@ -494,7 +490,7 @@ pub(crate) fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::E
     Ok(0.0)
 }
 
-pub(crate) fn collect_lateral<H: JoinHost>(
+pub fn collect_lateral<H: JoinHost>(
     h: &H,
     root: u64,
     base_bms: u64,
@@ -532,7 +528,7 @@ pub(crate) fn collect_lateral<H: JoinHost>(
     Ok((h.bms_build(&lat_fns)?, h.bms_build(&lat_non_subq)?))
 }
 
-pub(crate) fn fact_needs_elem<H: JoinHost>(
+pub fn fact_needs_elem<H: JoinHost>(
     h: &H,
     root: u64,
     lat_non_subq_bms: u64,

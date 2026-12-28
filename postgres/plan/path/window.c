@@ -629,11 +629,7 @@ uint64 sift_pg_plan_read_planner_rt_fetch(const void *p0, const void *p1) { retu
 uint64 sift_pg_plan_read_col_def_arrlen_head(const void *p0, const void *p1) { return sift_col_def_arrlen_head(&((const SiftColSchema *) p0)->cols[(uintptr_t) p1]); }
 uint64 sift_pg_plan_read_keymap_type(const void *p0, const void *p1) { return (uint64) sift_keymap_type(TupleDescAttr(RelationGetDescr((Relation) p0), (int) (uintptr_t) p1 - 1)->atttypid); }
 uint64 sift_pg_plan_read_maxalign(void) { return (uint64) (MAXALIGN(sizeof(SiftJoinParDsm))); }
-uint64 sift_pg_plan_read_sizeof(void) { return (uint64) (sizeof(SiftAggLeaves)); }
 uint64 sift_pg_plan_read_offsetof(void) { return (uint64) (offsetof(SiftAggFuseCohort, arms)); }
-uint64 sift_pg_plan_read_sizeof_1_17(void) { return (uint64) (sizeof(SiftCcPolicy)); }
-uint64 sift_pg_plan_read_sizeof_1_18(void) { return (uint64) (sizeof(SiftStarDim)); }
-uint64 sift_pg_plan_read_sizeof_1_19(void) { return (uint64) (sizeof(SiftDateBin)); }
 uint64 sift_pg_plan_read_row_marks(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	const Query *q = p0;

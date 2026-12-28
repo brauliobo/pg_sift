@@ -7,7 +7,9 @@ use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
-    cur_mcxt, leaf_q, list_len, list_nth, node_kind, sift_pg_planner_config, sift_plan_disabled_rs,
+    aggref_fields, cur_mcxt, list_len, list_nth, node_kind, plan_fields, planned_statement_fields,
+    query_fields, range_table_fields, sift_pg_planner_config, sift_plan_disabled_rs,
+    target_entry_fields,
 };
 pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION_WORD as RTE_RELATION};
 use crate::plan::cte::exports::{
@@ -19,11 +21,14 @@ use crate::plan::cte::trial::{
 };
 use crate::plan::ir::builder::{sift_rs_catalog_drop, sift_rs_query_ir_drop};
 use crate::plan::ir::extract::sift_pg_extract_query_ir;
+use crate::plan::join::pg::u64_p;
 use crate::plan::pb::exports::card::cte_runs_agg_scan;
 use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
 use crate::plan::scope::route_plan::sift_agg_scope_planned;
 use core::ffi::{c_int, c_void};
+use core::mem;
 use core::ptr;
+use sift_abi::PgList;
 use sift_host::SiftError;
 pub const SIFT_HOOK_PLANNER_TOP: u8 = 0;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
@@ -90,7 +95,7 @@ pub struct CCteWalk {
 }
 impl CCteWalk {
     fn with_memo(memo: *mut CScanMemo) -> Self {
-        let mut w: Self = unsafe { core::mem::zeroed() };
+        let mut w: Self = unsafe { mem::zeroed() };
         w.memo = memo;
         w
     }
@@ -190,7 +195,7 @@ pub fn plan_kept_dimensions(
         let mut best = ptr::null_mut();
         if !kept.is_null() {
             let mut qi = [0u64; 8];
-            let _ = leaf_q(4, parse, qi.as_mut_ptr().cast(), 0);
+            let _ = query_fields(parse, qi.as_mut_ptr().cast());
             let agg_scope = (qi[1] & 65536) != 0;
             best = cte_plan_dim_alt(
                 pctx,
@@ -243,15 +248,15 @@ pub fn notify_cte_driver_feed(
         if drv.is_null() || step.done || stmt.is_null() {
             return;
         }
-        let mut si = [0u64; 3];
-        let _ = leaf_q(5, stmt, si.as_mut_ptr().cast(), 4);
-        let plan_tree = si[0] as usize as *const c_void;
+        let mut si = [ptr::null_mut::<c_void>(); 3];
+        let _ = planned_statement_fields(stmt, si.as_mut_ptr().cast());
+        let plan_tree = si[0].cast_const();
         if plan_tree.is_null() {
             return;
         }
         let (dis, total) = sift_plan_disabled_rs(plan_tree);
         let mut pi = [0u64; 10];
-        let _ = leaf_q(5, plan_tree, pi.as_mut_ptr().cast(), 0);
+        let _ = plan_fields(plan_tree, pi.as_mut_ptr().cast());
         let summ = SiftRsPlannedStmtSummary {
             cost: SiftRsPathCost {
                 disabled_nodes: dis,
@@ -266,13 +271,13 @@ pub fn notify_cte_driver_feed(
         let _ = sift_rs_cte_driver_feed(drv, &summ, step);
     }
 }
-pub fn single_plain_rel_rte(rtable: *const sift_abi::PgList) -> Option<(u32, bool)> {
+pub fn single_plain_rel_rte(rtable: *const PgList) -> Option<(u32, bool)> {
     let n = list_len(rtable.cast());
     let mut only: Option<(u32, bool)> = None;
     for i in 0..n {
         let rte = list_nth(rtable.cast(), i);
         let mut ri = [0u64; 7];
-        let _ = leaf_q(4, rte, ri.as_mut_ptr().cast(), 1);
+        let _ = range_table_fields(rte, ri.as_mut_ptr().cast());
         if (ri[2] & 32) != 0 {
             continue;
         }
@@ -283,23 +288,23 @@ pub fn single_plain_rel_rte(rtable: *const sift_abi::PgList) -> Option<(u32, boo
     }
     only
 }
-pub fn query_has_lateral_rte(rtable: *const sift_abi::PgList) -> bool {
+pub fn query_has_lateral_rte(rtable: *const PgList) -> bool {
     let n = list_len(rtable.cast());
     for i in 0..n {
         let mut ri = [0u64; 7];
-        let _ = leaf_q(4, list_nth(rtable.cast(), i), ri.as_mut_ptr().cast(), 1);
+        let _ = range_table_fields(list_nth(rtable.cast(), i), ri.as_mut_ptr().cast());
         if (ri[2] & 1) != 0 {
             return true;
         }
     }
     false
 }
-pub fn tlist_has_func_expr(tlist: *const sift_abi::PgList) -> bool {
+pub fn tlist_has_func_expr(tlist: *const PgList) -> bool {
     let n = list_len(tlist.cast());
     for i in 0..n {
-        let mut ti = [0u64; 5];
-        let _ = leaf_q(4, list_nth(tlist.cast(), i), ti.as_mut_ptr().cast(), 2);
-        let k = node_kind(ti[0] as usize as *const c_void);
+        let mut ti = [ptr::null_mut::<c_void>(); 5];
+        let _ = target_entry_fields(list_nth(tlist.cast(), i), ti.as_mut_ptr().cast());
+        let k = node_kind(ti[0]);
         if !matches!(k, 1 | 2 | 9) {
             return true;
         }
@@ -311,10 +316,10 @@ pub fn plan_statement_impl(
     pctx: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut qi = [0u64; 8];
-        let _ = leaf_q(4, parse, qi.as_mut_ptr().cast(), 0);
-        let cmd = qi[0];
-        let fl = qi[1];
+        let mut qi = [ptr::null_mut::<PgList>(); 8];
+        let _ = query_fields(parse, qi.as_mut_ptr().cast());
+        let cmd = (qi[0]) as usize as u64;
+        let fl = (qi[1]) as usize as u64;
         let enable_agg = (fl & 32768) != 0;
         let agg_scope = (fl & 65536) != 0;
         let agg_force = (fl & 131072) != 0;
@@ -323,36 +328,37 @@ pub fn plan_statement_impl(
         }
         let flat_mask = 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512;
         if cmd == CMD_SELECT && (fl & flat_mask) == 0 {
-            let rtable = qi[2] as usize as *const sift_abi::PgList;
-            let tlist = qi[3] as usize as *const sift_abi::PgList;
+            let rtable = qi[2].cast_const();
+            let tlist = qi[3].cast_const();
             if let Some((relid, has_sec)) = single_plain_rel_rte(rtable) {
                 if !has_sec {
                     let mut may_factor = false;
                     if (fl & 1024) != 0 {
                         let n = list_len(tlist.cast());
                         'outer: for i in 0..n {
-                            let mut ti = [0u64; 5];
-                            let _ = leaf_q(4, list_nth(tlist.cast(), i), ti.as_mut_ptr().cast(), 2);
-                            let expr = ti[0] as usize as *const c_void;
+                            let mut ti = [ptr::null_mut::<c_void>(); 5];
+                            let _ = target_entry_fields(
+                                list_nth(tlist.cast(), i),
+                                ti.as_mut_ptr().cast(),
+                            );
+                            let expr = ti[0].cast_const();
                             let k = node_kind(expr);
                             if k == 9 {
-                                let mut ai = [0u64; 5];
-                                let _ = leaf_q(2, expr, ai.as_mut_ptr().cast(), 7);
-                                if ai[0] != 0 {
+                                let mut ai = [ptr::null_mut::<PgList>(); 5];
+                                let _ = aggref_fields(expr, ai.as_mut_ptr().cast());
+                                if !ai[0].is_null() {
                                     may_factor = true;
                                     break;
                                 }
-                                let aargs = ai[1] as usize as *const sift_abi::PgList;
+                                let aargs = ai[1].cast_const();
                                 let na = list_len(aargs.cast());
                                 for j in 0..na {
-                                    let mut ati = [0u64; 5];
-                                    let _ = leaf_q(
-                                        4,
+                                    let mut ati = [ptr::null_mut::<c_void>(); 5];
+                                    let _ = target_entry_fields(
                                         list_nth(aargs.cast(), j),
                                         ati.as_mut_ptr().cast(),
-                                        2,
                                     );
-                                    if node_kind(ati[0] as usize as *const c_void) == 4 {
+                                    if node_kind(ati[0]) == 4 {
                                         may_factor = true;
                                         break 'outer;
                                     }
@@ -438,10 +444,7 @@ pub fn plan_statement_impl(
                 }
             }
             if cmd == CMD_SELECT {
-                if has_cte
-                    || (fl & 8) != 0
-                    || query_has_lateral_rte(qi[2] as usize as *const sift_abi::PgList)
-                {
+                if has_cte || (fl & 8) != 0 || query_has_lateral_rte(qi[2]) {
                     let mut a = planner::AggDropUnusedLaterals::default();
                     a.arg0 = parse;
                     a.execute()?;
@@ -640,7 +643,7 @@ pub fn plan_statement_impl(
                         arg6: (&raw mut plain).cast(),
                         arg8: (&raw mut plain_cx).cast(),
                         arg9: (&raw mut best_cx).cast(),
-                        value0: postgres as usize as u64,
+                        value0: u64_p(postgres),
                         ..Default::default()
                     };
                     ca.execute()?;
@@ -663,7 +666,7 @@ pub fn plan_statement_impl(
                         arg6: caller.cast(),
                         arg7: best,
                         arg9: best_cx.cast(),
-                        value0: plain as usize as u64,
+                        value0: u64_p(plain),
                         ..Default::default()
                     };
                     la.execute()?;

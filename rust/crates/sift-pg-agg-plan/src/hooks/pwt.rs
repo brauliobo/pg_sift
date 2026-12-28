@@ -168,7 +168,7 @@ pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_radix::sift_par_worker_attach
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_scope::{
     sift_agg_par_run, sift_agg_par_shareable, sift_agg_scope_member_key,
 };
-pub use sift_pg_agg_exec::compat::agg_pwt_ffi::pg_leaves::{fast, mcxt_switch};
+pub use sift_pg_agg_exec::compat::agg_pwt_ffi::pg_leaves::{mcxt_chunk_cx, mcxt_switch};
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::topn_plan::{
     sift_agg_topn_bound, sift_agg_topn_desc, sift_agg_topn_explain,
 };

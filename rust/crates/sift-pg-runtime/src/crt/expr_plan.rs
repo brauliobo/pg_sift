@@ -1,25 +1,15 @@
 use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
 use super::host_cb::{pg_children, pg_node_list};
 use core::ffi::c_int;
+use core::ffi::c_void;
 use sift_col_am::expr_plan::{
     ExprPlanHost, run_cache_ok, run_case_count_pred, run_coal_plan_init, run_collect_vars,
     run_leader_only, run_pgexpr_exec, run_plan_ok, run_strip_zero_interval,
 };
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::s1::host::{S1Io, s1_ast};
+use sift_pg_agg_plan::plan::s1::ast;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 struct PgExprPlanHost;
-impl PgExprPlanHost {
-    fn leaf(sub: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
-        let mut io = S1Io {
-            a: [a, b, 0, 0, 0, 0],
-            i: [i64::from(sub), c, 0, 0],
-            f: [0.0; 4],
-            out: [0; 4],
-        };
-        s1_ast(16, &mut io)
-    }
-}
 impl ExprPlanHost for PgExprPlanHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
         Ok(native_ast::tag(n as *const _))
@@ -97,92 +87,95 @@ impl ExprPlanHost for PgExprPlanHost {
         ))
     }
     fn relabel_info(&self, rl: u64) -> Result<(u64, u32), SiftError> {
-        Ok((Self::leaf(1, rl, 0, 0)?, Self::leaf(1, rl, 0, 1)? as u32))
+        Ok((
+            ast::relabel_argument(rl as usize as *mut c_void)?,
+            ast::relabel_type(rl as usize as *mut c_void)? as u32,
+        ))
     }
     fn is_zero_interval(&self, c: u64) -> Result<bool, SiftError> {
-        Ok(Self::leaf(2, c, 0, 0)? != 0)
+        Ok(ast::interval_constant(c as usize as *mut c_void)? != 0)
     }
     fn volatile_or_srf(&self, n: u64) -> Result<bool, SiftError> {
-        Ok(Self::leaf(3, n, 0, 0)? != 0)
+        Ok(ast::volatile(n as usize as *mut c_void)? != 0)
     }
     fn initplan_ok(&self, root: u64, p: u64) -> Result<bool, SiftError> {
-        Ok(Self::leaf(4, root, p, 0)? != 0)
+        Ok(ast::plan_init_is_simple(root as usize as *mut c_void, p as usize as *mut c_void)? != 0)
     }
     fn lut_subplan_ok(&self, root: u64, sp: u64) -> Result<bool, SiftError> {
-        Ok(Self::leaf(4, root, sp, 1)? != 0)
+        Ok(
+            ast::subplan_init_is_simple(root as usize as *mut c_void, sp as usize as *mut c_void)?
+                != 0,
+        )
     }
     fn subplan_param_ids(&self, sp: u64) -> Result<Vec<i32>, SiftError> {
-        let n = Self::leaf(5, sp, 0, -1)? as usize;
+        let n = ast::subplan_param_count(sp as usize as *mut c_void)? as usize;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            out.push(Self::leaf(5, sp, 0, i as i64)? as i32);
+            out.push(ast::subplan_param(sp as usize as *mut c_void, i as i64)? as i32);
         }
         Ok(out)
     }
     fn subplan_cache_ok(&self, ps: u64, sp: u64) -> Result<bool, SiftError> {
-        Ok(Self::leaf(6, ps, sp, 0)? != 0)
+        Ok(
+            ast::init_expression_state(ps as usize as *mut c_void, sp as usize as *mut c_void)?
+                != 0,
+        )
     }
     fn coal_const_val(&self, c: u64, detoast_text: bool) -> Result<u64, SiftError> {
-        Self::leaf(7, c, u64::from(detoast_text), 0)
+        Ok(ast::constant_text(
+            c as usize as *mut c_void,
+            u64::from(detoast_text),
+        )?)
     }
     fn is_parallel_safe(&self, root: u64, n: u64) -> Result<bool, SiftError> {
-        Ok(Self::leaf(8, root, n, 0)? != 0)
+        Ok(ast::is_parallel_safe(root as usize as *mut c_void, n as usize as *mut c_void)? != 0)
     }
 }
-pub unsafe fn expr_plan_run(
-    mode: c_int,
-    a: u64,
-    b: u64,
-    c: u64,
-    flag: bool,
-    pgx: *mut CSiftAggPgExpr,
-) -> Result<(u64, u64, bool), SiftError> {
-    let host = PgExprPlanHost;
-    let (mut r_u64, mut r_u64_b, mut r_bool) = (0u64, 0u64, false);
-    match mode {
-        1 => r_bool = run_pgexpr_exec(&host, a)?,
-        2 => {
-            if let Some((pred, res)) = run_case_count_pred(&host, a, flag)? {
-                r_u64 = pred;
-                r_u64_b = res;
-            }
-        }
-        3 => r_u64 = run_strip_zero_interval(&host, a)?,
-        4 => r_bool = run_plan_ok(&host, a, b, flag)?,
-        5 => {
-            let (vars, ok) = run_collect_vars(&host, a, b as u32, c as u32)?;
-            let mut copied = Vec::with_capacity(vars.len());
-            for v in vars {
-                copied.push(native_ast::copy(v as *const _)?);
-            }
-            r_u64 = if copied.is_empty() {
-                0
-            } else {
-                pg_node_list(&copied, false)?
-            };
-            r_bool = ok;
-        }
-        6 => r_bool = run_leader_only(&host, a, b)?,
-        7 => {
-            let x = unsafe { &mut *pgx };
-            let nin = (x.nin.max(0) as usize).min(x.inputs.len());
-            let in_types: Vec<(u32, i32)> =
-                x.inputs[..nin].iter().map(|i| (i.typid, i.scale)).collect();
-            let plan = run_coal_plan_init(&host, a, &in_types, x.eval_byval)?;
-            x.coal.active = plan.active;
-            x.coal.all_simple = plan.all_simple;
-            x.coal.nargs = plan.args.len() as c_int;
-            for (idx, ca) in plan.args.iter().enumerate() {
-                x.coal.arg[idx] = CSiftCoalesceArg {
-                    is_const: ca.is_const,
-                    constisnull: ca.const_isnull,
-                    in_idx: ca.in_idx,
-                    constval: ca.const_val as usize,
-                };
-            }
-        }
-        8 => r_bool = run_cache_ok(&host, a, b)?,
-        _ => {}
+pub fn expr_executable(expr: u64) -> Result<bool, SiftError> {
+    run_pgexpr_exec(&PgExprPlanHost, expr)
+}
+pub fn expr_case_count_pred(expr: u64, nullable: bool) -> Result<Option<(u64, u64)>, SiftError> {
+    run_case_count_pred(&PgExprPlanHost, expr, nullable)
+}
+pub fn expr_strip_zero_interval(expr: u64) -> Result<u64, SiftError> {
+    run_strip_zero_interval(&PgExprPlanHost, expr)
+}
+pub fn expr_plan_ok(root: u64, expr: u64, quals: bool) -> Result<bool, SiftError> {
+    run_plan_ok(&PgExprPlanHost, root, expr, quals)
+}
+pub fn expr_collect_vars(expr: u64, relid: u32, elem_relid: u32) -> Result<(u64, bool), SiftError> {
+    let (vars, ok) = run_collect_vars(&PgExprPlanHost, expr, relid, elem_relid)?;
+    let mut copied = Vec::with_capacity(vars.len());
+    for v in vars {
+        copied.push(native_ast::copy(v as *const _)?);
     }
-    Ok((r_u64, r_u64_b, r_bool))
+    let list = if copied.is_empty() {
+        0
+    } else {
+        pg_node_list(&copied, false)?
+    };
+    Ok((list, ok))
+}
+pub fn expr_leader_only(root: u64, node: u64) -> Result<bool, SiftError> {
+    run_leader_only(&PgExprPlanHost, root, node)
+}
+pub fn expr_plan_coalesce(expr: u64, x: &mut CSiftAggPgExpr) -> Result<(), SiftError> {
+    let nin = (x.nin.max(0) as usize).min(x.inputs.len());
+    let in_types: Vec<(u32, i32)> = x.inputs[..nin].iter().map(|i| (i.typid, i.scale)).collect();
+    let plan = run_coal_plan_init(&PgExprPlanHost, expr, &in_types, x.eval_byval)?;
+    x.coal.active = plan.active;
+    x.coal.all_simple = plan.all_simple;
+    x.coal.nargs = plan.args.len() as c_int;
+    for (arg, ca) in x.coal.arg.iter_mut().zip(&plan.args) {
+        *arg = CSiftCoalesceArg {
+            is_const: ca.is_const,
+            constisnull: ca.const_isnull,
+            in_idx: ca.in_idx,
+            constval: ca.const_val as usize,
+        };
+    }
+    Ok(())
+}
+pub fn expr_cache_ok(plan_state: u64, expr: u64) -> Result<bool, SiftError> {
+    run_cache_ok(&PgExprPlanHost, plan_state, expr)
 }

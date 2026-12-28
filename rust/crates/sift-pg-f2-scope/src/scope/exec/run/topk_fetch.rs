@@ -244,7 +244,7 @@ pub unsafe fn topk_run(
                         let (_, _, atype, _, _) = slot_col(slot.cast(), att, err)?;
                         let sc_val = (*cols.add(leaves[at] as usize)).scale as i32;
                         let cd = cell_datum(sc_val, atype, cc, err)?;
-                        btree_eq_col(&mut bctx, cd, slot, att, err)
+                        btree_eq_col(cd, slot, att, err)
                     };
                     ok = hit;
                     if ok {

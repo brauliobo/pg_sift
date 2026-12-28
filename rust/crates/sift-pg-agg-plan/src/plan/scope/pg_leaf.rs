@@ -1,6 +1,9 @@
 use crate::guard::run_ffi;
 use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg::cat::tail;
+use crate::plan::scope::pg::exec;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_vec::scope_plan::ScopeHost;
@@ -26,20 +29,6 @@ pub unsafe fn scope_pg_call<R: Copy>(default: R, f: impl FnOnce() -> Result<R, S
     ret
 }
 
-#[inline]
-pub fn cat(op: u32, a: u64, b: u64, c: i32, args: &[u64]) -> Result<[u64; 4], SiftError> {
-    let mut buf = [0u64; 9];
-    let n = args.len().min(buf.len());
-    buf[..n].copy_from_slice(&args[..n]);
-    crate::plan::scope::pg::cat::cat_ap(op, a, b, c, &buf)
-}
-#[inline]
-pub fn exec(op: u32, a: u64, b: u64, c: i32, args: &[u64]) -> Result<[u64; 4], SiftError> {
-    let mut buf = [0u64; 16];
-    let n = args.len().min(buf.len());
-    buf[..n].copy_from_slice(&args[..n]);
-    crate::plan::scope::pg::exec::exec_ap(op, a, b, c, &buf)
-}
 pub type PgScopeExtFn<'a> =
     &'a dyn Fn(u32, u64, u64, i32, &[u64], &[i32], &mut [u8]) -> Result<[u64; 4], SiftError>;
 pub struct PgScopeHost<'a> {
@@ -185,10 +174,6 @@ macro_rules! scope_access {
         fn equivalence(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error> {
             scope_pg::equivalence(a, c)
         }
-        #[inline]
-        fn plan_fields(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-            scope_pg::plan_fields(a, b, c)
-        }
     };
 }
 impl ScopeHost for PgScopeHost<'_> {
@@ -262,8 +247,8 @@ pub use scope_pg::{
     list_nth_oid,
 };
 #[inline]
-pub fn expr_eq(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(scope_pg::expression(a, b, 1)?[0] != 0)
+pub fn expr_eq(a: *mut c_void, b: *mut c_void) -> Result<bool, SiftError> {
+    Ok(scope_pg::expression((a) as usize as u64, (b) as usize as u64, 1)?[0] != 0)
 }
 #[inline]
 pub fn copy_obj(a: u64) -> Result<u64, SiftError> {
@@ -275,29 +260,29 @@ pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
     Ok((r[0] as u32, r[1] as i64 as i32, r[2] as u32))
 }
 #[inline]
-pub fn rte_fetch(root: u64, rti: u32) -> Result<u64, SiftError> {
-    Ok(crate::plan::host::pg::planner_rte(root as *mut _, u64::from(rti))? as u64)
+pub fn rte_fetch(root: *mut c_void, rti: u32) -> Result<*mut c_void, SiftError> {
+    Ok(crate::plan::host::pg::planner_rte(root, u64::from(rti))?)
 }
 #[inline]
-pub fn rel_at(root: u64, rti: i32) -> Result<u64, SiftError> {
-    Ok(scope_pg::relation(root, 100 + rti)?[0])
+pub fn rel_at(root: *mut c_void, rti: i32) -> Result<*mut c_void, SiftError> {
+    Ok(scope_pg::relation((root) as usize as u64, 100 + rti)?[0] as usize as *mut c_void)
 }
 #[inline]
 pub fn guc_snapshot() -> Result<(u64, i32, i32, usize), SiftError> {
-    let r = exec(1, 0, 0, 0, &[])?;
-    Ok((r[0], r[1] as i64 as i32, r[2] as i64 as i32, r[3] as usize))
+    let r = exec::planner_limits()?;
+    Ok((r.0, r.1 as i64 as i32, r.2 as i64 as i32, r.3 as usize))
 }
 #[inline]
 pub fn cost_snapshot() -> Result<(f64, f64, f64, f64, f64, f64), SiftError> {
-    let a = exec(1, 0, 1, 0, &[])?;
-    let b = exec(1, 0, 2, 0, &[])?;
+    let a = exec::scan_costs()?;
+    let b = exec::setup_costs()?;
     Ok((
-        f64::from_bits(a[0]),
-        f64::from_bits(a[1]),
-        f64::from_bits(a[2]),
-        f64::from_bits(a[3]),
-        f64::from_bits(b[0]),
-        f64::from_bits(b[1]),
+        f64::from_bits(a.0),
+        f64::from_bits(a.1),
+        f64::from_bits(a.2),
+        f64::from_bits(a.3),
+        f64::from_bits(b.0),
+        f64::from_bits(b.1),
     ))
 }
 #[inline]
@@ -305,7 +290,7 @@ pub fn cstr_to_pg(s: &str) -> Result<*mut c_char, SiftError> {
     let mut bytes = Vec::with_capacity(s.len() + 1);
     bytes.extend_from_slice(s.as_bytes());
     bytes.push(0);
-    Ok(u2p(cat(1, p2u(bytes.as_ptr()), 9, 0, &[])?[0]))
+    Ok(crate::plan::host::pg::duplicate(bytes.as_ptr().cast_mut().cast())?.cast())
 }
 #[inline]
 pub fn collect_rtis(bms: u64) -> Result<Vec<i32>, SiftError> {
@@ -319,15 +304,15 @@ pub fn collect_rtis(bms: u64) -> Result<Vec<i32>, SiftError> {
 }
 #[inline]
 pub fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
-    let bytes = n.max(1) * core::mem::size_of::<T>();
-    let cur = exec(1, 0, 0, 1, &[])?[0];
-    let p = exec(1, cur, if zero { 5 } else { 4 }, 1, &[bytes as u64])?[0];
-    Ok(u2p(p))
+    let bytes = n.max(1) * mem::size_of::<T>();
+    let cur = exec::current_context()?;
+    let p = exec::allocate(cur, bytes as u64, zero)?;
+    Ok(p.cast())
 }
 #[inline]
-pub fn pg_free(ptr: u64) -> Result<(), SiftError> {
-    if ptr != 0 {
-        let _ = cat(1, ptr, 12, 0, &[])?;
+pub fn pg_free(ptr: *mut c_void) -> Result<(), SiftError> {
+    if !ptr.is_null() {
+        crate::plan::host::pg::free(ptr)?;
     }
     Ok(())
 }
@@ -339,39 +324,42 @@ pub fn make_time_const(ty: u32, v: i64) -> Result<u64, SiftError> {
     } else {
         v as u64
     };
-    Ok(cat(1, u64::from(ty), 1, 0, &[0, len, datum, 0, 1, u64::MAX])?[0])
+    Ok(
+        crate::plan::host::pg::make_const(u64::from(ty), -1, 0, len as i64, datum, 0, 1)? as usize
+            as u64,
+    )
 }
 pub fn text_datum_to_string(d: u64) -> Result<String, SiftError> {
-    let ptr = cat(4, d, 0, 0, &[])?[0];
-    let s = unsafe { crate::guard::cstr_or_empty(u2p::<c_char>(ptr)) }.to_owned();
+    let ptr = tail::text_to_cstring(d)?;
+    let s = unsafe { crate::guard::cstr_or_empty(ptr.cast::<c_char>()) }.to_owned();
     pg_free(ptr)?;
     Ok(s)
 }
 #[inline]
 pub fn table_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
-    Ok(u2p(cat(3, u64::from(oid), 0, 0, &[lock])?[0]))
+    Ok(crate::plan::host::pg::table_open(u64::from(oid), lock as i64)?.cast())
 }
 #[inline]
 pub fn table_close(rel: *mut c_void, lock: u64) -> Result<(), SiftError> {
     if !rel.is_null() {
-        let _ = cat(3, p2u(rel), 6, 0, &[lock])?;
+        crate::plan::host::pg::table_close(rel, lock as i64)?;
     }
     Ok(())
 }
 #[inline]
 pub fn index_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
-    Ok(u2p(cat(3, u64::from(oid), 1, 0, &[lock])?[0]))
+    Ok(crate::plan::host::pg::index_open(u64::from(oid), lock as i64)?.cast())
 }
 #[inline]
 pub fn index_close(rel: *mut c_void, lock: u64) -> Result<(), SiftError> {
     if !rel.is_null() {
-        let _ = cat(3, p2u(rel), 7, 0, &[lock])?;
+        crate::plan::host::pg::index_close(rel, lock as i64)?;
     }
     Ok(())
 }
 #[inline]
 pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
-    Ok(cat(3, u64::from(relid), 2, 1, &[attno as i64 as u64])?[0] as u32)
+    Ok(tail::attribute_type_of(u64::from(relid), attno as i64 as u64)? as u32)
 }
 pub fn extract_plain_var_op2(
     op_node: u64,
@@ -409,21 +397,20 @@ pub fn init_aux_scope_plan(
 ) -> Result<crate::plan::abi::scope::CScopePlan, SiftError> {
     unsafe {
         let semi = &*tc.semi;
-        let mut p: crate::plan::abi::scope::CScopePlan =
-            core::mem::MaybeUninit::zeroed().assume_init();
+        let mut p: crate::plan::abi::scope::CScopePlan = mem::MaybeUninit::zeroed().assume_init();
         p.scope = tc.scope;
         p.root = tc.root;
-        p.fact = u2p(rel_at(p2u(tc.root), fact_rti)?);
-        p.pairs = u2p(rel_at(p2u(tc.root), pairs_rti)?);
+        p.fact = rel_at(tc.root.cast(), fact_rti)?;
+        p.pairs = rel_at(tc.root.cast(), pairs_rti)?;
         p.outer = is_outer;
         p.folded = semi.folded;
         p.folded_member_att = semi.folded_att;
         Ok(p)
     }
 }
-pub fn make_text_const_cstr(key_ptr: *const c_char, coll: u64) -> Result<u64, SiftError> {
-    let kd = cat(4, p2u(key_ptr), 1, 0, &[])?[0];
-    Ok(cat(1, 25, 1, 0, &[coll, u64::MAX, kd, 0, 0, u64::MAX])?[0])
+pub fn make_text_const_cstr(key_ptr: *const c_char, coll: u64) -> Result<*mut c_void, SiftError> {
+    let kd = tail::cstring_to_text(key_ptr.cast_mut().cast::<c_void>())?;
+    crate::plan::host::pg::make_const(25, -1, coll, -1, kd, 0, 0)
 }
 pub unsafe fn walk_plan_outs(
     p: *mut crate::plan::abi::scope::CScopePlan,

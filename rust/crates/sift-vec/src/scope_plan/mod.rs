@@ -45,7 +45,6 @@ pub trait ScopeHost {
     fn range_table(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
     fn relation(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
     fn equivalence(&self, a: u64, c: i32) -> Result<[u64; 4], Self::Error>;
-    fn plan_fields(&self, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
 
     #[allow(clippy::too_many_arguments)]
     fn ext(
@@ -292,10 +291,6 @@ pub trait ScopeHostExt: ScopeHost {
 
     fn sec(&self, ec: u64, which: i32) -> Result<[u64; 4], Self::Error> {
         self.equivalence(ec, which)
-    }
-
-    fn splan(&self, p: u64, a: u64, which: i32) -> Result<[u64; 4], Self::Error> {
-        self.plan_fields(p, a, which)
     }
 
     fn ext0(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {

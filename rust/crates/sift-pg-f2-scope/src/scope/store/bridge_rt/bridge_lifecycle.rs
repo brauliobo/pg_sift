@@ -136,7 +136,7 @@ pub(super) unsafe fn bridge_cov_lookup_cb(
         );
         *found_out = found;
         if found {
-            crate::scope::store::rt::sift_pg_w6b_note_stat(9, 1, 0, core::ptr::null());
+            crate::scope::store::rt::record_lineage_replay(1);
             for i in 0..nold as usize {
                 *old_gens.add(i) = inputs[i].part_gen;
                 *old_rows.add(i) = inputs[i].nrows.saturating_sub(inputs[i].ndead);

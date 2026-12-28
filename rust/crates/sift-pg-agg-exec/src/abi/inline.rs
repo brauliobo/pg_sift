@@ -1,8 +1,10 @@
 use crate::abi::agg::{CAggAcc, CSiftHugeBytes};
 use crate::abi::par::{PWT_TAG_RELABEL, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, ereport_err, fast, float_overflow_error, node_fields,
-    node_tag, p_u64, pg_op, pwt_pg_entry, repalloc, repalloc_huge, u64_p,
+    MemoryContextAlloc, PG_MAX_ALLOC_SIZE, ereport_err, fast_budget_close, fast_budget_join,
+    fast_budget_leave, fast_disabled, float_overflow_error, node_fields, node_tag, p_u64, pg_op,
+    pwt_pg_entry, repalloc, repalloc_huge, u64_p,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
@@ -75,19 +77,19 @@ pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> u
 }
 #[inline]
 pub fn sift_par_budget_join(b: *mut c_void, gen_v: u32) -> bool {
-    fast(20, p_u64(b), 1, u64::from(gen_v)) != 0
+    fast_budget_join(opaque(b), u64::from(gen_v)) != 0
 }
 #[inline]
 pub fn sift_par_budget_leave(b: *mut c_void, gen_v: u32) -> bool {
-    fast(20, p_u64(b), 2, u64::from(gen_v)) != 0
+    fast_budget_leave(opaque(b), u64::from(gen_v)) != 0
 }
 #[inline]
 pub fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
-    fast(20, p_u64(b), 3, u64::from(consumers)) != 0
+    fast_budget_close(opaque(b), u64::from(consumers)) != 0
 }
 #[inline]
 pub fn sift_path_disabled(p: *const c_void) -> bool {
-    fast(11, p_u64(p), 1, 0) != 0
+    fast_disabled(opaque(p)) != 0
 }
 #[inline]
 pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {

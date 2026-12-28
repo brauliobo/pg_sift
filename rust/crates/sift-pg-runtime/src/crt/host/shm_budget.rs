@@ -1,4 +1,7 @@
 use crate::abi::sift_types::CAdmitLedger;
+use crate::crt::host::leaf::q;
+use crate::crt::host::leaf::queries;
+use crate::crt::host::pg_syms;
 use crate::crt::host::set_invariant;
 use crate::runtime::shm_budget::{
     sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat,
@@ -50,7 +53,7 @@ sift_pg_base::pg_backend_local! {
 }
 #[inline]
 fn ledger_get() -> *mut CAdmitLedger {
-    (crate::crt::host::leaf::queries::shm_ledger_get() as usize as *mut core::ffi::c_void).cast()
+    queries::shm_ledger_get().cast()
 }
 #[inline]
 fn ensure_exit_hook() {
@@ -64,7 +67,7 @@ fn ensure_exit_hook() {
         }
     });
     if let Some(g) = need {
-        crate::crt::host::leaf::queries::shm_ensure_exit(i64::from(g));
+        queries::shm_ensure_exit(i64::from(g));
     }
 }
 #[unsafe(no_mangle)]
@@ -82,7 +85,7 @@ pub extern "C" fn sift_shm_exit_after_connect() {
         }
     });
     if let Some(g) = next {
-        crate::crt::host::leaf::queries::shm_exit_after_conn(i64::from(g));
+        queries::shm_exit_after_conn(i64::from(g));
     }
 }
 fn register_exit_cb(
@@ -230,7 +233,7 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_shm_budget as sift_shm_budget_define_gucs;
 pub extern "C" fn sift_shm_server_memory_limit() -> usize {
-    let kb = unsafe { crate::crt::host::pg_syms::sift_max_server_memory_usage };
+    let kb = unsafe { pg_syms::sift_max_server_memory_usage };
     sift_rs_admit_limit_bytes(kb)
 }
 pub extern "C" fn sift_shm_server_memory_used() -> usize {
@@ -272,10 +275,10 @@ fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {
         });
         if need_reg {
             sift_shm_register_before_exit(return_credits_exit_cb, 1);
-            crate::crt::host::leaf::queries::shm_budget_reg_xact();
+            queries::shm_budget_reg_xact();
         }
         crate::crt::host::runtime::sift_r3_host_xact_touch();
-        crate::crt::host::leaf::q::phase_visit(29); // take_bytes_visits
+        q::phase_visit(29); // take_bytes_visits
         sift_rs_admit_take_bytes(
             (&raw const (*l).committed).cast_mut().cast(),
             (&raw const (*l).admit_spills).cast_mut().cast(),

@@ -1,6 +1,12 @@
 use super::*;
+use crate::plan::host::client::fd_batch;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
 use crate::plan::host::client::field_pointer;
-use crate::plan::host::inlines::read_fields;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::PgList;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OpFuncInfo {
     pub args: *mut c_void,
@@ -12,44 +18,36 @@ pub struct OpFuncInfo {
 pub fn op_func_info(p0: *mut c_void) -> OpFuncInfo {
     let t = node_tags(p0, false).1;
     if t == 9 {
-        read_fields!(
+        let args = fd_ptr(p0, FD_OPEXPR_ARGS);
+        let [on, fnid, coll] = fd_batch(
             p0,
-            args = FD_OPEXPR_ARGS,
-            on = FD_OPEXPR_OPNO,
-            fnid = FD_OPEXPR_OPFUNCID,
-            coll = FD_OPEXPR_INPUTCOLLID
+            [FD_OPEXPR_OPNO, FD_OPEXPR_OPFUNCID, FD_OPEXPR_INPUTCOLLID],
         );
         OpFuncInfo {
-            args: u2p(args),
+            args: args,
             op_or_result_type: on,
             function: fnid,
             collation: coll,
             ..Default::default()
         }
     } else if t == 10 {
-        read_fields!(
-            p0,
-            args = FD_FUNCEXPR_ARGS,
-            rt = FD_FUNCEXPR_FUNCRESULTTYPE,
-            fid = FD_FUNCEXPR_FUNCID
-        );
+        let args = fd_ptr(p0, FD_FUNCEXPR_ARGS);
+        let rt = fd_get(p0, FD_FUNCEXPR_FUNCRESULTTYPE);
+        let fid = fd_get(p0, FD_FUNCEXPR_FUNCID);
         OpFuncInfo {
-            args: u2p(args),
+            args: args,
             op_or_result_type: rt,
             function: fid,
             ..Default::default()
         }
     } else {
-        read_fields!(
-            p0,
-            args = FD_SCALARARRAYOPEXPR_ARGS,
-            on = FD_SCALARARRAYOPEXPR_OPNO,
-            fnid = FD_SCALARARRAYOPEXPR_OPFUNCID,
-            coll = FD_SCALARARRAYOPEXPR_INPUTCOLLID,
-            uo = FD_SCALARARRAYOPEXPR_USEOR
-        );
+        let args = fd_ptr(p0, FD_SCALARARRAYOPEXPR_ARGS);
+        let on = fd_get(p0, FD_SCALARARRAYOPEXPR_OPNO);
+        let fnid = fd_get(p0, FD_SCALARARRAYOPEXPR_OPFUNCID);
+        let coll = fd_get(p0, FD_SCALARARRAYOPEXPR_INPUTCOLLID);
+        let uo = fd_get(p0, FD_SCALARARRAYOPEXPR_USEOR);
         OpFuncInfo {
-            args: u2p(args),
+            args: args,
             op_or_result_type: on,
             function: fnid,
             collation: coll,
@@ -73,15 +71,32 @@ pub struct AggrefInfo {
     pub location: i64,
 }
 pub fn aggref_info(p0: *mut c_void) -> AggrefInfo {
-    let [args, ao, ad, af, aat, ada, fnid, ak] = fd_batch(p0, AGG_INPUTS_FIELDS);
-    let [al, at, ast, av, ap_, loc] = fd_batch(p0, BRIDGE_AGG_PROPERTIES_FIELDS);
+    let args = fd_ptr(p0, FD_AGGREF_ARGS);
+    let ao = fd_ptr(p0, FD_AGGREF_AGGORDER);
+    let ad = fd_ptr(p0, FD_AGGREF_AGGDISTINCT);
+    let af = fd_ptr(p0, FD_AGGREF_AGGFILTER);
+    let aat = fd_ptr(p0, FD_AGGREF_AGGARGTYPES);
+    let ada = fd_ptr(p0, FD_AGGREF_AGGDIRECTARGS);
+    let [fnid, ak, al, at, ast, av, ap_, loc] = fd_batch(
+        p0,
+        [
+            FD_AGGREF_AGGFNOID,
+            FD_AGGREF_AGGKIND,
+            FD_AGGREF_AGGLEVELSUP,
+            FD_AGGREF_AGGTYPE,
+            FD_AGGREF_AGGSTAR,
+            FD_AGGREF_AGGVARIADIC,
+            FD_AGGREF_AGGPRESORTED,
+            FD_AGGREF_LOCATION,
+        ],
+    );
     AggrefInfo {
-        args: u2p(args),
-        order: u2p(ao),
-        distinct: u2p(ad),
-        filter: u2p(af),
-        arg_types: u2p(aat),
-        direct_args: u2p(ada),
+        args: args,
+        order: ao,
+        distinct: ad,
+        filter: af,
+        arg_types: aat,
+        direct_args: ada,
         function: fnid,
         kind: ak & 0xFF,
         levelsup: al,
@@ -101,18 +116,15 @@ pub struct SubscrInfo {
     pub lower: *mut c_void,
 }
 pub fn subscr_info(p0: *mut c_void) -> SubscrInfo {
-    read_fields!(
-        p0,
-        re = FD_SUBSCRIPTINGREF_REFEXPR,
-        ra = FD_SUBSCRIPTINGREF_REFASSGNEXPR,
-        ru = FD_SUBSCRIPTINGREF_REFUPPERINDEXPR,
-        rl = FD_SUBSCRIPTINGREF_REFLOWERINDEXPR
-    );
+    let re = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFEXPR);
+    let ra = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFASSGNEXPR);
+    let ru = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFUPPERINDEXPR);
+    let rl = fd_ptr(p0, FD_SUBSCRIPTINGREF_REFLOWERINDEXPR);
     SubscrInfo {
-        expr: u2p(re),
-        assignment: u2p(ra),
-        upper: u2p(ru),
-        lower: u2p(rl),
+        expr: re,
+        assignment: ra,
+        upper: ru,
+        lower: rl,
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -123,15 +135,12 @@ pub struct TleInfo {
     pub resno: i64,
 }
 pub fn tle_info(p0: *mut c_void) -> TleInfo {
-    read_fields!(
-        p0,
-        ex = FD_TARGETENTRY_EXPR,
-        sgr = FD_TARGETENTRY_RESSORTGROUPREF,
-        rj = FD_TARGETENTRY_RESJUNK,
-        rno = FD_TARGETENTRY_RESNO
-    );
+    let ex = fd_ptr(p0, FD_TARGETENTRY_EXPR);
+    let sgr = fd_get(p0, FD_TARGETENTRY_RESSORTGROUPREF);
+    let rj = fd_get(p0, FD_TARGETENTRY_RESJUNK);
+    let rno = fd_get(p0, FD_TARGETENTRY_RESNO);
     TleInfo {
-        expr: u2p(ex),
+        expr: ex,
         sort_ref: sgr,
         junk: rj,
         resno: rno as i64,
@@ -144,12 +153,9 @@ pub struct SgcInfo {
     pub sort_op: u64,
 }
 pub fn sgc_info(p0: *mut c_void) -> SgcInfo {
-    read_fields!(
-        p0,
-        sgr = FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
-        eo = FD_SORTGROUPCLAUSE_EQOP,
-        so = FD_SORTGROUPCLAUSE_SORTOP
-    );
+    let sgr = fd_get(p0, FD_SORTGROUPCLAUSE_TLESORTGROUPREF);
+    let eo = fd_get(p0, FD_SORTGROUPCLAUSE_EQOP);
+    let so = fd_get(p0, FD_SORTGROUPCLAUSE_SORTOP);
     SgcInfo {
         sort_ref: sgr,
         eq_op: eo,
@@ -168,22 +174,19 @@ pub struct PathInfo {
     pub total: f64,
 }
 pub fn path_info(p0: *mut c_void) -> PathInfo {
-    read_fields!(
-        p0,
-        par = FD_PATH_PARENT,
-        pi = FD_PATH_PARAM_INFO,
-        pt = FD_PATH_PATHTYPE,
-        pa = FD_PATH_PARALLEL_AWARE,
-        pw = FD_PATH_PARALLEL_WORKERS,
-        rw = FD_PATH_ROWS,
-        sc = FD_PATH_STARTUP_COST,
-        tc = FD_PATH_TOTAL_COST
-    );
+    let par = fd_ptr(p0, FD_PATH_PARENT);
+    let pi = fd_ptr(p0, FD_PATH_PARAM_INFO);
+    let pt = fd_get(p0, FD_PATH_PATHTYPE);
+    let pa = fd_get(p0, FD_PATH_PARALLEL_AWARE);
+    let pw = fd_get(p0, FD_PATH_PARALLEL_WORKERS);
+    let rw = fd_get(p0, FD_PATH_ROWS);
+    let sc = fd_get(p0, FD_PATH_STARTUP_COST);
+    let tc = fd_get(p0, FD_PATH_TOTAL_COST);
     let fake_tag: u32 = pt as u32;
     let mapped = map_pb_tag((&raw const fake_tag).cast());
     PathInfo {
-        parent: u2p(par).cast(),
-        params: u2p(pi),
+        parent: par.cast(),
+        params: pi,
         tag: mapped,
         parallel: pa,
         workers: pw as i64,
@@ -217,20 +220,20 @@ pub fn path_extra(p0: *mut c_void) -> PathExtra {
         11..=13 => fd_get(p0, FD_JOINPATH_OUTERJOINPATH),
         _ => 0,
     });
-    let inner = u2p(if pt == 2 {
-        fd_get(p0, FD_INDEXPATH_INDEXCLAUSES)
+    let inner = if pt == 2 {
+        fd_ptr(p0, FD_INDEXPATH_INDEXCLAUSES)
     } else if (11..=13).contains(&pt) {
-        fd_get(p0, FD_JOINPATH_INNERJOINPATH)
+        fd_ptr(p0, FD_JOINPATH_INNERJOINPATH)
     } else {
-        0
-    });
+        ptr::null_mut::<c_void>()
+    };
     PathExtra { outer, inner }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlanInfo {
     pub left: *mut c_void,
     pub right: *mut c_void,
-    pub targets: *mut sift_abi::PgList,
+    pub targets: *mut PgList,
     pub qual: *mut c_void,
     pub init_plan: *mut c_void,
     pub ext_param: *mut c_void,
@@ -239,25 +242,22 @@ pub struct PlanInfo {
     pub total: f64,
 }
 pub fn plan_info(p0: *mut c_void) -> PlanInfo {
-    read_fields!(
-        p0,
-        lt = FD_PLAN_LEFTTREE,
-        rt = FD_PLAN_RIGHTTREE,
-        tl = FD_PLAN_TARGETLIST,
-        q = FD_PLAN_QUAL,
-        ip = FD_PLAN_INITPLAN,
-        ep = FD_PLAN_EXTPARAM,
-        pa = FD_PLAN_PARALLEL_AWARE,
-        pr = FD_PLAN_PLAN_ROWS
-    );
+    let lt = fd_ptr(p0, FD_PLAN_LEFTTREE);
+    let rt = fd_ptr(p0, FD_PLAN_RIGHTTREE);
+    let tl = fd_ptr(p0, FD_PLAN_TARGETLIST);
+    let q = fd_ptr(p0, FD_PLAN_QUAL);
+    let ip = fd_ptr(p0, FD_PLAN_INITPLAN);
+    let ep = fd_ptr(p0, FD_PLAN_EXTPARAM);
+    let pa = fd_get(p0, FD_PLAN_PARALLEL_AWARE);
+    let pr = fd_get(p0, FD_PLAN_PLAN_ROWS);
     let tc = fd_get(p0, FD_PLAN_TOTAL_COST);
     PlanInfo {
-        left: u2p(lt),
-        right: u2p(rt),
-        targets: u2p(tl).cast(),
-        qual: u2p(q),
-        init_plan: u2p(ip),
-        ext_param: u2p(ep),
+        left: lt,
+        right: rt,
+        targets: tl.cast(),
+        qual: q,
+        init_plan: ip,
+        ext_param: ep,
         parallel: pa,
         rows: f64::from_bits(pr),
         total: f64::from_bits(tc),
@@ -282,7 +282,7 @@ pub fn plan_extra(p0: *mut c_void) -> PlanExtra {
                 } else {
                     FD_INDEXONLYSCAN_INDEXQUAL
                 },
-            );
+            ) as usize as *mut c_void;
             let id = fd_get(
                 p0,
                 if pt == 18 {
@@ -293,7 +293,7 @@ pub fn plan_extra(p0: *mut c_void) -> PlanExtra {
             );
             let sr = fd_get(p0, FD_SCAN_SCANRELID);
             PlanExtra {
-                children: u2p(iq),
+                children: iq,
                 index_or_join: id,
                 relid: sr,
                 ..Default::default()
@@ -307,11 +307,12 @@ pub fn plan_extra(p0: *mut c_void) -> PlanExtra {
                 } else {
                     FD_MERGEJOIN_MERGECLAUSES
                 },
-            );
-            let [jq, jt] = fd_batch(p0, [FD_JOIN_JOINQUAL, FD_JOIN_JOINTYPE]);
+            ) as usize as *mut c_void;
+            let jq = fd_ptr(p0, FD_JOIN_JOINQUAL);
+            let jt = fd_get(p0, FD_JOIN_JOINTYPE);
             PlanExtra {
-                children: u2p(cl),
-                join_qual: u2p(jq),
+                children: cl,
+                join_qual: jq,
                 index_or_join: jt,
                 ..Default::default()
             }
@@ -355,40 +356,19 @@ pub fn plan_extra(p0: *mut c_void) -> PlanExtra {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PstmtInfo {
     pub plan: *mut c_void,
-    pub subplans: *mut sift_abi::PgList,
-    pub rtable: *mut sift_abi::PgList,
+    pub subplans: *mut PgList,
+    pub rtable: *mut PgList,
     pub command: u64,
 }
 pub fn pstmt_info(p0: *mut c_void) -> PstmtInfo {
-    let [pt, sp, rt, ct] = fd_batch(p0, PLANNED_STMT_FIELDS);
+    let pt = fd_ptr(p0, FD_PLANNEDSTMT_PLANTREE);
+    let sp = fd_ptr(p0, FD_PLANNEDSTMT_SUBPLANS);
+    let rt = fd_ptr(p0, FD_PLANNEDSTMT_RTABLE);
+    let ct = fd_get(p0, FD_PLANNEDSTMT_COMMANDTYPE);
     PstmtInfo {
-        plan: u2p(pt),
-        subplans: u2p(sp).cast(),
-        rtable: u2p(rt).cast(),
+        plan: pt,
+        subplans: sp.cast(),
+        rtable: rt.cast(),
         command: ct,
     }
 }
-const AGG_INPUTS_FIELDS: [u16; 8] = [
-    FD_AGGREF_ARGS,
-    FD_AGGREF_AGGORDER,
-    FD_AGGREF_AGGDISTINCT,
-    FD_AGGREF_AGGFILTER,
-    FD_AGGREF_AGGARGTYPES,
-    FD_AGGREF_AGGDIRECTARGS,
-    FD_AGGREF_AGGFNOID,
-    FD_AGGREF_AGGKIND,
-];
-const BRIDGE_AGG_PROPERTIES_FIELDS: [u16; 6] = [
-    FD_AGGREF_AGGLEVELSUP,
-    FD_AGGREF_AGGTYPE,
-    FD_AGGREF_AGGSTAR,
-    FD_AGGREF_AGGVARIADIC,
-    FD_AGGREF_AGGPRESORTED,
-    FD_AGGREF_LOCATION,
-];
-const PLANNED_STMT_FIELDS: [u16; 4] = [
-    FD_PLANNEDSTMT_PLANTREE,
-    FD_PLANNEDSTMT_SUBPLANS,
-    FD_PLANNEDSTMT_RTABLE,
-    FD_PLANNEDSTMT_COMMANDTYPE,
-];

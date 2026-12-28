@@ -1,15 +1,325 @@
 #![cfg(feature = "host-pg")]
+mod plan_fields;
 use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
+use crate::ile::safety;
 use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::inlines::host_op;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{inspect, pg};
-pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, SiftError> {
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::u64_p;
+use crate::plan::scope::pg_leaf;
+use core::ffi::c_void;
+pub use plan_fields::*;
+use sift_abi::PgNode;
+use sift_plan_ir::pg_ast::PgPtr;
+pub fn type_class(a: u64) -> Result<[u64; 4], SiftError> {
+    let mut out = [0u64; 4];
+
+    out[0] = checks::type_class(a)?;
+    Ok(out)
+}
+pub fn rel_security_ok(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
     let mut ap = ap_host::SiftApArgs::default();
-    let pa = u2p(a);
-    let pb = u2p(b);
-    match c {
+    let pa = a;
+    let pb = b;
+    host_op!(
+        ap,
+        scope_catalog,
+        u = [6, { u64_p(a) }, 37],
+        i = [6],
+        p = [pa, pb]
+    )?;
+    Ok(ap.u[0])
+}
+pub fn fix_ops(a: u64) -> Result<(), SiftError> {
+    let pa = p_u64::<c_void>(a);
+
+    pg::ast_fix_ops(pa)?;
+    Ok(())
+}
+pub fn collation_deterministic(a: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+    let pb = core::ptr::null_mut();
+    host_op!(ap, scope_catalog, u = [6, { a }, 13], i = [6], p = [pa, pb])?;
+    Ok(ap.u[0])
+}
+pub fn base_expression_relids(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
+    expression_operation(a, b, 55)
+}
+pub fn varnos(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
+    let pa = a;
+    let pb = p_u64::<c_void>(b);
+    Ok(u64_p(pg::ast_varnos(pb, pa)?))
+}
+pub fn node_quiet(a: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+
+    host_op!(ap, unnest_plan, u = [10], i = [{ 1 }], p = [pa])?;
+    Ok(ap.u[0])
+}
+pub fn query_reads_rls(a: *mut c_void) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = a;
+
+    host_op!(ap, unnest_plan, u = [10], i = [12], p = [pa])?;
+    Ok(ap.u[0])
+}
+pub fn volatile(a: *mut c_void) -> Result<u64, SiftError> {
+    let pa = a;
+
+    Ok(pg::ast_volatile(pa)?)
+}
+pub fn vars_at_level(a: *mut c_void) -> Result<u64, SiftError> {
+    let pa = a;
+
+    Ok(pg::ast_vars_at_level(pa, 1)?)
+}
+pub fn query_raises(a: *mut c_void) -> Result<u64, SiftError> {
+    Ok(checks::query_raises(a)?)
+}
+pub fn planned_query_may_raise(a: *mut c_void) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = a;
+    let pb = core::ptr::null_mut();
+    host_op!(
+        ap,
+        scope_catalog,
+        u = [6, { u64_p(a) }, 41],
+        i = [6],
+        p = [pa, pb]
+    )?;
+    Ok(ap.u[0])
+}
+pub fn planned_rinfos_may_raise(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = a;
+    let pb = b;
+    host_op!(ap, unnest_plan, u = [10], i = [7], p = [pa, pb])?;
+    Ok(ap.u[0])
+}
+pub fn subplans(a: *mut c_void) -> Result<u64, SiftError> {
+    let pa = a;
+
+    Ok(pg::ast_subplans(pa)?)
+}
+pub fn planned_dim_may_raise(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
+    expression_operation(a, b, 40)
+}
+pub fn rel_has_placeholder(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = a;
+    let pb = p_u64::<c_void>(b);
+    host_op!(ap, scope_catalog, u = [6, { b }, 54], i = [6], p = [pa, pb])?;
+    Ok(ap.u[0])
+}
+pub fn operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
+    let ap = pg::operator_strategy(a, b)?;
+    Ok(ap)
+}
+pub fn node_alone(a: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+
+    host_op!(ap, unnest_plan, u = [10], i = [{ 2 }], p = [pa])?;
+    Ok(ap.u[0])
+}
+pub fn operator_info(a: u64) -> Result<u64, SiftError> {
+    let ap = pg::operator_info(a)?;
+
+    Ok(ap.function)
+}
+pub fn default_operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+
+    host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
+    Ok(ap.u[0])
+}
+pub fn deterministic(a: u64) -> Result<u64, SiftError> {
+    let ap = pg::deterministic(a as u32)?;
+    Ok(ap)
+}
+pub fn implied(a: u64, b: u64) -> Result<u64, SiftError> {
+    let pa = p_u64::<c_void>(a);
+    let pb = p_u64::<c_void>(b);
+    Ok(pg::ast_implied(pa, pb, 0)?)
+}
+pub fn ands_explicit(a: u64) -> Result<*mut c_void, SiftError> {
+    let pa = p_u64::<c_void>(a);
+
+    Ok(pg::ast_ands_explicit(pa)?)
+}
+pub fn type_collatable(a: u64) -> Result<u64, SiftError> {
+    Ok(pg::type_collatable(a as u32)? | (pg::type_byval(a as u32)? << 1))
+}
+pub fn pull_vars(a: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let pa = a;
+
+    Ok(ap_host::pull_vars(pa, PVC_RECURSE_PLACEHOLDERS)?)
+}
+pub fn keymap_type(a: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+    let pb = core::ptr::null_mut();
+    host_op!(ap, scope_catalog, u = [6, { a }, 32], i = [6], p = [pa, pb])?;
+    Ok(ap.u[0])
+}
+pub fn has_vars(a: *mut c_void) -> Result<u64, SiftError> {
+    let pa = a;
+
+    Ok(pg::ast_has_vars(pa)?)
+}
+pub fn agg(a: *mut c_void) -> Result<u64, SiftError> {
+    let pa = a;
+
+    let ca = pg::ast_agg(pa)?;
+    if ca != 0 {
+        Ok(1)
+    } else {
+        Ok(pg::ast_window(pa)?)
+    }
+}
+pub fn lookup_subplan_ok(a: u64, b: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+    let pb = p_u64::<c_void>(b);
+    host_op!(ap, scope_catalog, u = [6, { a }, 46], i = [6], p = [pa, pb])?;
+    Ok(ap.u[0])
+}
+pub fn guc_independent_type(a: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+    let pb = core::ptr::null_mut();
+    host_op!(ap, scope_catalog, u = [6, { a }, 31], i = [6], p = [pa, pb])?;
+    Ok(ap.u[0])
+}
+pub fn mutable(a: *mut c_void) -> Result<u64, SiftError> {
+    let pa = a;
+
+    Ok(pg::ast_mutable(pa)?)
+}
+pub fn has_param(a: *mut PgNode) -> Result<u64, SiftError> {
+    Ok(checks::has_param(PgPtr::new(a))?)
+}
+pub fn planned_raises(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
+    if !a.is_null() {
+        checks::planned_raises(PgPtr::new(a), PgPtr::new(b))
+    } else {
+        checks::may_raise(PgPtr::new(b))
+    }
+}
+pub fn operator_strict(a: u64) -> Result<u64, SiftError> {
+    let ap = pg::operator_info(a)?;
+
+    Ok(ap.strict)
+}
+pub fn refuted(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
+    let pa = a;
+    let pb = b;
+    Ok(pg::ast_refuted(pa, pb, 0)?)
+}
+pub fn plain_var(a: *mut c_void) -> Result<u64, SiftError> {
+    Ok(checks::plain_var(a)?)
+}
+pub fn jointree_relids(a: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let pa = a;
+
+    Ok(pg::ast_jointree_relids(pa, 0, 0)?)
+}
+pub fn ands_implicit(a: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let pa = a;
+
+    if a.is_null() {
+        Ok(core::ptr::null_mut())
+    } else if node_tags(pa, false).1 == 20 {
+        Ok(a)
+    } else {
+        Ok(pg::ast_ands_implicit(pa)?)
+    }
+}
+pub fn operator_commutator(a: u64) -> Result<u64, SiftError> {
+    let ap = pg::operator_info(a)?;
+
+    Ok(ap.commutator)
+}
+pub fn type_element(a: u64) -> Result<u64, SiftError> {
+    Ok(pg::type_element(a as u32)?)
+}
+pub fn relid_has_rls(a: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(safety::relid_has_rls_impl(a as u32)?))
+}
+pub fn strip_zero_interval(a: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+    let pb = core::ptr::null_mut();
+    host_op!(ap, scope_catalog, u = [6, { a }, 50], i = [6], p = [pa, pb])?;
+    Ok(ap.u[0])
+}
+pub fn btree_family(a: u64) -> Result<u64, SiftError> {
+    let ap = pg::btree_family(a as u32)?;
+    Ok(ap)
+}
+pub fn eval_const(a: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let pa = a;
+
+    Ok(pg::ast_eval_const(pa, ptr::null_mut())?)
+}
+pub fn pathkeys_contained(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
+    let pa = a;
+    let pb = b;
+    let ap = pg::pathkeys_contained(pa, pb)?;
+    Ok(ap)
+}
+pub fn parallel_safe(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
+    let pa = a;
+    let pb = p_u64::<c_void>(b);
+    let ap = pg::parallel_safe(pa, pb)?;
+    Ok(ap)
+}
+pub fn exec_param(a: u64) -> Result<u64, SiftError> {
+    Ok(checks::exec_param(pg_ptr(a))?)
+}
+pub fn rinfos_may_raise(a: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+    let pb = core::ptr::null_mut();
+    host_op!(ap, scope_catalog, u = [6, { a }, 45], i = [6], p = [pa, pb])?;
+    Ok(ap.u[0])
+}
+pub fn type_len(a: u64) -> Result<u64, SiftError> {
+    let ap = pg::type_len(a as u32)?;
+    Ok(ap as u64)
+}
+pub fn type_is_array(a: u64) -> Result<u64, SiftError> {
+    Ok(pg::type_is_array(a as u32)?)
+}
+pub fn strip_coercions(a: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let pa = a;
+
+    Ok(pg::ast_strip_coercions(pa)?)
+}
+pub fn type_native(a: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+
+    host_op!(ap, unnest_plan, u = [12, 59, a])?;
+    Ok(ap.u[0])
+}
+pub fn check_stack() -> Result<(), SiftError> {
+    pg::ast_check_stack()?;
+    Ok(())
+}
+pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
+    let mut out = [0u64; 4];
+    let mut ap = ap_host::SiftApArgs::default();
+    let pa = p_u64::<c_void>(a);
+    let pb = p_u64::<c_void>(b);
+    let value: Result<u64, SiftError> = match c {
         0 => {
             let ap = pg::expression_info(pa)?;
             out[1] = ap.typmod as u64;
@@ -17,18 +327,18 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             Ok(ap.ty)
         }
         1 => Ok(pg::ast_equal(pa, pb)?),
-        2 => Ok(pg::ast_copy(pa)? as usize as u64),
+        2 => Ok(u64_p(pg::ast_copy(pa)?)),
         3 => {
             if a == 0 {
                 Ok(0)
             } else if node_tags(pa, false).1 == 20 {
                 Ok(a)
             } else {
-                Ok(pg::ast_ands_implicit(pa)? as usize as u64)
+                Ok(u64_p(pg::ast_ands_implicit(pa)?))
             }
         }
-        4 => Ok(pg::ast_ands_explicit(pa)? as usize as u64),
-        5 => Ok(pg::ast_varnos(pb, pa)? as usize as u64),
+        4 => Ok(u64_p(pg::ast_ands_explicit(pa)?)),
+        5 => Ok(u64_p(pg::ast_varnos(pb, pa)?)),
         6 => Ok(pg::ast_has_vars(pa)?),
         7 => Ok(pg::ast_volatile(pa)?),
         8 => Ok(pg::ast_subplans(pa)?),
@@ -36,8 +346,13 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
         10 => Ok(pg::ast_returns_set(pa)?),
         11 => Ok(pg::ast_is_and(pa)),
         12 => Ok(pg::ast_is_or(pa)),
-        15 if a != 0 => checks::planned_raises(pg_ptr(a), pg_ptr(b)),
-        15 => checks::may_raise(pg_ptr(b)),
+        15 => {
+            if a != 0 {
+                checks::planned_raises(pg_ptr(a), pg_ptr(b))
+            } else {
+                checks::may_raise(pg_ptr(b))
+            }
+        }
         16 | 44 => {
             host_op!(
                 ap,
@@ -49,7 +364,6 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             Ok(ap.u[0])
         }
         17 => checks::has_param(pg_ptr(a)),
-        18 => checks::exec_param(pg_ptr(a)),
         19 | 20 | 36 => {
             let ap = pg::operator_info(a)?;
             Ok(if c == 19 {
@@ -78,7 +392,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             let ap = pg::family_proc(a, b, b, 1)?;
             Ok(ap)
         }
-        26 => checks::plain_var(a),
+        26 => checks::plain_var(a as usize as *mut c_void),
         27 => {
             host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
             Ok(ap.u[0])
@@ -103,45 +417,6 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             pg::ast_check_stack()?;
             Ok(0)
         }
-        35 => Ok(pg::ast_mutable(pa)?),
-        38 => {
-            host_op!(ap, unnest_plan, u = [10], i = [12], p = [pa])?;
-            Ok(ap.u[0])
-        }
-        39 => Ok(u64::from(crate::ile::safety::relid_has_rls_impl(a as u32)?)),
-        42 => {
-            host_op!(ap, unnest_plan, u = [10], i = [7], p = [pa, pb])?;
-            Ok(ap.u[0])
-        }
-        43 => checks::query_raises(a),
-        47 => {
-            let ap = pg::parallel_safe(pa, pb)?;
-            Ok(ap)
-        }
-        48 => {
-            let ap = pg::pathkeys_contained(pa, pb)?;
-            Ok(ap)
-        }
-        49 => Ok(inspect::descending(pa)),
-        51 => Ok(pg::ast_strip_coercions(pa)? as usize as u64),
-        52 => Ok(ap_host::pull_vars(pa, PVC_RECURSE_PLACEHOLDERS)? as usize as u64),
-        53 => Ok(pg::ast_jointree_relids(pa, 0, 0)? as usize as u64),
-        56 => Ok(pg::ast_implied(pa, pb, 0)?),
-        57 => Ok(pg::ast_refuted(pa, pb, 0)?),
-        58 => Ok(pg::ast_eval_const(pa, ptr::null_mut())? as usize as u64),
-        59 => {
-            pg::ast_fix_ops(pa)?;
-            Ok(0)
-        }
-        60 => checks::type_class(a),
-        61 => {
-            host_op!(ap, unnest_plan, u = [12, 59, a])?;
-            Ok(ap.u[0])
-        }
-        62 => {
-            let ap = pg::type_len(a as u32)?;
-            Ok(ap as u64)
-        }
         _ => {
             host_op!(
                 ap,
@@ -152,466 +427,354 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             )?;
             Ok(ap.u[0])
         }
-    }
+    };
+    out[0] = value?;
+    Ok(out)
 }
-pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
-    let n = u2p(a) as *const c_void;
-    match c {
+pub fn coerce_via_io_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let arg = fd_get(n, FD_COERCEVIAIO_ARG);
+    let rt = fd_get(n, FD_COERCEVIAIO_RESULTTYPE);
+    let rc = fd_get(n, FD_COERCEVIAIO_RESULTCOLLID);
+    Ok((arg, rt, rc))
+}
+pub fn func_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let fields = { FUNC_EXPR_FIELDS };
+    let [args, id, detail, coll, input] = fd_batch(n, fields);
+    Ok((args, id, detail, coll | (input << 32)))
+}
+pub fn aggref_args_fields(a: *mut c_void) -> Result<(u64, u64, u64, u64), SiftError> {
+    let n = a as *const c_void;
+    let args = fd_get(n, FD_AGGREF_ARGS);
+    let flt = fd_get(n, FD_AGGREF_AGGFILTER);
+    let ty = fd_get(n, FD_AGGREF_AGGTYPE);
+    let ic = fd_get(n, FD_AGGREF_INPUTCOLLID);
+    let ds = fd_ptr(n, FD_AGGREF_AGGDISTINCT);
+    let ord = fd_ptr(n, FD_AGGREF_AGGORDER);
+    let st = fd_get(n, FD_AGGREF_AGGSTAR);
+    Ok((
+        args,
+        flt,
+        ty | (ic << 32),
+        u64::from(!ds.is_null()) | (u64::from(!ord.is_null()) << 1) | (u64::from(st != 0) << 2),
+    ))
+}
+pub fn setoperationstmt_op_fields(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let n = a as *const c_void;
+    let sop = fd_get(n, FD_SETOPERATIONSTMT_OP);
+    let all = fd_get(n, FD_SETOPERATIONSTMT_ALL);
+    let l = fd_get(n, FD_SETOPERATIONSTMT_LARG);
+    let r = fd_get(n, FD_SETOPERATIONSTMT_RARG);
+    Ok([u64::from(sop == 1) | (u64::from(all != 0) << 1), l, r, 0])
+}
+pub fn rangetblref_rtindex(a: u64) -> Result<u64, SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    Ok(fd_get(n, FD_RANGETBLREF_RTINDEX))
+}
+pub fn appendrelinfo_parent_relid_fields(a: *mut c_void) -> Result<(u64, u64), SiftError> {
+    let n = a as *const c_void;
+    let pr = fd_get(n, FD_APPENDRELINFO_PARENT_RELID);
+    let cr = fd_get(n, FD_APPENDRELINFO_CHILD_RELID);
+    Ok((pr, cr))
+}
+pub fn commontableexpr_ctename_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let nm = fd_get(n, FD_COMMONTABLEEXPR_CTENAME);
+    let rc = fd_get(n, FD_COMMONTABLEEXPR_CTERECURSIVE);
+    let q = fd_get(n, FD_COMMONTABLEEXPR_CTEQUERY);
+    Ok((nm, u64::from(rc != 0), q))
+}
+pub fn restrict_info_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let cl = fd_get(n, FD_RESTRICTINFO_CLAUSE);
+    let pc = fd_get(n, FD_RESTRICTINFO_PSEUDOCONSTANT);
+    let rr = fd_get(n, FD_RESTRICTINFO_REQUIRED_RELIDS);
+    let sl = fd_get(n, FD_RESTRICTINFO_SECURITY_LEVEL);
+    Ok((cl, u64::from(pc != 0), rr, sl))
+}
+pub fn string_value(a: u64) -> Result<*mut c_void, SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    Ok(inspect::string_value(n.cast_mut()))
+}
+pub fn op_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let fields = { OPER_EXPR_FIELDS };
+    let [args, id, detail, coll, input] = fd_batch(n, fields);
+    Ok((args, id, detail, coll | (input << 32)))
+}
+pub fn boolexpr_args_fields(a: u64) -> Result<(u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let args = fd_get(n, FD_BOOLEXPR_ARGS);
+    let bop = fd_get(n, FD_BOOLEXPR_BOOLOP);
+    Ok((
+        args,
+        if bop == 0 {
+            0
+        } else if bop == 1 {
+            1
+        } else {
+            2
+        },
+    ))
+}
+pub fn nulltest_arg_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let arg = fd_get(n, FD_NULLTEST_ARG);
+    let nt = fd_get(n, FD_NULLTEST_NULLTESTTYPE);
+    let ir = fd_get(n, FD_NULLTEST_ARGISROW);
+    Ok((arg, u64::from(nt != 0), u64::from(ir != 0)))
+}
+pub fn target_entry_fields(a: u64) -> Result<(u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let ex = fd_get(n, FD_TARGETENTRY_EXPR);
+    let rj = fd_get(n, FD_TARGETENTRY_RESJUNK);
+    Ok((ex, u64::from(rj != 0)))
+}
+pub fn subplan_paramids(a: *mut c_void) -> Result<u64, SiftError> {
+    let n = a as *const c_void;
+    Ok(fd_get(n, FD_SUBPLAN_PARAMIDS))
+}
+pub fn alternativesubplan_subplans(a: u64) -> Result<u64, SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    Ok(fd_get(n, FD_ALTERNATIVESUBPLAN_SUBPLANS))
+}
+pub fn rangetblfunction_funcexpr_fields(a: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
+    let n = a as *const c_void;
+    let fe = fd_get(n, FD_RANGETBLFUNCTION_FUNCEXPR);
+    let cn = fd_get(n, FD_RANGETBLFUNCTION_FUNCCOLNAMES);
+    let ct = fd_get(n, FD_RANGETBLFUNCTION_FUNCCOLTYPES);
+    Ok((fe, cn, ct))
+}
+pub fn casetestexpr_collation(a: *mut c_void) -> Result<u64, SiftError> {
+    let n = a as *const c_void;
+    Ok(fd_get(n, FD_CASETESTEXPR_COLLATION))
+}
+pub fn scalar_array_op_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let args = fd_get(n, FD_SCALARARRAYOPEXPR_ARGS);
+    let on = fd_get(n, FD_SCALARARRAYOPEXPR_OPNO);
+    let uo = fd_get(n, FD_SCALARARRAYOPEXPR_USEOR);
+    let ic = fd_get(n, FD_SCALARARRAYOPEXPR_INPUTCOLLID);
+    Ok((args, on, u64::from(uo != 0), ic))
+}
+pub fn minmaxexpr_minmaxcollid_fields(a: *mut c_void) -> Result<u64, SiftError> {
+    let n = a as *const c_void;
+    let mc = fd_get(n, FD_MINMAXEXPR_MINMAXCOLLID);
+    let ic = fd_get(n, FD_MINMAXEXPR_INPUTCOLLID);
+    Ok(mc | (ic << 32))
+}
+pub fn rowcompareexpr_inputcollids(a: *mut c_void) -> Result<u64, SiftError> {
+    let n = a as *const c_void;
+    Ok(fd_get(n, FD_ROWCOMPAREEXPR_INPUTCOLLIDS))
+}
+pub fn arrayexpr_elements(a: *mut c_void) -> Result<u64, SiftError> {
+    let n = a as *const c_void;
+    Ok(fd_get(n, FD_ARRAYEXPR_ELEMENTS))
+}
+pub fn fromexpr_fromlist_fields(a: u64) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let fl = fd_ptr(n, FD_FROMEXPR_FROMLIST);
+    let ql = fd_ptr(n, FD_FROMEXPR_QUALS);
+    Ok((fl, ql))
+}
+pub fn joinexpr_jointype_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let jt = fd_get(n, FD_JOINEXPR_JOINTYPE);
+    let al = fd_get(n, FD_JOINEXPR_ALIAS);
+    let rti = fd_get(n, FD_JOINEXPR_RTINDEX);
+    let l = fd_get(n, FD_JOINEXPR_LARG);
+    let r = fd_get(n, FD_JOINEXPR_RARG);
+    let q = fd_get(n, FD_JOINEXPR_QUALS);
+    let jc = match jt {
+        0 => 0,
+        1 => 1,
+        4 => 4,
+        5 => 5,
+        _ => 99,
+    };
+    Ok((
+        jc | (u64::from(al != 0) << 8) | ((rti & 0xFFFF_FFFF) << 16),
+        l,
+        r,
+        q,
+    ))
+}
+pub fn coalesceexpr_args(a: *mut c_void) -> Result<u64, SiftError> {
+    let n = a as *const c_void;
+    Ok(fd_get(n, FD_COALESCEEXPR_ARGS))
+}
+pub fn set_targetentry_resno(a: *mut c_void, b: u64) -> Result<(), SiftError> {
+    fd_set(a, FD_TARGETENTRY_RESNO, b);
+    Ok(())
+}
+pub fn descending(a: u64) -> Result<(u64, u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let ec = fd_get(n, FD_PATHKEY_PK_ECLASS);
+    let opf = fd_get(n, FD_PATHKEY_PK_OPFAMILY);
+    let nf = fd_get(n, FD_PATHKEY_PK_NULLS_FIRST);
+    let desc = inspect::descending(n.cast_mut());
+    Ok((ec, opf, u64::from(nf != 0) | (u64::from(desc != 0) << 1)))
+}
+pub fn param_paramkind_fields(a: *mut c_void) -> Result<u64, SiftError> {
+    let n = a as *const c_void;
+    let pk = fd_get(n, FD_PARAM_PARAMKIND);
+    Ok(if pk <= 2 { pk } else { 99 })
+}
+pub fn sortgroupclause_sortop_fields(a: u64) -> Result<(u64, u64), SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    let so = fd_get(n, FD_SORTGROUPCLAUSE_SORTOP);
+    let nf = fd_get(n, FD_SORTGROUPCLAUSE_NULLS_FIRST);
+    Ok((so, u64::from(nf != 0)))
+}
+pub fn integer_value(a: u64) -> Result<u64, SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    Ok(inspect::integer_value(n.cast_mut()))
+}
+pub fn boolean_value(a: u64) -> Result<u64, SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    Ok(inspect::boolean_value(n.cast_mut()))
+}
+pub fn restrictinfo_left_relids_fields(a: *mut c_void) -> Result<(u64, u64), SiftError> {
+    let n = a as *const c_void;
+    let lr = fd_get(n, FD_RESTRICTINFO_LEFT_RELIDS);
+    let rr = fd_get(n, FD_RESTRICTINFO_RIGHT_RELIDS);
+    Ok((lr, rr))
+}
+pub fn placeholdervar_phrels(a: *mut c_void) -> Result<u64, SiftError> {
+    let n = a as *const c_void;
+    Ok(fd_get(n, FD_PLACEHOLDERVAR_PHRELS))
+}
+pub fn float_value(a: u64) -> Result<u64, SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    Ok(inspect::float_value(n.cast_mut()))
+}
+pub fn scope_node(n: *mut c_void, kind: i32) -> Result<[u64; 4], SiftError> {
+    Ok(match kind {
         1 | 2 => {
-            let fields = if c == 1 {
+            let fields = if kind == 1 {
                 OPER_EXPR_FIELDS
             } else {
                 FUNC_EXPR_FIELDS
             };
-            let [args, id, detail, coll, input] = fd_batch(n, fields);
-            *out = [args, id, detail, coll | (input << 32)];
+            let [args, id, detail, collation, input] = fd_batch(n, fields);
+            [args, id, detail, collation | (input << 32)]
         }
         3 => {
-            let [arg, rt, cf, rc] = fd_batch(n, IO_COERCION_FIELDS);
-            let fmt = match cf {
+            let fields = [
+                FD_COERCEVIAIO_ARG,
+                FD_COERCEVIAIO_RESULTTYPE,
+                FD_COERCEVIAIO_COERCEFORMAT,
+                FD_COERCEVIAIO_RESULTCOLLID,
+            ];
+            let [arg, typid, format, collation] = fd_batch(n, fields);
+            let format = match format {
                 0 => 1,
                 2 => 2,
                 1 => 3,
                 _ => 0,
             };
-            *out = [arg, rt, fmt, rc];
+            [arg, typid, format, collation]
         }
         4 => {
-            read_fields!(
-                n,
-                arg = FD_CASEEXPR_ARG,
-                args = FD_CASEEXPR_ARGS,
-                def = FD_CASEEXPR_DEFRESULT,
-                ct = FD_CASEEXPR_CASETYPE,
-                cc = FD_CASEEXPR_CASECOLLID
-            );
-            *out = [arg, args, def, ct | (cc << 32)];
-        }
-        5 => {
-            let [e, res] = fd_batch(n, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]);
-            *out = [e, res, 0, 0];
-        }
-        6 => {
-            let [args, bop] = fd_batch(n, [FD_BOOLEXPR_ARGS, FD_BOOLEXPR_BOOLOP]);
-            *out = [
-                args,
-                if bop == 0 {
-                    0
-                } else if bop == 1 {
-                    1
-                } else {
-                    2
-                },
-                0,
-                0,
+            let fields = [
+                FD_CASEEXPR_ARG,
+                FD_CASEEXPR_ARGS,
+                FD_CASEEXPR_DEFRESULT,
+                FD_CASEEXPR_CASETYPE,
+                FD_CASEEXPR_CASECOLLID,
             ];
+            let [arg, arms, default, typid, collation] = fd_batch(n, fields);
+            [arg, arms, default, typid | (collation << 32)]
         }
-        7 => {
-            read_fields!(
-                n,
-                arg = FD_NULLTEST_ARG,
-                nt = FD_NULLTEST_NULLTESTTYPE,
-                ir = FD_NULLTEST_ARGISROW
-            );
-            *out = [arg, u64::from(nt != 0), u64::from(ir != 0), 0];
+        5 => fields(n, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]),
+        6 => {
+            let [args, operator] = fd_batch(n, [FD_BOOLEXPR_ARGS, FD_BOOLEXPR_BOOLOP]);
+            [args, operator.min(2), 0, 0]
         }
-        8 => out[0] = fd_get(n, FD_BOOLEANTEST_ARG),
-        9 => out[0] = fd_get(n, FD_COALESCEEXPR_ARGS),
-        10 => out[0] = fd_get(n, FD_RELABELTYPE_ARG),
-        11 => {
-            let [ex, rn, rj, sgr] = fd_batch(n, TARGET_ENTRY_FIELDS);
-            *out = [ex, rn, u64::from(rj != 0), sgr];
-        }
-        12 => {
-            let [cl, pc, rr, sl] = fd_batch(n, SCOPE_RESTRICTION_FIELDS);
-            *out = [cl, u64::from(pc != 0), rr, sl];
-        }
-        13 => {
-            let [fl, ql] = fd_batch(n, [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS]);
-            *out = [fl, ql, 0, 0];
-        }
-        14 => out[0] = fd_get(n, FD_RANGETBLREF_RTINDEX),
-        15 => {
-            let [args, on, uo, ic] = fd_batch(n, SCALAR_ARRAY_FIELDS);
-            *out = [args, on, u64::from(uo != 0), ic];
-        }
+        7 => fields(
+            n,
+            [
+                FD_NULLTEST_ARG,
+                FD_NULLTEST_NULLTESTTYPE,
+                FD_NULLTEST_ARGISROW,
+            ],
+        ),
+        8 => fields(n, [FD_BOOLEANTEST_ARG]),
+        9 => fields(n, [FD_COALESCEEXPR_ARGS]),
+        10 => fields(n, [FD_RELABELTYPE_ARG]),
+        11 => fields(
+            n,
+            [
+                FD_TARGETENTRY_EXPR,
+                FD_TARGETENTRY_RESNO,
+                FD_TARGETENTRY_RESJUNK,
+                FD_TARGETENTRY_RESSORTGROUPREF,
+            ],
+        ),
+        12 => fields(
+            n,
+            [
+                FD_RESTRICTINFO_CLAUSE,
+                FD_RESTRICTINFO_PSEUDOCONSTANT,
+                FD_RESTRICTINFO_REQUIRED_RELIDS,
+                FD_RESTRICTINFO_SECURITY_LEVEL,
+            ],
+        ),
+        13 => fields(n, [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS]),
+        14 => fields(n, [FD_RANGETBLREF_RTINDEX]),
+        15 => fields(
+            n,
+            [
+                FD_SCALARARRAYOPEXPR_ARGS,
+                FD_SCALARARRAYOPEXPR_OPNO,
+                FD_SCALARARRAYOPEXPR_USEOR,
+                FD_SCALARARRAYOPEXPR_INPUTCOLLID,
+            ],
+        ),
         16 => {
-            let [st, ss, te] = fd_batch(n, SUBLINK_FIELDS);
-            let is_q = u64::from(ss != 0 && node_tags(u2p(ss), false).1 == 1);
-            *out = [st, ss, te, is_q];
+            let subselect = fd_ptr(n, FD_SUBLINK_SUBSELECT);
+            let is_query = !subselect.is_null() && node_tags(subselect, false).1 == 1;
+            let [kind, body, test] = fd_batch(
+                n,
+                [
+                    FD_SUBLINK_SUBLINKTYPE,
+                    FD_SUBLINK_SUBSELECT,
+                    FD_SUBLINK_TESTEXPR,
+                ],
+            );
+            [kind, body, test, u64::from(is_query)]
         }
         17 => {
-            read_fields!(
-                n,
-                args = FD_AGGREF_ARGS,
-                flt = FD_AGGREF_AGGFILTER,
-                ty = FD_AGGREF_AGGTYPE,
-                ic = FD_AGGREF_INPUTCOLLID,
-                ds = FD_AGGREF_AGGDISTINCT,
-                ord = FD_AGGREF_AGGORDER,
-                st = FD_AGGREF_AGGSTAR
-            );
-            *out = [
-                args,
-                flt,
-                ty | (ic << 32),
-                u64::from(ds != 0) | (u64::from(ord != 0) << 1) | (u64::from(st != 0) << 2),
-            ];
+            let (args, filter, types, flags) = aggref_args_fields(n)?;
+            [args, filter, types, flags]
         }
         19 => {
-            read_fields!(
-                n,
-                jt = FD_JOINEXPR_JOINTYPE,
-                al = FD_JOINEXPR_ALIAS,
-                rti = FD_JOINEXPR_RTINDEX,
-                l = FD_JOINEXPR_LARG,
-                r = FD_JOINEXPR_RARG,
-                q = FD_JOINEXPR_QUALS
-            );
-            let jc = match jt {
-                0 => 0,
-                1 => 1,
-                4 => 4,
-                5 => 5,
-                _ => 99,
-            };
-            *out = [
-                jc | (u64::from(al != 0) << 8) | ((rti & 0xFFFF_FFFF) << 16),
-                l,
-                r,
-                q,
-            ];
+            let (kind, left, right, quals) = joinexpr_jointype_fields(u64_p(n))?;
+            [kind, left, right, quals]
         }
         20 => {
-            read_fields!(
+            let [kind, id, typid] = fd_batch(
                 n,
-                pk = FD_PARAM_PARAMKIND,
-                pid = FD_PARAM_PARAMID,
-                pty = FD_PARAM_PARAMTYPE
+                [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE],
             );
-            *out = [if pk <= 2 { pk } else { 99 }, pid, pty, 0];
+            [if kind <= 2 { kind } else { 99 }, id, typid, 0]
         }
         21 => {
-            read_fields!(
-                n,
-                jt = FD_SPECIALJOININFO_JOINTYPE,
-                mr = FD_SPECIALJOININFO_MIN_RIGHTHAND,
-                sr = FD_SPECIALJOININFO_SYN_RIGHTHAND,
-                oj = FD_SPECIALJOININFO_OJRELID
-            );
-            *out = [
-                match jt {
-                    0 => 0,
-                    4 => 4,
-                    1 => 1,
-                    _ => 99,
-                },
-                mr,
-                sr,
-                oj,
-            ];
+            let (kind, left, right) = specialjoininfo_jointype_fields(u64_p(n))?;
+            [kind, left, right, fd_get(n, FD_SPECIALJOININFO_OJRELID)]
         }
-        22 => {
-            read_fields!(
-                n,
-                so = FD_SORTGROUPCLAUSE_SORTOP,
-                nf = FD_SORTGROUPCLAUSE_NULLS_FIRST,
-                rf = FD_SORTGROUPCLAUSE_TLESORTGROUPREF
-            );
-            *out = [so, u64::from(nf != 0), rf, 0];
-        }
-        23 => {
-            read_fields!(
-                n,
-                sop = FD_SETOPERATIONSTMT_OP,
-                all = FD_SETOPERATIONSTMT_ALL,
-                l = FD_SETOPERATIONSTMT_LARG,
-                r = FD_SETOPERATIONSTMT_RARG
-            );
-            *out = [u64::from(sop == 1) | (u64::from(all != 0) << 1), l, r, 0];
-        }
-        24 => {
-            read_fields!(
-                n,
-                fe = FD_RANGETBLFUNCTION_FUNCEXPR,
-                cn = FD_RANGETBLFUNCTION_FUNCCOLNAMES,
-                ct = FD_RANGETBLFUNCTION_FUNCCOLTYPES
-            );
-            *out = [fe, cn, ct, 0];
-        }
-        25 => {
-            read_fields!(
-                n,
-                nm = FD_COMMONTABLEEXPR_CTENAME,
-                rc = FD_COMMONTABLEEXPR_CTERECURSIVE,
-                q = FD_COMMONTABLEEXPR_CTEQUERY
-            );
-            *out = [nm, u64::from(rc != 0), q, 0];
-        }
-        26 => {
-            let [pr, cr] = fd_batch(
-                n,
-                [FD_APPENDRELINFO_PARENT_RELID, FD_APPENDRELINFO_CHILD_RELID],
-            );
-            *out = [pr, cr, 0, 0];
-        }
-        27 => {
-            read_fields!(
-                n,
-                ec = FD_PATHKEY_PK_ECLASS,
-                opf = FD_PATHKEY_PK_OPFAMILY,
-                nf = FD_PATHKEY_PK_NULLS_FIRST
-            );
-            let desc = inspect::descending(n.cast_mut());
-            *out = [ec, opf, u64::from(nf != 0) | (u64::from(desc != 0) << 1), 0];
-        }
-        28 => {
-            let [lr, rr] = fd_batch(
-                n,
-                [FD_RESTRICTINFO_LEFT_RELIDS, FD_RESTRICTINFO_RIGHT_RELIDS],
-            );
-            *out = [lr, rr, 0, 0];
-        }
-        29 => fd_set(u2p(a), FD_TARGETENTRY_RESNO, b),
-        30 => {
-            out[0] = match b as i64 {
-                0 => inspect::string_value(n.cast_mut()),
-                1 => inspect::integer_value(n.cast_mut()),
-                2 => inspect::float_value(n.cast_mut()),
-                _ => inspect::boolean_value(n.cast_mut()),
-            };
-        }
-        31 => {
-            out[0] = match b {
-                0 => fd_get(n, FD_SUBPLAN_PARAMIDS),
-                1 => fd_get(n, FD_ALTERNATIVESUBPLAN_SUBPLANS),
-                2 => fd_get(n, FD_PLACEHOLDERVAR_PHRELS),
-                3 => fd_get(n, FD_CASETESTEXPR_COLLATION),
-                4 => {
-                    let [mc, ic] =
-                        fd_batch(n, [FD_MINMAXEXPR_MINMAXCOLLID, FD_MINMAXEXPR_INPUTCOLLID]);
-                    mc | (ic << 32)
-                }
-                _ => fd_get(n, FD_ROWCOMPAREEXPR_INPUTCOLLIDS),
-            };
-        }
-        _ => out[0] = fd_get(n, FD_ARRAYEXPR_ELEMENTS),
-    }
+        _ => fields(n, [FD_ARRAYEXPR_ELEMENTS]),
+    })
 }
-pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), SiftError> {
-    let n = u2p(a) as *const c_void;
-    match c {
-        0 => {
-            read_fields!(
-                n,
-                oid = FD_INDEXOPTINFO_INDEXOID,
-                am = FD_INDEXOPTINFO_RELAM,
-                uq = FD_INDEXOPTINFO_UNIQUE,
-                im = FD_INDEXOPTINFO_IMMEDIATE,
-                hy = FD_INDEXOPTINFO_HYPOTHETICAL,
-                nkc = FD_INDEXOPTINFO_NKEYCOLUMNS,
-                nc = FD_INDEXOPTINFO_NCOLUMNS,
-                pg = FD_INDEXOPTINFO_PAGES
-            );
-            let pd = fd_get(n, FD_INDEXOPTINFO_INDPRED);
-            *out = [
-                oid,
-                am,
-                u64::from(uq != 0)
-                    | (u64::from(im != 0) << 1)
-                    | (u64::from(hy != 0) << 2)
-                    | ((nkc & 0xFFFF) << 8)
-                    | ((nc & 0xFFFF) << 24)
-                    | (pg << 40),
-                pd,
-            ];
-        }
-        1 => {
-            read_fields!(
-                n,
-                ik = FD_INDEXOPTINFO_INDEXKEYS,
-                opf = FD_INDEXOPTINFO_OPFAMILY,
-                col = FD_INDEXOPTINFO_INDEXCOLLATIONS
-            );
-            out[0] = ap_host::arr_rw(u2p(ik), 4, b, false, 1);
-            out[1] = ap_host::arr_rw(u2p(opf), 4, b, false, 0);
-            out[2] = ap_host::arr_rw(u2p(col), 4, b, false, 0);
-        }
-        2 => {
-            read_fields!(
-                n,
-                sc = FD_PATH_STARTUP_COST,
-                tc = FD_PATH_TOTAL_COST,
-                rw = FD_PATH_ROWS,
-                ps = FD_PATH_PARALLEL_SAFE,
-                pi = FD_PATH_PARAM_INFO
-            );
-            let (_, _, _, pt, _) = node_tags(n, false);
-            let is_scope = pt == 10
-                && fd_get(n, FD_CUSTOMPATH_METHODS)
-                    == (&raw const crate::plan::scope::pg_leaf::sift_agg_scope_path_methods as usize
-                        as u64);
-            *out = [
-                sc,
-                tc,
-                rw,
-                u64::from(ps != 0)
-                    | (u64::from(pi == 0) << 1)
-                    | (u64::from(is_scope) << 2)
-                    | (u64::from(pt == 11) << 3),
-            ];
-        }
-        3 => {
-            read_fields!(
-                n,
-                ptg = FD_PATH_PATHTARGET,
-                pk = FD_PATH_PATHKEYS,
-                par = FD_PATH_PARENT
-            );
-            let cp = if node_tags(n, false).3 == 10 {
-                fd_get(n, FD_CUSTOMPATH_CUSTOM_PRIVATE)
-            } else {
-                0
-            };
-            *out = [ptg, pk, par, cp];
-        }
-        4 => {
-            *out = fd_batch(
-                n,
-                [
-                    FD_CUSTOMPATH_CUSTOM_PATHS,
-                    FD_CUSTOMPATH_CUSTOM_PRIVATE,
-                    FD_CUSTOMPATH_FLAGS,
-                    FD_CUSTOMPATH_METHODS,
-                ],
-            )
-        }
-        5 => {
-            read_fields!(
-                n,
-                lt = FD_PLAN_LEFTTREE,
-                rt = FD_PLAN_RIGHTTREE,
-                tl = FD_PLAN_TARGETLIST
-            );
-            let (_, _, pt, _, _) = node_tags(n, false);
-            let o2 = match pt {
-                20 => fd_get(n, FD_CUSTOMSCAN_CUSTOM_PLANS),
-                21 => fd_get(n, FD_APPEND_APPENDPLANS),
-                22 => fd_get(n, FD_MERGEAPPEND_MERGEPLANS),
-                23 => fd_get(n, FD_BITMAPAND_BITMAPPLANS),
-                24 => fd_get(n, FD_BITMAPOR_BITMAPPLANS),
-                _ => 0,
-            };
-            let o3 = if pt == 7 {
-                fd_get(n, FD_SUBQUERYSCAN_SUBPLAN)
-            } else {
-                tl
-            };
-            *out = [lt, rt, o2, o3];
-        }
-        6 => {
-            let [ip, ql] = fd_batch(n, [FD_PLAN_INITPLAN, FD_PLAN_QUAL]);
-            let (_, _, pt, _, _) = node_tags(n, false);
-            let o2 = if matches!(pt, 1..=3) {
-                fd_get(n, FD_JOIN_JOINQUAL)
-            } else {
-                0
-            };
-            let o3 = if pt == 20 {
-                fd_get(n, FD_CUSTOMSCAN_CUSTOM_PRIVATE)
-            } else {
-                0
-            };
-            *out = [ip, ql, o2, o3];
-        }
-        7 => {
-            read_fields!(
-                n,
-                cp = FD_CUSTOMSCAN_CUSTOM_PLANS,
-                ce = FD_CUSTOMSCAN_CUSTOM_EXPRS,
-                cr = FD_CUSTOMSCAN_CUSTOM_RELIDS,
-            );
-            let fl = inspect::scan_flags(n.cast_mut());
-            *out = [
-                cp,
-                ce,
-                cr,
-                ((fl >> 5) & 1)
-                    | (((fl >> 2) & 1) << 1)
-                    | (((fl >> 3) & 1) << 2)
-                    | (((fl >> 1) & 1) << 3),
-            ];
-        }
-        8 => {
-            read_fields!(
-                n,
-                pt = FD_PLANNEDSTMT_PLANTREE,
-                sp = FD_PLANNEDSTMT_SUBPLANS,
-                rt = FD_PLANNEDSTMT_RTABLE
-            );
-            *out = [pt, sp, rt, 0];
-        }
-        9 => {
-            out[0] = match b {
-                0 => {
-                    let pt = node_tags(n, false).2;
-                    if matches!(pt, 7 | 17..=20 | 25..=27 | 31) {
-                        fd_get(n, FD_SCAN_SCANRELID)
-                    } else {
-                        0
-                    }
-                }
-                1 => fd_get(n, FD_PATHTARGET_EXPRS),
-                2 => fd_get(n, FD_GROUPPATHEXTRADATA_HAVINGQUAL),
-                3 => fd_get(n, FD_JOINPATHEXTRADATA_SJINFO),
-                _ => fd_get(n, FD_JOINPATHEXTRADATA_RESTRICTLIST),
-            };
-        }
-        10 => {
-            read_fields!(
-                n,
-                rt = FD_AGGPLAN_SPEC_ROUTE,
-                ops = FD_AGGPLAN_OPS,
-                rid = FD_AGGPLAN_RELID,
-                tbl = FD_AGGPLAN_IS_TABLE,
-                np = FD_AGGPLAN_SPEC_NPARTS,
-                root = FD_AGGPLAN_ROOT
-            );
-            *out = [
-                rt,
-                ops,
-                rid | (u64::from(tbl != 0) << 32) | ((np & 0xFFFF_FFFF) << 33),
-                root,
-            ];
-        }
-        11 => {
-            *out = fd_batch(
-                n,
-                [
-                    FD_AGGPLAN_REL,
-                    FD_AGGPLAN_INDEX,
-                    FD_AGGPLAN_OUT,
-                    FD_AGGPLAN_ELEM_REL,
-                ],
-            )
-        }
-        12 => {
-            *out = fd_batch(
-                n,
-                [
-                    FD_AGGPLAN_SPEC_EXT,
-                    FD_AGGPLAN_DIM_RELS,
-                    FD_AGGPLAN_SPEC_KEY_SHARE,
-                    FD_AGGPLAN_SPEC_KEY_RUNS,
-                ],
-            )
-        }
-        _ => {
-            let args = [u64::from(c != 13), b, 0, 0, 0, 0, 0, 0, 0];
-            *out = cat_ops::xdim_op(p2u(n), 7, &args)?;
-        }
-    }
-    Ok(())
+pub fn fields<const N: usize>(node: *mut c_void, ids: [u16; N]) -> [u64; 4] {
+    let mut out = [0; 4];
+    out[..N].copy_from_slice(&fd_batch(node, ids));
+    out
+}
+pub fn pathtarget_exprs(a: u64) -> Result<u64, SiftError> {
+    let n = p_u64::<c_void>(a).cast_const();
+    Ok(fd_get(n, FD_PATHTARGET_EXPRS))
 }
 const OPER_EXPR_FIELDS: [u16; 5] = [
     FD_OPEXPR_ARGS,
@@ -627,32 +790,14 @@ const FUNC_EXPR_FIELDS: [u16; 5] = [
     FD_FUNCEXPR_FUNCCOLLID,
     FD_FUNCEXPR_INPUTCOLLID,
 ];
-const IO_COERCION_FIELDS: [u16; 4] = [
-    FD_COERCEVIAIO_ARG,
-    FD_COERCEVIAIO_RESULTTYPE,
-    FD_COERCEVIAIO_COERCEFORMAT,
-    FD_COERCEVIAIO_RESULTCOLLID,
-];
-const TARGET_ENTRY_FIELDS: [u16; 4] = [
-    FD_TARGETENTRY_EXPR,
-    FD_TARGETENTRY_RESNO,
-    FD_TARGETENTRY_RESJUNK,
-    FD_TARGETENTRY_RESSORTGROUPREF,
-];
-const SCOPE_RESTRICTION_FIELDS: [u16; 4] = [
-    FD_RESTRICTINFO_CLAUSE,
-    FD_RESTRICTINFO_PSEUDOCONSTANT,
-    FD_RESTRICTINFO_REQUIRED_RELIDS,
-    FD_RESTRICTINFO_SECURITY_LEVEL,
-];
-const SCALAR_ARRAY_FIELDS: [u16; 4] = [
-    FD_SCALARARRAYOPEXPR_ARGS,
-    FD_SCALARARRAYOPEXPR_OPNO,
-    FD_SCALARARRAYOPEXPR_USEOR,
-    FD_SCALARARRAYOPEXPR_INPUTCOLLID,
-];
-const SUBLINK_FIELDS: [u16; 3] = [
-    FD_SUBLINK_SUBLINKTYPE,
-    FD_SUBLINK_SUBSELECT,
-    FD_SUBLINK_TESTEXPR,
-];
+fn expression_operation(node: *mut c_void, other: u64, operation: u64) -> Result<u64, SiftError> {
+    let mut ap = ap_host::SiftApArgs::default();
+    host_op!(
+        ap,
+        scope_catalog,
+        u = [6, u64_p(node), operation],
+        i = [6],
+        p = [node, p_u64::<c_void>(other)]
+    )?;
+    Ok(ap.u[0])
+}

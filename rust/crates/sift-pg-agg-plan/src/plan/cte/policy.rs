@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
+use crate::ile::keys_src;
 use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::ir::ptr_u;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free,
@@ -11,7 +11,9 @@ use crate::plan::host::client;
 use crate::plan::host::client::read;
 use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
+use crate::plan::host::inspect;
 use crate::plan::host::pg;
+use core::ffi::c_void;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 use sift_plan_ir::cte::policy_driver::{CtePolicyHost, RelIndexLeads};
@@ -19,18 +21,19 @@ use sift_plan_ir::pg_ast::PgPtr;
 use std::collections::HashSet;
 impl CtePolicyHost for PgCteHost {
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
-        crate::ile::keys_src::rel_scannable_impl(relid)
+        keys_src::rel_scannable_impl(relid)
     }
     fn collect_agg_fact_oids(&mut self, stmt: PgPtr) -> Result<Vec<u32>, SiftError> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        let rtable = client::fd_get(stmt.raw.cast(), FD_PSTMT_RTABLE);
+        let rtable = client::fd_ptr(stmt.raw.cast(), FD_PSTMT_RTABLE);
         let rlen = p_list_len(rtable);
-        stmt_walk(ptr_u(stmt), &mut |p, _| {
+        stmt_walk(stmt.raw.cast::<c_void>(), &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
-                let list = cte::plan(&[0, p, 0, 0, 0, 0, 0, 0])?[0];
-                if list != 0 {
+                let list =
+                    cte::plan(&[0, (p) as usize as u64, 0, 0, 0, 0, 0, 0])?[0].cast::<c_void>();
+                if !list.is_null() {
                     let n = p_list_len(list);
                     for i in 0..n {
                         let oid = p_list_nth_oid(list, i);
@@ -42,7 +45,7 @@ impl CtePolicyHost for PgCteHost {
                 } else {
                     let srid = fd_get(p, FD_SCAN_RELID) as usize;
                     if srid > 0 && srid <= rlen && (expressions::scan_flags(p)? & 2) != 0 {
-                        let rte = p_list_nth(rtable, srid - 1);
+                        let rte = p_list_nth(rtable, srid - 1).cast::<c_void>();
                         if read::rte_kind(rte) == PG_RTE_RELATION {
                             let oid = read::rte_relid(rte) as u32;
                             if seen.insert(oid) {
@@ -66,8 +69,8 @@ impl CtePolicyHost for PgCteHost {
             for i in 0..n {
                 let idxoid = p_list_nth_oid(idxs, i);
                 let ir = expressions::index_open(u64::from(idxoid))?;
-                let index = crate::plan::host::inspect::index_relation(ir as *const _);
-                pg::index_close(ir as *mut _, 0)?;
+                let index = inspect::index_relation(ir.cast_const());
+                pg::index_close(ir, 0)?;
                 if index.valid_lead {
                     let lead = index.first_key;
                     if lead == 0 {
@@ -83,7 +86,7 @@ impl CtePolicyHost for PgCteHost {
                 lead_attnos,
             })
         })();
-        let _ = pg::table_close(rel as *mut _, 0);
+        let _ = pg::table_close(rel, 0);
         res
     }
     fn collect_expr_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
@@ -91,7 +94,7 @@ impl CtePolicyHost for PgCteHost {
         impl crate::plan::cte::tree_walk::WalkVisitor for CollectVars<'_> {
             #[inline(always)]
             fn visit(&mut self, n: u64) -> Result<WalkCtrl, SiftError> {
-                if node_tags(n).1 == NK_VAR {
+                if node_tags(n as usize as *mut c_void).1 == NK_VAR {
                     self.0.push(pg_ptr(n));
                     return Ok(WalkCtrl::Skip);
                 }
@@ -100,7 +103,7 @@ impl CtePolicyHost for PgCteHost {
         }
         let mut vars = Vec::new();
         crate::plan::cte::tree_walk::deep_walk_with(
-            ptr_u(expr),
+            expr.raw as usize as u64,
             None,
             0,
             false,

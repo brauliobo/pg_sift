@@ -1,7 +1,9 @@
 use crate::abi::consts::{SIG_BLOCK, SIG_SETMASK};
+use crate::abi::pg_types;
 use crate::col::compress::{sift_colz_thread_fini, sift_colz_thread_init};
 use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc_exit_cb};
 use crate::crt::host::leaf::queries::{relid_relam, type_align};
+use crate::crt::host::par;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, GetCurrentCommandId, InterruptHoldoffCount, IsTransactionState,
@@ -10,22 +12,31 @@ use crate::crt::host::pg_syms::{
     relation_close, sift_catalog, sift_dsm_try, sift_format_version, sift_page_init_data,
     sigdelset, sigfillset,
 };
+use crate::crt::host::shm_budget;
+use crate::csys::par_pool;
+use crate::csys::sql_api;
+use crate::csys::store_qual;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
+use core::mem;
 use core::ptr;
+use core::slice;
+use sift_abi::PgNode;
+use sift_pg_agg_plan::plan::maint::inspect;
+use sift_pg_col::host::types;
 sift_pg_base::pg_backend_local! {
     static PAR_LEASE: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn par_lease_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe { crate::crt::host::par::sift_crt_par_lease_init(type_align(128, ptr).cast()) };
+    unsafe { par::sift_crt_par_lease_init(type_align(128, ptr).cast()) };
 }
 pub(crate) unsafe fn sql_rel_am(p0: *const c_void) -> u64 {
     unsafe {
         let mut raw = [0u8; 80];
         pg::sift_crt_pg_relation_info(p0, raw.as_mut_ptr().cast());
-        let u = core::slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
+        let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
         u64::from(u[3])
     }
 }
@@ -51,23 +62,15 @@ pub(crate) unsafe fn sql_note_maint_obs(p0: *const c_void) -> u64 {
             start_ts: i64,
             wal_delta: u64,
             duration_ms: u64,
-            res: *const crate::csys::sql_api::CMaintainResult,
+            res: *const sql_api::CMaintainResult,
         }
         let o = &*p0.cast::<CObs>();
         let r = &*o.res;
         let db = crate::crt::host::pg_syms::MyDatabaseId;
         if !r.busy {
-            sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_run(
-                db,
-                o.relid,
-                o.wal_delta,
-                o.duration_ms,
-                0,
-                0,
-                5,
-            );
+            inspect::sift_maint_rel_obs_note_run(db, o.relid, o.wal_delta, o.duration_ms, 0, 0, 5);
         }
-        sift_pg_agg_plan::plan::maint::inspect::sift_maint_history_note_step(
+        inspect::sift_maint_history_note_step(
             db,
             o.relid,
             14,
@@ -88,7 +91,7 @@ pub(crate) unsafe fn sql_note_maint_obs(p0: *const c_void) -> u64 {
 }
 pub(crate) unsafe fn sql_api_close(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
-        let r = &mut *p0.cast_mut().cast::<crate::csys::sql_api::CApiRel>();
+        let r = &mut *p0.cast_mut().cast::<sql_api::CApiRel>();
         if !r.rel.is_null() {
             relation_close(r.rel, i0 as c_int);
             r.rel = ptr::null_mut();
@@ -115,9 +118,7 @@ pub(crate) unsafe fn qual_col_info(p0: *const c_void, p1: *const c_void, i0: i64
     unsafe {
         let col = pg::sift_crt_pg_schema_column(p0, i0 as i16) as usize
             as *const sift_abi::ffi::CSiftColDef;
-        let out = &mut *p1
-            .cast_mut()
-            .cast::<crate::csys::store_qual::CTableColInfo>();
+        let out = &mut *p1.cast_mut().cast::<store_qual::CTableColInfo>();
         ptr::write_bytes(out, 0, 1);
         if !col.is_null() {
             let d = &*col;
@@ -133,7 +134,7 @@ pub(crate) unsafe fn qual_col_info(p0: *const c_void, p1: *const c_void, i0: i64
         0
     }
 }
-pub(crate) unsafe fn qual_const_info(p0: *const sift_abi::PgNode, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn qual_const_info(p0: *const PgNode, p1: *const c_void) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_const_fields(p0, raw.as_mut_ptr().cast());
@@ -158,11 +159,11 @@ pub(crate) fn qual_f4_nan(i0: i64) -> u64 {
 pub(crate) fn qual_f8_nan(i0: i64) -> u64 {
     u64::from(f64::from_bits(i0 as u64).is_nan())
 }
-pub(crate) unsafe fn qual_strip_var(p0: *const sift_abi::PgNode, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn qual_strip_var(p0: *const PgNode, p1: *const c_void) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_var_fields(p0, raw.as_mut_ptr().cast());
-        let out = &mut *p1.cast_mut().cast::<crate::abi::pg_types::CStripVarOut>();
+        let out = &mut *p1.cast_mut().cast::<pg_types::CStripVarOut>();
         out.is_var = raw[0] != 0;
         out.levelsup = raw[1] as u32;
         out.attno = raw[2] as u16 as i16;
@@ -176,7 +177,7 @@ pub(crate) fn qual_op_strat(i0: i64) -> u64 {
         i64::from(get_op_opfamily_strategy(opno, opf)) as u64
     }
 }
-pub(crate) unsafe fn qual_saop_inspect(p0: *const sift_abi::PgNode, p1: *const c_void) -> u64 {
+pub(crate) unsafe fn qual_saop_inspect(p0: *const PgNode, p1: *const c_void) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_array_fields(p0, raw.as_mut_ptr().cast());
@@ -222,20 +223,20 @@ pub(crate) unsafe fn store_memo_env(p0: *const c_void) -> u64 {
         0
     }
 }
-pub(crate) fn par_lease_get() -> u64 {
+pub(crate) fn par_lease_get() -> *mut c_void {
     unsafe {
         if !PAR_LEASE_TRIED.with(Cell::get) {
             PAR_LEASE_TRIED.with(|c| c.set(true));
             let raw = sift_dsm_try(
                 c"sift_par_helpers_2".as_ptr(),
-                core::mem::size_of::<crate::csys::par_pool::CParLease>() + 128,
+                mem::size_of::<par_pool::CParLease>() + 128,
                 par_lease_init,
             );
             if !raw.is_null() {
                 PAR_LEASE.with(|c| c.set(type_align(128, raw)));
             }
         }
-        PAR_LEASE.with(Cell::get) as usize as u64
+        PAR_LEASE.with(Cell::get)
     }
 }
 pub(crate) fn par_lease_clear() -> u64 {
@@ -247,7 +248,7 @@ pub(crate) fn par_pool_reg_exit() -> u64 {
     unsafe {
         if !PAR_EXIT_REG.with(Cell::get) {
             PAR_EXIT_REG.with(|c| c.set(true));
-            crate::crt::host::shm_budget::sift_shm_register_before_exit(par_pool_exit_cb, 0);
+            shm_budget::sift_shm_register_before_exit(par_pool_exit_cb, 0);
             on_proc_exit(par_pool_proc_exit_cb, 0);
             let _ = pthread_atfork(None, None, Some(par_pool_fork_cb));
         }
@@ -299,10 +300,10 @@ pub(crate) unsafe fn par_sigmask_pop(p0: *const c_void) -> u64 {
 }
 pub(crate) unsafe fn par_arena_init(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
-        use sift_pg_col::host::types::CArena;
+        use types::CArena;
         let arenas = p0.cast_mut().cast::<CArena>();
         let slab = p1.cast_mut().cast::<u8>();
-        let sz = core::slice::from_raw_parts(i0 as usize as *const usize, 3);
+        let sz = slice::from_raw_parts(i0 as usize as *const usize, 3);
         *arenas = CArena {
             base: slab,
             cap: sz[0],

@@ -236,10 +236,10 @@ pub use vector::vector_leaf;
 unsafe extern "C" {
     pub(crate) fn sift_ile_coercion(node: *mut c_void, out: *mut u64) -> SiftStatus;
     pub(crate) fn sift_ile_state(
-        node: u64,
+        node: *mut c_void,
         field: u64,
         arg2: u64,
-        arg3: u64,
+        arg3: *mut c_void,
         arg4: u64,
         out: *mut u64,
         err: *mut SiftErrBuf,

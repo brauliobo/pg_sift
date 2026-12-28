@@ -5,13 +5,24 @@ pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
 use crate::plan::host::join as join_host;
+use crate::plan::host::snapshot;
+use crate::plan::join::asof_exec;
+use crate::plan::join::batch_agg;
+use crate::plan::join::batch_pipe;
+use crate::plan::join::hash_exec;
+use crate::plan::join::lookup_found;
+use crate::plan::join::plan::lookup;
+use crate::plan::join::push;
+use crate::plan::join::shared_dim;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::raw_enum;
 pub const OID_INT4RANGE: u32 = 3904;
 pub use crate::plan::consts::{OID_DATERANGE, OID_TSRANGE, OID_TSTZRANGE};
 pub const OID_INT8RANGE: u32 = 3926;
@@ -75,62 +86,60 @@ pub struct CSiftAggFoundStats {
     pub why: *const c_char,
 }
 pub use crate::abi::sift_types::CSiftAggKey;
-pub fn mcxt_create_small(parent: u64, name: &CStr) -> Result<u64, SiftError> {
+pub fn mcxt_create_small(
+    parent: *mut sift_abi::HostMemCtx,
+    name: &CStr,
+) -> Result<*mut c_void, SiftError> {
     let out: *mut sift_abi::HostMemCtx =
         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_host_pg_mcxt_create_small(
-                p_u64(parent),
-                name.as_ptr(),
-                core::ptr::from_mut(output),
-                eb,
-            )
+            sift_host_pg_mcxt_create_small(parent, name.as_ptr(), ptr::from_mut(output), eb)
         })?;
-    Ok(u64_pm(out))
+    Ok(out.cast())
 }
-pub fn mcxt_reset(cx: u64) -> Result<(), SiftError> {
-    if cx != 0 {
-        unsafe { host_result!(crate::pg::externs::sift_host_pg_mcxt_reset(p_u64(cx))) }?;
+pub fn mcxt_reset(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
+    if !cx.is_null() {
+        unsafe { host_result!(crate::pg::externs::sift_host_pg_mcxt_reset(cx)) }?;
     }
     Ok(())
 }
-pub fn mcxt_delete(cx: u64) -> Result<(), SiftError> {
-    if cx != 0 {
-        unsafe { host_result!(crate::pg::externs::sift_host_pg_mcxt_delete(p_u64(cx))) }?;
+pub fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
+    if !cx.is_null() {
+        unsafe { host_result!(crate::pg::externs::sift_host_pg_mcxt_delete(cx)) }?;
     }
     Ok(())
 }
 pub fn pump_pipe_batch<F>(
-    node: u64,
-    out: &mut crate::plan::join::batch_pipe::CSiftPipeBatch,
+    node: *mut c_void,
+    out: &mut batch_pipe::CSiftPipeBatch,
     mut next_slot: F,
 ) -> Result<u64, SiftError>
 where
-    F: FnMut(u64) -> Result<u64, SiftError>,
+    F: FnMut(u64) -> Result<*mut c_void, SiftError>,
 {
     unsafe {
         let ecxt = join_host::structs::tail::plan_state(node)?[3];
         let ps1 = join_host::structs::tail::state_exprs(node, 0)?;
-        crate::plan::join::batch_pipe::sift_pipe_batch_reset(out);
+        batch_pipe::sift_pipe_batch_reset(out);
         while usize::from(out.nrows) < sift_abi::agg::SIFT_VEC_LEN {
             let slot = next_slot(ecxt)?;
-            if slot == 0 {
+            if slot.is_null() {
                 break;
             }
-            join_host::finish_node(ecxt, slot, 3, &[])?[0];
-            if ps1[1] != 0 && join_host::execute_node(ps1[1], ecxt, 5, &[])?[0] == 0 {
+            join_host::set_exprcontext_ecxt_scantuple(ecxt, slot)?;
+            if !ps1[1].is_null() && join_host::eval_qual(ps1[1], ecxt)? == 0 {
                 continue;
             }
-            let proj = if ps1[2] != 0 {
-                join_host::execute_node(ps1[2], 0, 6, &[])?[0]
+            let proj = if !ps1[2].is_null() {
+                join_host::project(ps1[2])?
             } else {
                 slot
             };
-            crate::plan::join::batch_pipe::pipe_batch_append_slot(out, proj)?;
+            batch_pipe::pipe_batch_append_slot(out, proj)?;
         }
         if out.nrows == 0 {
             return Ok(0);
         }
-        crate::plan::join::batch_pipe::sift_pipe_batch_finalize(out);
+        batch_pipe::sift_pipe_batch_finalize(out);
         Ok(1)
     }
 }
@@ -172,33 +181,36 @@ pub use crate::plan::scope::pg::{
     list_concat_copy, list_copy, list_free, list_member, list_member_oid, list_member_ptr,
 };
 pub use join_host::{bms_singleton, list_append_unique_ptr, list_concat_unique_ptr};
-pub fn list_len(l: u64) -> Result<usize, SiftError> {
-    Ok(client::list_length(l as *const _) as usize)
+pub fn list_len(l: *mut sift_abi::PgList) -> Result<usize, SiftError> {
+    Ok(client::list_length(l.cast_const()) as usize)
 }
-pub fn list_nth(l: u64, idx: usize) -> Result<u64, SiftError> {
-    Ok(client::list_ptr(l as *const _, idx as i64))
+pub fn list_nth(
+    l: *mut sift_abi::PgList,
+    idx: usize,
+) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
+    Ok((client::list_ptr(l.cast_const(), idx as i64)).cast())
 }
-pub fn list_nth_oid(l: u64, idx: usize) -> Result<u32, SiftError> {
-    Ok(client::list_oid(l as *const _, idx as i64) as u32)
+pub fn list_nth_oid(l: *mut PgList, idx: usize) -> Result<u32, SiftError> {
+    Ok(client::list_oid(l.cast_const(), idx as i64) as u32)
 }
-pub fn list_nth_int(l: u64, idx: usize) -> Result<i32, SiftError> {
-    Ok(client::list_int(l as *const _, idx as i64) as i32)
+pub fn list_nth_int(l: *mut sift_abi::PgList, idx: usize) -> Result<i32, SiftError> {
+    Ok(client::list_int(l.cast_const(), idx as i64) as i32)
 }
-pub fn list_make_ptrs(items: &[u64]) -> Result<u64, SiftError> {
-    join_host::complex::bitmap(0, 0, 0, items).map(|v| v[0])
+pub fn list_make_ptrs(items: &[u64]) -> Result<*mut c_void, SiftError> {
+    join_host::complex::make_list(items).map(|v| v[0])
 }
 pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = items.iter().map(|&x| x as i64 as u64).collect();
-    join_host::complex::bitmap(0, 0, 1, &vals).map(|v| v[0])
+    join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
 }
-pub fn bms_members(bms: u64) -> Result<Vec<u32>, SiftError> {
+pub fn bms_members(bms: *mut c_void) -> Result<Vec<u32>, SiftError> {
     let mut out = Vec::new();
-    if bms == 0 {
+    if bms.is_null() {
         return Ok(out);
     }
     let mut base = 0u32;
     loop {
-        let ch = join_host::complex::bitmap(bms, u64::from(base), 3, &[])?;
+        let ch = join_host::complex::window(bms, u64::from(base))?;
         for (wi, &w) in ch[..3].iter().enumerate() {
             let mut bits = w;
             while bits != 0 {
@@ -214,17 +226,17 @@ pub fn bms_members(bms: u64) -> Result<Vec<u32>, SiftError> {
     }
     Ok(out)
 }
-pub fn bms_from_u32s(ids: &[u32]) -> Result<u64, SiftError> {
+pub fn bms_from_u32s(ids: &[u32]) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
-    join_host::complex::bitmap(0, 0, 2, &vals).map(|v| v[0])
+    join_host::complex::make_bitmap(&vals).map(|v| v[0].cast())
 }
-pub fn bms_is_member(bms: u64, m: u32) -> Result<bool, SiftError> {
-    Ok(client::bitmap(bms as *const _).member(m as i32))
+pub fn bms_is_member(bms: *mut sift_abi::PgBitmapset, m: u32) -> Result<bool, SiftError> {
+    Ok(client::bitmap(bms.cast_const()).member(m as i32))
 }
-pub fn bms_num_members(bms: u64) -> Result<usize, SiftError> {
-    Ok(client::bitmap(bms as *const _).count() as usize)
+pub fn bms_num_members(bms: *mut sift_abi::PgBitmapset) -> Result<usize, SiftError> {
+    Ok(client::bitmap(bms.cast_const()).count() as usize)
 }
-pub fn bms_mask_u64x4(bms: u64) -> Result<[u64; 4], SiftError> {
+pub fn bms_mask_u64x4(bms: *mut c_void) -> Result<[u64; 4], SiftError> {
     let mut w = [0u64; 4];
     for r in bms_members(bms)? {
         if r < 256 {
@@ -233,37 +245,37 @@ pub fn bms_mask_u64x4(bms: u64) -> Result<[u64; 4], SiftError> {
     }
     Ok(w)
 }
-pub fn pg_node_tag(n: u64) -> Result<u32, SiftError> {
+pub fn pg_node_tag(n: *mut c_void) -> Result<u32, SiftError> {
     Ok(join_host::node_kind(n)?[0] as u32)
 }
-pub fn pg_equal(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(join_host::expression(a, b, 0)?[0] != 0)
+pub fn pg_equal(a: *mut c_void, b: *mut c_void) -> Result<bool, SiftError> {
+    Ok(join_host::equal(a, b)? != 0)
 }
-pub fn pg_copy_object(n: u64) -> Result<u64, SiftError> {
-    if n == 0 {
+pub fn pg_copy_object(n: *mut c_void) -> Result<u64, SiftError> {
+    if n.is_null() {
         return Ok(0);
     }
-    join_host::expression(n, 0, 1).map(|v| v[0])
+    join_host::copy(n).map(|v| u64_p(v[0]))
 }
 pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
-    let p = join_host::expression(n, 0, 2)?[0];
-    if p == 0 {
+    let p = join_host::node_string(n as usize as *mut c_void)?;
+    if p.is_null() {
         return Ok(String::new());
     }
-    let s = unsafe { CStr::from_ptr(pc_u64::<c_char>(p)) }
+    let s = unsafe { CStr::from_ptr(p.cast::<c_char>()) }
         .to_string_lossy()
         .into_owned();
-    join_host::finish_slot(p, 0, 6, &[])?[0];
+    join_host::free(p)?;
     Ok(s)
 }
-pub fn pg_expr_type(n: u64) -> Result<u32, SiftError> {
+pub fn pg_expr_type(n: *mut c_void) -> Result<u32, SiftError> {
     Ok(join_host::structs::expression_type(n)?[0] as u32)
 }
-pub fn pg_expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
+pub fn pg_expr_type_mod_coll(n: *mut c_void) -> Result<(u32, i32, u32), SiftError> {
     let o = join_host::structs::expression_type(n)?;
     Ok((o[0] as u32, o[1] as i64 as i32, o[2] as u32))
 }
-pub fn pg_var_info(v: u64) -> Result<(u32, i16, u32, u32, i32, u32, bool), SiftError> {
+pub fn pg_var_info(v: *mut c_void) -> Result<(u32, i16, u32, u32, i32, u32, bool), SiftError> {
     let o = join_host::structs::variable(v)?;
     Ok((
         o[0] as u32,
@@ -275,17 +287,17 @@ pub fn pg_var_info(v: u64) -> Result<(u32, i16, u32, u32, i32, u32, bool), SiftE
         o[3] != 0,
     ))
 }
-pub fn pg_pull_varnos(root: u64, n: u64) -> Result<u64, SiftError> {
+pub fn pg_pull_varnos(root: *mut c_void, n: *mut c_void) -> Result<u64, SiftError> {
     join_host::variables(root, n, 0).map(|v| v[0])
 }
-pub fn pg_pull_var_clause(n: u64) -> Result<u64, SiftError> {
-    join_host::variables(n, 0, 1).map(|v| v[0])
+pub fn pg_pull_var_clause(n: *mut c_void) -> Result<u64, SiftError> {
+    join_host::variables(n, ptr::null_mut(), 1).map(|v| v[0])
 }
-pub fn pg_plain_var(n: u64) -> Result<u64, SiftError> {
-    join_host::ext::plain_var(n, 0, 0).map(|v| v[0])
+pub fn pg_plain_var(n: *mut c_void) -> Result<*mut c_void, SiftError> {
+    join_host::ext::is_plain_var(n).map(|v| v[0] as usize as *mut c_void)
 }
 pub fn pg_strip_relabel(n: u64) -> Result<u64, SiftError> {
-    join_host::ext::plain_var(n, 0, 1).map(|v| v[0])
+    join_host::ext::strip_relabel_const(n).map(|v| v[0])
 }
 pub fn pg_cfi(check_stack: bool) -> Result<(), SiftError> {
     join_host::ext::tail::count(u64::from(check_stack))?[0];
@@ -310,8 +322,8 @@ pub struct PgCostGucs {
     pub planner_epoch: u64,
 }
 pub fn pg_cost_gucs() -> Result<PgCostGucs, SiftError> {
-    let g0 = crate::plan::host::snapshot::planner_settings();
-    let g6 = crate::plan::host::snapshot::path_settings();
+    let g0 = snapshot::planner_settings();
+    let g6 = snapshot::path_settings();
     Ok(PgCostGucs {
         seq_page_cost: g0.seq_cost,
         cpu_tuple_cost: g0.tuple_cost,
@@ -336,49 +348,52 @@ pub fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError
     }
     Ok(())
 }
-pub fn cscan_end_owned<T, F>(node: u64, cleanup: F) -> Result<u64, SiftError>
+pub fn cscan_end_owned<T, F>(node: *mut c_void, cleanup: F) -> Result<*mut c_void, SiftError>
 where
-    F: FnOnce(u64, *mut T) -> Result<*mut c_void, SiftError>,
+    F: FnOnce(*mut c_void, *mut T) -> Result<*mut c_void, SiftError>,
 {
-    let cs = join_host::structs::tail::update_state(node, 0, 0)?;
-    if cs[2] != 0 {
-        let slot = cleanup(cs[0], p_u64::<T>(cs[2]))?;
-        join_host::structs::tail::update_state(node, 0, 2)?[0];
+    let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
+    if !cs[2].is_null() {
+        let slot = cleanup(cs[0], cs[2].cast::<T>())?;
+        join_host::structs::tail::update_state(node, ptr::null_mut(), 2)?[0];
         pg_drop_owned_slot(slot.cast())?;
     }
-    Ok(0)
+    Ok(ptr::null_mut())
 }
+raw_enum!(JoinScan { Hash = 0, Asof = 1, Aggregate = 2, Push = 3 });
+raw_enum!(JoinScanStep { Begin = 1, Next = 2, End = 3, Rescan = 4, Explain = 5, EstimateParallel = 6, InitParallel = 7, ReinitParallel = 8, AttachWorker = 9, Shutdown = 10 });
+raw_enum!(JoinCallback { CompileFact = 1, AddFact = 2, FilterPair = 3, BuildParallel = 4, NextAsofBatch = 5, RetainAsofRow = 6, NextPushedRow = 7, NextJoinBatch = 8, ResetJoinBatch = 9, NextAggregateBatch = 10, ResetAggregateBatch = 11, ResetPlanRelations = 12, ForgetBatchFilter = 13, ForgetSharedDimension = 14, MutateExpression = 15, WalkExpression = 16, WalkLookupReads = 17 });
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_join_cscan_plan(
     kind: u32,
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     best: *mut c_void,
-    tlist: *mut sift_abi::PgList,
-    clauses: *mut sift_abi::PgList,
-    custom_plans: *mut sift_abi::PgList,
+    tlist: *mut PgList,
+    clauses: *mut PgList,
+    custom_plans: *mut PgList,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let (r, rl, b, tl, cl, cp) = (
-                u64_pm(root),
-                u64_pm(rel),
-                u64_pm(best),
-                u64_pm(tlist),
-                u64_pm(clauses),
-                u64_pm(custom_plans),
+                root.cast::<c_void>(),
+                rel,
+                best,
+                (tlist).cast::<c_void>(),
+                clauses.cast::<c_void>(),
+                (custom_plans).cast::<c_void>(),
             );
-            let plan = match kind {
-                0 => crate::plan::join::hash_exec::join_plan_path(r, rl, b, tl, cl, cp)?,
-                1 => crate::plan::join::asof_exec::asof_plan_path(r, rl, b, tl, cl, cp)?,
-                2 => crate::plan::join::batch_agg::bagg_plan_path(r, rl, b, tl, cl, cp)?,
-                3 => crate::plan::join::push::exec::push_plan_path(r, rl, b, tl, cl, cp)?,
-                _ => 0,
+            let plan = match JoinScan::from_raw(kind) {
+                Some(JoinScan::Hash) => hash_exec::join_plan_path(r, rl, b, tl, cl, cp)?,
+                Some(JoinScan::Asof) => asof_exec::asof_plan_path(r, rl, b, tl, cl, cp)?,
+                Some(JoinScan::Aggregate) => batch_agg::bagg_plan_path(r, rl, b, tl, cl, cp)?,
+                Some(JoinScan::Push) => push::exec::push_plan_path(r, rl, b, tl, cl, cp)?,
+                _ => ptr::null_mut::<c_void>(),
             };
             if !out.is_null() {
-                *out = p_u64(plan);
+                *out = plan;
             }
             Ok(())
         })
@@ -392,18 +407,23 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
     a: *mut c_void,
     b: *mut c_void,
     flags: c_int,
-    out: *mut u64,
+    out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let (n, pa, pb) = (u64_pm(node), u64_pm(a), u64_pm(b));
-            let val = match kind {
-                0 => crate::plan::join::hash_exec::join_cscan_exec(op, n, pa, pb, flags)?,
-                1 => crate::plan::join::asof_exec::exec::asof_cscan_exec(op, n, pa, pb, flags)?,
-                2 => crate::plan::join::batch_agg::exec::bagg_cscan_exec(op, n, pa, pb, flags)?,
-                3 => crate::plan::join::push::exec::push_cscan_exec(op, n, pa, pb, flags)?,
-                _ => 0,
+            let (n, pa, pb) = (node, a, b);
+            let Some(op) = JoinScanStep::from_raw(op) else {
+                return Err(SiftError::invariant(format!("unknown join scan step {op}")));
+            };
+            let val = match JoinScan::from_raw(kind) {
+                Some(JoinScan::Hash) => hash_exec::join_cscan_exec(op, n, pa, pb, flags)?,
+                Some(JoinScan::Asof) => asof_exec::exec::asof_cscan_exec(op, n, pa, pb, flags)?,
+                Some(JoinScan::Aggregate) => {
+                    batch_agg::exec::bagg_cscan_exec(op, n, pa, pb, flags)?
+                }
+                Some(JoinScan::Push) => push::exec::push_cscan_exec(op, n, pa, pb, flags)?,
+                _ => ptr::null_mut::<c_void>(),
             };
             sift_pg_base::guard::write_opt(out, val);
             Ok(())
@@ -413,55 +433,57 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
 pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
     kind: u32,
     ctx: *mut c_void,
-    a: u64,
-    b: u64,
+    a: *mut c_void,
+    b: *mut c_void,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let val = match kind {
-                1 => crate::plan::join::plan::lookup::cb_join_compile(ctx, a)?,
-                2 => {
-                    crate::plan::join::plan::lookup::cb_join_add(ctx, a)?;
+            let val = match JoinCallback::from_raw(kind) {
+                Some(JoinCallback::CompileFact) => lookup::cb_join_compile(ctx, a)?,
+                Some(JoinCallback::AddFact) => {
+                    lookup::cb_join_add(ctx, a)?;
                     0
                 }
-                3 => crate::plan::join::hash_exec::cb_gjoin_filter(ctx, a)?,
-                4 => {
-                    crate::plan::join::hash_exec::cb_jpar_build(ctx, a != 0, b)?;
+                Some(JoinCallback::FilterPair) => hash_exec::cb_gjoin_filter(ctx, a)?,
+                Some(JoinCallback::BuildParallel) => {
+                    hash_exec::cb_jpar_build(ctx, !a.is_null(), b)?;
                     0
                 }
-                5 => crate::plan::join::asof_exec::exec::cb_dim_next(ctx, a)?,
-                6 => {
-                    crate::plan::join::asof_exec::exec::cb_dim_retain(ctx, a)?;
+                Some(JoinCallback::NextAsofBatch) => asof_exec::exec::cb_dim_next(ctx, a)?,
+                Some(JoinCallback::RetainAsofRow) => {
+                    asof_exec::exec::cb_dim_retain(ctx, u64_p(a))?;
                     0
                 }
-                7 => crate::plan::join::push::exec::cb_push_group_next(ctx, a)?,
-                8 => crate::plan::join::hash_exec::cb_join_batch_next(ctx, a)?,
-                9 => {
-                    crate::plan::join::hash_exec::cb_join_batch_reset(ctx)?;
+                Some(JoinCallback::NextPushedRow) => push::exec::cb_push_group_next(ctx, a)?,
+                Some(JoinCallback::NextJoinBatch) => hash_exec::cb_join_batch_next(ctx, a)?,
+                Some(JoinCallback::ResetJoinBatch) => {
+                    hash_exec::cb_join_batch_reset(ctx)?;
                     0
                 }
-                10 => crate::plan::join::batch_agg::exec::cb_bagg_batch_next(ctx, a)?,
-                11 => {
-                    crate::plan::join::batch_agg::exec::cb_bagg_batch_reset(ctx)?;
+                Some(JoinCallback::NextAggregateBatch) => {
+                    batch_agg::exec::cb_bagg_batch_next(ctx, a)?
+                }
+                Some(JoinCallback::ResetAggregateBatch) => {
+                    batch_agg::exec::cb_bagg_batch_reset(ctx)?;
                     0
                 }
-                12 => {
-                    sift_col_api::agg_join::rels::reset_plan_rels_if(u64_pm(ctx));
+                Some(JoinCallback::ResetPlanRelations) => {
+                    sift_col_api::agg_join::rels::reset_plan_rels_if(u64_p(ctx));
                     0
                 }
-                13 => {
-                    crate::plan::join::batch_pipe::batch_reg_forget(ctx.cast());
+                Some(JoinCallback::ForgetBatchFilter) => {
+                    batch_pipe::batch_reg_forget(ctx.cast());
                     0
                 }
-                14 => {
-                    crate::plan::join::shared_dim::shared_dim_forget(ctx);
+                Some(JoinCallback::ForgetSharedDimension) => {
+                    shared_dim::shared_dim_forget(ctx);
                     0
                 }
-                15 => cb_expr_mutate_dispatch(ctx, a)?,
-                16 => cb_expr_walk_dispatch(ctx, a)?,
-                17 => crate::plan::join::lookup_found::cb_lookup_reads_walk(ctx, a)?,
+                Some(JoinCallback::MutateExpression) => expr_step(ctx, u64_pm(a))?,
+                Some(JoinCallback::WalkExpression) => expr_step(ctx, u64_pm(a))?,
+                Some(JoinCallback::WalkLookupReads) => lookup_found::cb_lookup_reads_walk(ctx, a)?,
                 _ => 0,
             };
             sift_pg_base::guard::write_opt(out, val);
@@ -469,42 +491,12 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
         })
     }
 }
+pub type ExprStep = fn(*mut c_void, u64) -> Result<u64, SiftError>;
 #[repr(C)]
 #[derive(Debug)]
 pub struct ExprCbHeader {
-    pub kind: u32,
+    pub step: ExprStep,
 }
-fn cb_expr_mutate_dispatch(ctx: *mut c_void, node: u64) -> Result<u64, SiftError> {
-    if ctx.is_null() {
-        return Ok(node);
-    }
-    let kind = unsafe { (*ctx.cast::<ExprCbHeader>()).kind };
-    match kind {
-        1 => crate::hooks::cb_mutate_pair_var(ctx, node),
-        2 => crate::hooks::cb_mutate_unnulled(node),
-        3 => crate::hooks::cb_mutate_subst_vars(ctx, node),
-        4 => crate::hooks::cb_mutate_strip_covered(ctx, node),
-        5 => crate::hooks::cb_mutate_subst_values(ctx, node),
-        6 => crate::hooks::cb_mutate_pgexpr_fact_var(ctx, node),
-        7 => crate::plan::join::hash_exec::cb_mutate_remap_join_vars(ctx, node),
-        8 => crate::plan::join::batch_agg::cb_mutate_remap_outer(ctx, node),
-        9 => crate::plan::join::push::cb_mutate_strip_safe_now(ctx, node),
-        10 => crate::plan::join::shared_dim::cb_mutate_rewrite_expr(ctx, node),
-        _ => Ok(node),
-    }
-}
-fn cb_expr_walk_dispatch(ctx: *mut c_void, node: u64) -> Result<u64, SiftError> {
-    if ctx.is_null() {
-        return Ok(0);
-    }
-    let kind = unsafe { (*ctx.cast::<ExprCbHeader>()).kind };
-    let hit = match kind {
-        1 => crate::hooks::cb_walk_subplan_may_vary(ctx, node)?,
-        2 => crate::plan::join::batch_pipe::cb_walk_outer_cols(ctx, node)?,
-        3 => crate::plan::join::batch_agg::cb_walk_vars_in_target(ctx, node)?,
-        4 => crate::plan::join::batch_agg::cb_walk_collect_aggs(ctx, node)?,
-        5 => crate::plan::join::shared_dim::cb_walk_unsafe_private(node)?,
-        _ => false,
-    };
-    Ok(u64::from(hit))
+unsafe fn expr_step(ctx: *mut c_void, node: u64) -> Result<u64, SiftError> {
+    unsafe { ((*ctx.cast::<ExprCbHeader>()).step)(ctx, node) }
 }

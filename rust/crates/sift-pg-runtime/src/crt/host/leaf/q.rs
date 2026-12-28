@@ -1,6 +1,7 @@
 use crate::abi::consts::ROLE_PG_READ_ALL_STATS;
 use crate::abi::pg_types::CMetaRelInfoOut;
 use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
+use crate::crt::host::cache_prog;
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
@@ -12,14 +13,24 @@ use crate::crt::host::pg_syms::{
     sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages, sift_page_init_data,
     sift_page_set_used, sift_tbl_is_table, work_mem,
 };
+use crate::crt::host::shm_budget;
+use crate::crt::progress;
 use crate::csys::dsmreg_entry::sift_dsm_find;
+use crate::f1::store::entry;
 use core::cell::Cell;
 #[cfg(feature = "testing")]
 use core::ffi::CStr;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use core::slice;
+#[cfg(feature = "testing")]
+use core::sync::atomic;
 use sift_abi::ffi::CRelFileLocator;
+use sift_f1_store::wire;
+#[cfg(feature = "testing")]
+use sift_pg_f1::store::upd;
 use sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_active;
+use sift_pg_f2_storage::storage::meta::plan;
 const PROGRESS_TOTAL: usize = 4096 + 256 * 2048;
 sift_pg_base::pg_backend_local! {
     static PROG_HOOKS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -80,8 +91,7 @@ fn record_phase_visit(which: usize) {
             let mut out = [usize::MAX; CRT_PHASE_NAMES.len()];
             {
                 let n = pg::sift_crt_pg_resource_count() as usize;
-                let res = pg::sift_crt_pg_resources() as usize
-                    as *const crate::crt::host::cache_prog::CSiftResource;
+                let res = pg::sift_crt_pg_resources() as usize as *const cache_prog::CSiftResource;
                 if !res.is_null() {
                     for i in 0..n {
                         let id_p = (*res.add(i)).id;
@@ -106,12 +116,15 @@ fn record_phase_visit(which: usize) {
         }
     }
 }
-pub(crate) unsafe fn mcxt_parent(p0: *const sift_abi::HostMemCtx, i0: i64) -> u64 {
+pub(crate) unsafe fn mcxt_parent(
+    p0: *const sift_abi::HostMemCtx,
+    i0: i64,
+) -> *mut sift_abi::HostMemCtx {
     unsafe {
         if i0 != 0 {
-            TopMemoryContext as usize as u64
+            TopMemoryContext
         } else {
-            pg::sift_crt_pg_parent(p0)
+            pg::sift_crt_pg_parent(p0) as usize as *mut sift_abi::HostMemCtx
         }
     }
 }
@@ -139,8 +152,8 @@ pub(crate) unsafe fn mcxt_reg_cb(p0: *const sift_abi::HostMemCtx, p1: *const c_v
         0
     }
 }
-pub(crate) unsafe fn mcxt_alloc_nooom(p0: *const c_void, i0: i64) -> u64 {
-    unsafe { MemoryContextAllocExtended(p0.cast_mut().cast(), i0 as usize, 0x02) as usize as u64 }
+pub(crate) unsafe fn mcxt_alloc_nooom(p0: *const c_void, i0: i64) -> *mut c_void {
+    unsafe { MemoryContextAllocExtended(p0.cast_mut().cast(), i0 as usize, 0x02) }
 }
 pub(crate) unsafe fn pg_hash_destroy(p0: *const c_void) -> u64 {
     unsafe {
@@ -168,19 +181,21 @@ pub(crate) fn prog_test_off() -> u64 {
         0
     }
 }
-pub(crate) fn prog_phase_op(i0: i64) -> u64 {
+pub(crate) fn prog_phase_op(i0: i64) -> *mut c_void {
     unsafe {
-        let phases =
-            pg::sift_crt_pg_phases() as usize as *const crate::crt::host::cache_prog::CSiftPhase;
+        let phases = pg::sift_crt_pg_phases() as usize as *const cache_prog::CSiftPhase;
         let n = pg::sift_crt_pg_phase_count() as i64;
         if i0 >= 0 && i0 < n && !phases.is_null() {
-            (*phases.add(i0 as usize)).operation as usize as u64
+            (*phases.add(i0 as usize))
+                .operation
+                .cast_mut()
+                .cast::<c_void>()
         } else {
-            0
+            core::ptr::null_mut::<c_void>()
         }
     }
 }
-pub(crate) fn prog_am_op(i0: i64) -> u64 {
+pub(crate) fn prog_am_op(i0: i64) -> *mut c_void {
     unsafe {
         let am = i0 as u32;
         let cat = sift_catalog();
@@ -193,13 +208,12 @@ pub(crate) fn prog_am_op(i0: i64) -> u64 {
         } else {
             c"sift".as_ptr()
         };
-        s as usize as u64
+        s.cast_mut().cast::<c_void>()
     }
 }
 pub(crate) fn prog_res_phase(i0: i64) -> u64 {
     unsafe {
-        let res = pg::sift_crt_pg_resources() as usize
-            as *const crate::crt::host::cache_prog::CSiftResource;
+        let res = pg::sift_crt_pg_resources() as usize as *const cache_prog::CSiftResource;
         let n = pg::sift_crt_pg_resource_count() as i64;
         if i0 >= 0 && i0 < n && !res.is_null() {
             i64::from((*res.add(i0 as usize)).phase) as u64
@@ -208,23 +222,23 @@ pub(crate) fn prog_res_phase(i0: i64) -> u64 {
         }
     }
 }
-pub(crate) fn prog_table_try() -> u64 {
+pub(crate) fn prog_table_try() -> *mut c_void {
     unsafe {
         sift_dsm_try(
             c"sift_progress_3".as_ptr(),
             PROGRESS_TOTAL,
             progress_dsm_init,
-        ) as usize as u64
+        )
     }
 }
-pub(crate) unsafe fn prog_table_find(p0: *const c_void) -> u64 {
-    unsafe { sift_dsm_find(c"sift_progress_3".as_ptr(), p0.cast_mut().cast()) as usize as u64 }
+pub(crate) unsafe fn prog_table_find(p0: *const c_void) -> *mut c_void {
+    unsafe { sift_dsm_find(c"sift_progress_3".as_ptr(), p0.cast_mut().cast()) }
 }
 pub(crate) fn prog_reg_hooks() -> u64 {
     unsafe {
         if !PROG_HOOKS_DONE.with(Cell::get) {
             PROG_HOOKS_DONE.with(|c| c.set(true));
-            crate::crt::host::shm_budget::sift_shm_register_before_exit(prog_exit_cb, 0);
+            shm_budget::sift_shm_register_before_exit(prog_exit_cb, 0);
             sift_xact_callback(Some(prog_xact_cb), ptr::null_mut());
             sift_subxact_callback(Some(prog_subxact_cb), ptr::null_mut());
         }
@@ -235,8 +249,8 @@ pub(crate) unsafe fn prog_rel_start(p0: *const c_void, p1: *const c_void) -> u64
     unsafe {
         let mut raw = [0u8; 16 + 64];
         pg::sift_crt_pg_relation_info(p0, raw.as_mut_ptr().cast());
-        let u = core::slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
-        let out = &mut *p1.cast_mut().cast::<crate::crt::progress::CRelStartInfo>();
+        let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
+        let out = &mut *p1.cast_mut().cast::<progress::CRelStartInfo>();
         out.db = MyDatabaseId;
         out.role = GetUserId();
         out.session = GetSessionUserId();
@@ -255,7 +269,7 @@ pub(crate) unsafe fn prog_rel_name_am(p0: *const c_void, p1: *const c_void, i0: 
     unsafe {
         let mut raw = [0u8; 16 + 64];
         pg::sift_crt_pg_relation_info(p0, raw.as_mut_ptr().cast());
-        let u = core::slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
+        let u = slice::from_raw_parts(raw.as_ptr().cast::<u32>(), 4);
         if !p1.is_null() {
             ptr::copy_nonoverlapping(raw.as_ptr().add(16), p1.cast_mut().cast(), 64);
         }
@@ -381,7 +395,7 @@ pub(crate) unsafe fn meta_rel_info(p0: *const c_void, p1: *const c_void) -> u64 
 }
 pub(crate) unsafe fn meta_ops_ptrs(p0: *const c_void) -> u64 {
     unsafe {
-        let ptrs = core::slice::from_raw_parts_mut(p0.cast_mut().cast::<*const c_void>(), 3);
+        let ptrs = slice::from_raw_parts_mut(p0.cast_mut().cast::<*const c_void>(), 3);
         ptrs[0] = (&raw const sift_f2_inspect_ops).cast();
         ptrs[1] = (&raw const sift_f1_table_inspect_ops).cast();
         ptrs[2] = (&raw const sift_directory_inspect_ops).cast();
@@ -396,12 +410,10 @@ pub(crate) unsafe fn col_is_index(p0: *const c_void) -> u64 {
 }
 pub(crate) unsafe fn plan_cache_peek(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
-        u64::from(
-            sift_pg_f2_storage::storage::meta::plan::sift_col_meta_plan_cache_peek(
-                p0.cast(),
-                p1.cast_mut().cast(),
-            ),
-        )
+        u64::from(plan::sift_col_meta_plan_cache_peek(
+            p0.cast(),
+            p1.cast_mut().cast(),
+        ))
     }
 }
 pub(crate) fn struct_read_active() -> u64 {
@@ -416,8 +428,8 @@ pub(crate) unsafe fn wt_is_bulk(p0: *const sift_abi::HostWriteTarget) -> u64 {
 pub(crate) unsafe fn wt_expect(p0: *const c_void) -> u64 {
     unsafe { (*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).expect }
 }
-pub(crate) unsafe fn wt_index(p0: *const sift_abi::HostWriteTarget) -> u64 {
-    unsafe { (*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).index as usize as u64 }
+pub(crate) unsafe fn wt_index(p0: *const sift_abi::HostWriteTarget) -> *mut c_void {
+    unsafe { ((*p0.cast::<crate::crt::host::pg_syms::CSiftWriteTarget>()).index).cast::<c_void>() }
 }
 pub(crate) unsafe fn page_init_data(p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
@@ -431,8 +443,8 @@ pub(crate) unsafe fn page_set_used(p0: *const c_void, i0: i64) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn page_data_ptr(p0: *const c_void) -> u64 {
-    unsafe { p0.cast::<u8>().add(24) as usize as u64 }
+pub(crate) unsafe fn page_data_ptr(p0: *const c_void) -> *mut c_void {
+    unsafe { p0.cast::<u8>().add(24).cast_mut().cast::<c_void>() }
 }
 pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {
@@ -448,10 +460,7 @@ pub(crate) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
             return 0;
         }
         let (mut h, mut fl) = (0u32, 0u32);
-        u64::from(
-            crate::f1::store::entry::sift_store_meta_peek(wt.index, &mut h, &mut fl)
-                && (fl & 2048) != 0,
-        )
+        u64::from(entry::sift_store_meta_peek(wt.index, &mut h, &mut fl) && (fl & 2048) != 0)
     }
 }
 pub(crate) unsafe fn wt_set_bulk_pages(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
@@ -493,11 +502,10 @@ pub(crate) unsafe fn wt_charge(p0: *const sift_abi::HostWriteTarget, i0: i64) ->
     }
 }
 pub(crate) fn test_max_extents() -> u64 {
-    const SIFT_MAX_EXTENTS_WORD: u64 = sift_f1_store::wire::SIFT_MAX_EXTENTS as u64;
+    const SIFT_MAX_EXTENTS_WORD: u64 = wire::SIFT_MAX_EXTENTS as u64;
     #[cfg(feature = "testing")]
     {
-        let v = sift_pg_f1::store::upd::sift_test_max_extents
-            .load(core::sync::atomic::Ordering::Relaxed);
+        let v = upd::sift_test_max_extents.load(atomic::Ordering::Relaxed);
         if v > 0 {
             v as u64
         } else {

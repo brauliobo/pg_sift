@@ -22,21 +22,25 @@ use crate::plan::bridge::pg::{
     tag_of, vec_to_list,
 };
 use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::consts::F_UNNEST_ANYARRAY;
 use crate::plan::cte::exports::sift_agg_lateral_raising_ok;
 use crate::plan::host::client::read;
+use crate::plan::host::fields;
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
+use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing::pg_try;
+use crate::plan::host::rewrite::throwing;
 use crate::plan::host::snapshot;
+use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
-fn mask_uncond_mut(n: u64, uncond: u64) -> Result<u64, SiftError> {
-    if n == 0 {
+fn mask_uncond_mut(n: *mut c_void, uncond: *mut c_void) -> Result<u64, SiftError> {
+    if n.is_null() {
         return Ok(0);
     }
     if list_member(uncond, n)? {
@@ -45,22 +49,37 @@ fn mask_uncond_mut(n: u64, uncond: u64) -> Result<u64, SiftError> {
     let kids = expr_kids(n, true)?;
     let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
-        nkids.push(mask_uncond_mut(k, uncond)?);
+        nkids.push(mask_uncond_mut(k as usize as *mut c_void, uncond)?);
     }
     expr_replace_kids(n, &nkids)
 }
-fn lu_tag_info(a: u64) -> Result<[u64; 4], SiftError> {
-    if a == 0 {
+fn lu_tag_info(a: *mut c_void) -> Result<[u64; 4], SiftError> {
+    if a.is_null() {
         return Ok([0; 4]);
     }
     Ok(match tag_of(a) {
-        TAG_OPER_EXPR => [3, read::op_no(a), read::op_args(a), 0],
+        TAG_OPER_EXPR => [
+            3,
+            read::op_no(a),
+            crate::plan::host::client::fd_get(a, fields::FD_OPEXPR_ARGS),
+            0,
+        ],
         TAG_DISTINCT_EXPR => {
             let [op, _, args, _] = nodes::comparison(a);
             [4, op, args, 0]
         }
-        TAG_FUNC_EXPR => [5, read::func_id(a), read::func_args(a), 0],
-        TAG_BOOL_EXPR => [6, read::bool_op(a).min(2), read::bool_args(a), 0],
+        TAG_FUNC_EXPR => [
+            5,
+            read::func_id(a),
+            crate::plan::host::client::fd_get(a, fields::FD_FUNCEXPR_ARGS),
+            0,
+        ],
+        TAG_BOOL_EXPR => [
+            6,
+            read::bool_op(a).min(2),
+            crate::plan::host::client::fd_get(a, fields::FD_BOOLEXPR_ARGS),
+            0,
+        ],
         tag @ (TAG_COERCE_IO | TAG_RELABEL) => {
             let coerce = tag == TAG_COERCE_IO;
             let [arg, ty, _, _] = if coerce {
@@ -70,7 +89,12 @@ fn lu_tag_info(a: u64) -> Result<[u64; 4], SiftError> {
             };
             [if coerce { 7 } else { 8 }, ty, arg, 0]
         }
-        TAG_NULL_TEST => [9, u64::from(read::null_test(a) != 0), read::null_arg(a), 0],
+        TAG_NULL_TEST => [
+            9,
+            u64::from(read::null_test(a) != 0),
+            crate::plan::host::client::fd_get(a, fields::FD_NULLTEST_ARG),
+            0,
+        ],
         TAG_VAR => [12, read::var_type(a), 0, 0],
         TAG_CASE_EXPR => [1, u64::from(expr_type_mod_coll(a)?.0), 0, 0],
         TAG_CASE_WHEN => {
@@ -78,13 +102,22 @@ fn lu_tag_info(a: u64) -> Result<[u64; 4], SiftError> {
             [2, 0, w[0], w[1]]
         }
         TAG_LIST => [10, 0, 0, 0],
-        TAG_BOOL_TEST => [11, 0, read::boolean_arg(a), 0],
+        TAG_BOOL_TEST => [
+            11,
+            0,
+            crate::plan::host::client::fd_get(a, fields::FD_BOOLEANTEST_ARG),
+            0,
+        ],
         _ => [0; 4],
     })
 }
-fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftError> {
-    let copy =
-        |kind| crate::plan::host::pg::make_or_copy(kind, a as *mut _).map(|node| node as u64);
+fn lu_rebuild_node(
+    c: i32,
+    a: *mut c_void,
+    b: u64,
+    in_u64: &[u64],
+) -> Result<*mut c_void, SiftError> {
+    let copy = |kind| crate::plan::host::pg::make_or_copy(kind, a).map(|node| node);
     match c {
         2 => {
             let cx = {
@@ -92,21 +125,21 @@ fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftEr
                 set::case_results(nd, in_u64[0], in_u64[1]);
                 nd
             };
-            let mut args = 0u64;
-            for (idx, w) in list_to_vec(nodes::case_expr(cx)[1])?
+            let mut args = ptr::null_mut::<c_void>();
+            for (idx, w) in list_to_vec(nodes::case_expr(cx)[1] as usize as *mut PgList)?
                 .into_iter()
                 .enumerate()
             {
-                let nw = crate::plan::host::pg::make_or_copy(12, w as *mut _)? as u64;
+                let nw = crate::plan::host::pg::make_or_copy(12, w as *mut _)?;
                 set::when_results(nw, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
-                args = lappend(args, nw)?;
+                args = lappend(args, nw as usize as u64)?;
             }
             set::case_args(cx, args);
             Ok(cx)
         }
         3 => {
             let nd = copy(13)?;
-            set::coalesce_args(nd, b);
+            set::coalesce_args(nd, b as usize as *mut c_void);
             Ok(nd)
         }
         5 => {
@@ -127,29 +160,29 @@ fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftEr
             };
             let jb = nodes::json_defaults(a);
             let oe = if jb[0] != 0 {
-                let n = crate::plan::host::pg::make_or_copy(17, core::ptr::null_mut())? as u64;
+                let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
                 set::behavior_expr(n, in_u64[3]);
                 n
             } else {
-                0
+                ptr::null_mut::<c_void>()
             };
             set::json_defaults(je, in_u64[2], oe);
             if jb[2] != 0 {
-                let n = crate::plan::host::pg::make_or_copy(17, core::ptr::null_mut())? as u64;
+                let n = crate::plan::host::pg::make_or_copy(17, ptr::null_mut())?;
                 set::behavior_expr(n, in_u64[4]);
                 set::json_error(je, n);
             }
             Ok(je)
         }
-        _ => Ok(0),
+        _ => Ok(ptr::null_mut()),
     }
 }
 fn lu_ext_dispatch(
-    short_fn: u64,
-    short_ctx: u64,
+    short_fn: *mut c_void,
+    short_ctx: *mut c_void,
     in_short: *mut c_int,
     op: u32,
-    a: u64,
+    a: *mut c_void,
     b: u64,
     c: i32,
     in_u64: &[u64],
@@ -163,29 +196,31 @@ fn lu_ext_dispatch(
             out[1] = limits.union_distinct;
         }
         201 => {
-            let s0 = nodes::set_operation(b);
-            let s1 = nodes::set_columns(b);
+            let s0 = nodes::set_operation(b as usize as *mut c_void);
+            let s1 = nodes::set_columns(b as usize as *mut c_void);
             let want_all = ((s0[0] >> 8) & 1) != 0;
-            let mut refs = 0u64;
+            let mut refs = ptr::null_mut::<c_void>();
             let mut ok = collect_union_arms_impl(
                 a,
-                read::query_set_operations(a),
+                read::query_set_operations(a).cast(),
                 want_all,
                 true,
                 c,
-                0,
-                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
                 &mut refs,
             )?;
             if ok {
-                let rt = read::query_rtable(a);
-                for rf in list_to_vec(refs)? {
-                    let sub = nodes::rte_source(rt_fetch(read::range_index(rf) as u32, rt)?)[0];
+                let rt = read::query_rtable(a).cast::<c_void>();
+                for rf in list_to_vec(refs.cast())? {
+                    let sub = nodes::rte_source(
+                        rt_fetch(read::range_index(rf as usize as *mut c_void) as u32, rt)?.cast(),
+                    )[0] as usize as *mut c_void;
                     let jt = nodes::from(read::query_jointree(sub));
                     if !query_is_simple_arm_impl(sub, false, false)
                         || jt[0] != 0
                         || jt[1] != 0
-                        || pg_try(55, &[read::query_target_list(sub), 0, 0])?[0] != 0
+                        || throwing::volatile(read::query_target_list(sub).cast())? != 0
                     {
                         ok = false;
                         break;
@@ -194,17 +229,17 @@ fn lu_ext_dispatch(
             }
             out = [
                 u64::from(ok),
-                refs,
-                u64::from(want_all) | ((list_len(s0[3]) as u64) << 32),
-                list_len(s1[2]) as u64,
+                (refs) as usize as u64,
+                u64::from(want_all) | ((list_len(s0[3] as usize as *mut c_void) as u64) << 32),
+                list_len(s1[2] as usize as *mut c_void) as u64,
             ];
         }
         203 => {
-            let s0 = nodes::set_operation(b);
-            let s1 = nodes::set_columns(b);
-            let nty = list_len(s0[3]);
+            let s0 = nodes::set_operation(b as usize as *mut c_void);
+            let s1 = nodes::set_columns(b as usize as *mut c_void);
+            let nty = list_len(s0[3] as usize as *mut c_void);
             let mut ti = 0i32;
-            let mut cols = 0u64;
+            let mut cols = ptr::null_mut::<c_void>();
             let mut failed = false;
             for te in list_to_vec(read::query_target_list(a))? {
                 let t = nodes::target_entry(te);
@@ -215,15 +250,12 @@ fn lu_ext_dispatch(
                     failed = true;
                     break;
                 }
-                let e = copy_object(t[0])?;
-                let _ = pg_try(47, &[e, (-1i64) as u64, 1, 0, 0])?;
-                let et = expr_type_mod_coll(e)?.0;
+                let e = copy_object(t[0] as usize as *mut c_void)?;
+                let _ = throwing::increment_levels(e, (-1i64) as u64, 1)?;
+                let et = expr_type_mod_coll(e as usize as *mut c_void)?.0;
                 let tty = list_nth_oid(s0[3], ti)?;
-                let ttm = list_nth_int(s1[0], ti)?;
-                let ce = pg_try(
-                    43,
-                    &[e, u64::from(et), u64::from(tty), ttm as i64 as u64, 0],
-                )?[0];
+                let ttm = list_nth_int(s1[0] as usize as *mut c_void, ti)?;
+                let ce = throwing::coerce(e, u64::from(et), u64::from(tty), ttm as i64 as u64, 0)?;
                 if ce == 0 {
                     failed = true;
                     break;
@@ -231,7 +263,11 @@ fn lu_ext_dispatch(
                 cols = lappend(cols, ce)?;
                 ti += 1;
             }
-            out[0] = if !failed && ti == nty { cols } else { 0 };
+            out[0] = if !failed && ti == nty {
+                (cols) as usize as u64
+            } else {
+                0
+            };
         }
         204 => match c {
             0 => {
@@ -243,129 +279,152 @@ fn lu_ext_dispatch(
                 out[0] = nodes::set_operation(a)[3];
                 out[1] = nodes::set_columns(a)[1];
             }
-            1 => out[0] = nodes::sort_group(a)[1],
+            1 => out[0] = nodes::sort_group(a as usize as u64)[1],
             _ => {
                 let l = vec_to_list(in_u64)?;
                 out[0] = if c == 2 {
-                    make_orclause(l)?
+                    (make_orclause(l)?) as usize as u64
                 } else {
                     make_andclause(l)?
                 };
             }
         },
         205 => {
-            let vals = crate::plan::host::pg::make_or_copy(2, core::ptr::null_mut())? as u64;
+            let vals = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
             set::rte_kind(vals, 5);
-            let mut vlists = 0u64;
+            let mut vlists = ptr::null_mut::<c_void>();
             for k in 1..=in_u64[1] as i32 {
-                vlists = lappend(vlists, list_make1(make_int4_const(k)?)?)?;
+                vlists = lappend(
+                    vlists,
+                    (list_make1(make_int4_const(k)? as usize as *mut c_void)?) as usize as u64,
+                )?;
             }
             set::column_types(vals, list_make1_oid(INT4OID)?, list_make1_int(-1)?);
             set::column_values(vals, list_make1_oid(0)?, vlists);
             set::eref(
                 vals,
-                make_alias(b"arms", list_make1(make_string_node(b"i")?)?)?,
+                make_alias(
+                    b"arms",
+                    list_make1(make_string_node(b"i")? as usize as *mut c_void)?,
+                )?,
             );
             set::rte_flags(vals, 0, 1);
             let mut names = Vec::new();
             if c == 1 {
-                let cn = nodes::rte_alias(b)[2];
-                names.push(nodes::string_value(list_nth(cn, 0)?)[0]);
+                let cn = nodes::rte_alias(b as usize as *mut c_void)[2] as usize as *mut c_void;
+                names.push(nodes::string_value(list_nth(cn, 0)?.cast())[0]);
             } else {
                 for te in list_to_vec(read::query_target_list(a))? {
                     let t = nodes::target_entry(te);
                     if (t[2] >> 32) == 0 {
-                        names.push(t[3]);
+                        names.push(t[3] as usize as *mut c_void);
                     }
                 }
             }
-            let mut tl = 0u64;
+            let mut tl = ptr::null_mut::<c_void>();
             for (col, &nm) in names.iter().enumerate() {
                 tl = lappend(
                     tl,
                     make_tlist_entry(in_u64[2 + col], (col + 1) as i16, nm, false)?,
                 )?;
             }
-            let nq = single_rel_query_impl(vals, 0, in_u64[0], tl)?;
+            let nq = single_rel_query_impl(vals, ptr::null_mut(), in_u64[0], tl)?;
             if c == 0 {
                 set::source(nq, nodes::statement(a)[0]);
             }
-            out[0] = nq;
+            out[0] = nq as usize as u64;
         }
         206 => {
             let r0 = nodes::rte(a)[0];
-            let funcs = nodes::rte_join(a)[1];
-            let cn = nodes::rte_alias(a)[2];
+            let funcs = nodes::rte_join(a)[1] as usize as *mut c_void;
+            let cn = nodes::rte_alias(a)[2] as usize as *mut c_void;
             let fe = if list_len(funcs) == 1 {
-                nodes::range_function(list_nth(funcs, 0)?)[0]
+                nodes::range_function(list_nth(funcs, 0)?.cast())[0]
             } else {
-                0
+                ptr::null_mut::<c_void>()
             };
-            let ar = if fe != 0
+            let ar = if !fe.is_null()
                 && tag_of(fe) == TAG_FUNC_EXPR
                 && read::func_id(fe) as u32 == F_UNNEST_ANYARRAY
             {
-                let a0 = list_nth(read::func_args(fe), 0)?;
-                if tag_of(a0) == TAG_ARRAY_EXPR { a0 } else { 0 }
+                let a0 = list_nth((read::func_args(fe)).cast(), 0)?.cast::<c_void>();
+                if tag_of(a0) == TAG_ARRAY_EXPR {
+                    a0
+                } else {
+                    ptr::null_mut::<c_void>()
+                }
             } else {
-                0
+                ptr::null_mut::<c_void>()
             };
-            if ((r0 >> 23) & 1) == 0 && list_len(cn) == 1 && ar != 0 {
+            if ((r0 >> 23) & 1) == 0 && list_len(cn) == 1 && !ar.is_null() {
                 let a3 = nodes::arguments(ar);
                 if a3[2] == 0
                     && a3[0] != 0
-                    && list_len(a3[0]) <= c
-                    && pg_try(55, &[ar, 2, 0])?[0] != 0
-                    && pg_try(55, &[ar, 0, 0])?[0] == 0
-                    && pg_try(55, &[ar, 6, 0])?[0] == 0
-                    && pg_try(55, &[ar, 5, 0])?[0] == 0
+                    && list_len(a3[0] as usize as *mut c_void) <= c
+                    && throwing::vars_at_level(ar, 0)? != 0
+                    && throwing::volatile(ar)? == 0
+                    && throwing::returns_set(ar)? == 0
+                    && throwing::sublink(ar)? == 0
                 {
                     out = [1, a3[0], a3[1], u64::from(expr_type_mod_coll(fe)?.2)];
                 }
             }
         }
         207 => {
-            let mut r = 0u64;
+            let mut r = ptr::null_mut::<c_void>();
             for &m in in_i32 {
                 r = bms_add_member(r, m)?;
             }
-            out[0] = invoke::call!(
-                sift_agg_lateral_raising_ok,
-                bool_ptr_u32_ptr,
+            out[0] = invoke::bool_ptr_u32_ptr(
+                sift_agg_lateral_raising_ok as *mut c_void,
                 a,
                 c as u32 as u64,
-                r
+                r,
             )?;
             bms_free(r)?;
         }
         208 => {
             set::rte_kind(a, 2);
-            set::subquery(a, b);
+            set::subquery(a, b as usize as *mut c_void);
             set::functions(a, 0, nodes::rte(a)[3]);
         }
         212 => {
             if c == 1 {
-                out[0] = nodes::restriction(list_nth(a, 0)?)[0];
+                out[0] = nodes::restriction(list_nth(a, 0)? as usize as u64)[0];
             } else {
                 let rel = nodes::simple_rel(a, b);
-                if rel != 0 {
-                    let r0 = nodes::relation(rel as *const _);
-                    let ji = read::relopt_joininfo(rel);
+                if !rel.is_null() {
+                    let r0 = nodes::relation(rel.cast());
+                    let ji = read::relopt_joininfo(rel).cast::<c_void>();
                     if r0[3] == 0 && list_len(ji) <= 1 {
-                        let rte = pg_try(116, &[b, a, 0, 0, 8])?[0];
+                        let rte = catalog::planner_rte(b, a)?;
                         let rt4 = nodes::rte_alias(rte);
                         let no_alias = (rt4[0] >> 32) == 0;
-                        let is_arms = no_alias && cstr_eq(rt4[3], p2u(b"arms\0".as_ptr()));
-                        out = [1, rte, ji, u64::from(is_arms)];
+                        let is_arms = no_alias
+                            && cstr_eq(
+                                rt4[3] as usize as *mut c_void,
+                                b"arms\0".as_ptr().cast_mut().cast::<c_void>(),
+                            );
+                        out = [
+                            1,
+                            rte as usize as u64,
+                            (ji) as usize as u64,
+                            u64::from(is_arms),
+                        ];
                     }
                 }
             }
         }
         213 => {
             for ec in list_to_vec(read::planner_classes(a))? {
-                if bms_is_member(b as i32, nodes::class_relids(ec)[0])? {
-                    for em in list_to_vec(nodes::equivalence_class(ec)[3])? {
-                        let e = nodes::member(em)[0];
+                if bms_is_member(
+                    b as i32,
+                    nodes::class_relids(ec as usize as *mut c_void)[0].cast(),
+                )? {
+                    for em in list_to_vec(nodes::equivalence_class(ec)[3] as usize as *mut PgList)?
+                    {
+                        let e =
+                            nodes::member(em as usize as *mut c_void)[0] as usize as *mut c_void;
                         if tag_of(e) == TAG_VAR && read::var_no(e) == b {
                             out[0] = 1;
                         }
@@ -377,16 +436,16 @@ fn lu_ext_dispatch(
         215 => {
             let e = nodes::operator(a);
             let opno = e[0] as u32;
-            if list_len(e[3]) == 2 && opno < FIRST_NORMAL_OID {
-                let neg = pg_try(70, &[u64::from(opno)])?[3] as u32;
+            if list_len(e[3] as usize as *mut c_void) == 2 && opno < FIRST_NORMAL_OID {
+                let neg = catalog::operator_info(u64::from(opno))?[3] as u32;
                 if neg != 0 {
-                    let lt = expr_type_mod_coll(list_nth(e[3], 0)?)?.0;
-                    let hj = pg_try(72, &[u64::from(neg), 0, u64::from(lt)])?[3] != 0;
-                    let ne = invoke::call!(
-                        agg_op_strategy,
-                        int_u32_u32,
+                    let lt =
+                        expr_type_mod_coll(list_nth(e[3] as usize as *mut c_void, 0)?.cast())?.0;
+                    let hj = catalog::operator_strategy(u64::from(neg), 0, u64::from(lt))?.3 != 0;
+                    let ne = invoke::int_u32_u32(
+                        agg_op_strategy as *mut c_void,
                         u64::from(opno),
-                        u64::from(lt)
+                        u64::from(lt),
                     )? as i64 as i32
                         == AGG_CMP_NE;
                     out[0] = u64::from(hj || ne);
@@ -419,7 +478,12 @@ fn lu_ext_dispatch(
                     }
                     TAG_JSON_EXPR => {
                         let j = nodes::json_expr(a);
-                        out = [7, j[0], j[1], j[2]];
+                        out = [
+                            7,
+                            (j[0]) as usize as u64,
+                            (j[1]) as usize as u64,
+                            (j[2]) as usize as u64,
+                        ];
                     }
                     TAG_PARAM => out[0] = 8,
                     _ => {}
@@ -428,10 +492,9 @@ fn lu_ext_dispatch(
         }
         217 => {
             let uc = vec_to_list(in_u64)?;
-            let masked = mask_uncond_mut(copy_object(a)?, uc)?;
-            out[0] = u64::from(crate::ile::safety_pred::node_may_raise_impl(
-                masked as *mut _,
-            )?);
+            let masked = mask_uncond_mut(copy_object(a)? as usize as *mut c_void, uc)? as usize
+                as *mut c_void;
+            out[0] = u64::from(crate::ile::safety_pred::node_may_raise_impl(masked)?);
             list_free(uc)?;
         }
         218 => {
@@ -439,34 +502,43 @@ fn lu_ext_dispatch(
                 unsafe { *in_short += 1 };
             }
             let r = if b != 0 {
-                invoke::mutate_expression(u2p(short_fn), a, short_ctx)
+                invoke::mutate_expression(short_fn, a, short_ctx)
             } else {
-                invoke::ptr_ptr_ptr(u2p(short_fn), a, short_ctx)
+                invoke::ptr_ptr_ptr(short_fn, a, short_ctx).map(|value| (value) as usize as u64)
             };
             if c != 0 && !in_short.is_null() {
                 unsafe { *in_short -= 1 };
             }
             out[0] = r?;
         }
-        219 => out[0] = lu_rebuild_node(c, a, b, in_u64)?,
+        219 => out[0] = u64_p(lu_rebuild_node(c, a, b, in_u64)?),
         _ => {}
     }
     Ok(out)
 }
+fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, SiftError> {
+    let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
+        lu_ext_dispatch(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            op,
+            a as usize as *mut c_void,
+            b,
+            c,
+            u,
+            i,
+        )
+    });
+    let mut out = [0u64; 1];
+    dispatch_entry(entry, &host, &handles, &mut out)?;
+    Ok(out[0] != 0)
+}
 pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
-    if q.is_null() || (nodes::query(p2u(q))[0] & 1) == 0 {
+    if q.is_null() || (nodes::query(q)[0] & 1) == 0 {
         return false;
     }
-    unsafe {
-        run_pg(false, || {
-            let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
-                lu_ext_dispatch(0, 0, core::ptr::null_mut(), op, a, b, c, u, i)
-            });
-            let mut out = [0u64; 1];
-            dispatch_entry(2, &host, &[p2u(q)], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+    unsafe { run_pg(false, || enter_lateral(2, [u64_p(q)])) }
 }
 pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
     root: *const sift_abi::HostPlannerInfo,
@@ -475,16 +547,7 @@ pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
     if root.is_null() || cx.is_null() {
         return false;
     }
-    unsafe {
-        run_pg(false, || {
-            let host = PlanRestHost::new(&|op, a, b, c, u, i, _| {
-                lu_ext_dispatch(0, 0, core::ptr::null_mut(), op, a, b, c, u, i)
-            });
-            let mut out = [0u64; 1];
-            dispatch_entry(3, &host, &[p2u(root), p2u(cx)], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+    unsafe { run_pg(false, || enter_lateral(3, [u64_p(root), u64_p(cx)])) }
 }
 pub unsafe extern "C" fn sift_agg_short_mutator(
     n: *mut c_void,
@@ -493,20 +556,35 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
     root: *const sift_abi::HostPlannerInfo,
     in_short: *mut c_int,
 ) -> *mut c_void {
-    u2p(unsafe {
-        run_pg(0u64, || {
+    unsafe {
+        run_pg(ptr::null_mut::<c_void>(), || {
             let init_s = if in_short.is_null() {
                 0
             } else {
                 *in_short as u32 as u64
             };
             let _ext = PlanRestHost::bind(|op, a, b, c, u, i, _| {
-                lu_ext_dispatch(p2u(fn_ptr), p2u(ctx), in_short, op, a, b, c, u, i)
+                lu_ext_dispatch(
+                    fn_ptr,
+                    ctx,
+                    in_short,
+                    op,
+                    a as usize as *mut c_void,
+                    b,
+                    c,
+                    u,
+                    i,
+                )
             });
             let host = PlanRestHost::new(&_ext);
             let mut out = [0u64; 1];
-            dispatch_entry(4, &host, &[p2u(n), p2u(root), init_s], &mut out)?;
-            Ok(out[0])
+            dispatch_entry(
+                4,
+                &host,
+                &[u64_p(n), u64_p(root.cast_mut()), init_s],
+                &mut out,
+            )?;
+            Ok(out[0] as usize as *mut c_void)
         })
-    })
+    }
 }

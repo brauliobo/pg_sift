@@ -4,12 +4,12 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use crate::first::exec::CSiftAggFirstKeys;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::host::{sift_rs_group_fold_row, sift_rs_group_merge_acc};
-use crate::leaf::{
-    LQ_AGG_SET_BYTES, LQ_FIRST_FREE_PG, LQ_FIRST_OVER_BUDGET, LQ_FIRST_PASS_FREE_PG,
-    LQ_FIRST_ROW_CX_RESET, LQ_FIRST_TSTORE_END, LQ_FMASKS_ROWS, LQ_GROUP_ROW_TAKES,
-    LQ_GROUP_SET_NEEDS_CHECK, LQ_STORE_MIN_TUP, SiftAggLeafArgs, leaf_op, leaf_q,
-};
 use crate::leaf::{LeafOp, leaf_take};
+use crate::leaf::{
+    SiftAggLeafArgs, agg_set_bytes, first_free_pg, first_over_budget, first_pass_free_pg,
+    first_row_cx_reset, first_tstore_end, fmasks_rows, group_row_takes, group_set_needs_check,
+    leaf_op, store_min_tup,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
@@ -43,7 +43,7 @@ pub unsafe fn sift_r3_first_init_pg(
     }
 }
 pub unsafe fn sift_r3_first_free_pg(pg_state: *mut c_void) {
-    unsafe { leaf_q(LQ_FIRST_FREE_PG, pg_state, ptr::null(), 0) };
+    unsafe { first_free_pg(pg_state) };
 }
 pub unsafe fn sift_r3_first_pass_new_pg(
     parent_cx: *mut HostMemCtx,
@@ -76,7 +76,7 @@ pub unsafe fn sift_r3_first_pass_new_pg(
     }
 }
 pub unsafe fn sift_r3_first_pass_free_pg(cx: *mut HostMemCtx, sort: *mut c_void) {
-    unsafe { leaf_q(LQ_FIRST_PASS_FREE_PG, cx.cast(), sort, 0) };
+    unsafe { first_pass_free_pg(cx.cast(), sort) };
 }
 pub unsafe fn sift_r3_first_row_hash(
     pg_state: *mut c_void,
@@ -168,7 +168,7 @@ pub unsafe fn sift_r3_first_over_budget(
     cap: u32,
     budget: u64,
 ) -> bool {
-    let base = unsafe { leaf_q(LQ_FIRST_OVER_BUDGET, pass_cx.cast(), slot, 0) };
+    let base = unsafe { first_over_budget(pass_cx.cast(), slot) };
     base + u64::from(cap.max(64)) * 16 > budget
 }
 pub unsafe fn sift_r3_first_spill_put(
@@ -252,26 +252,24 @@ pub unsafe fn sift_r3_first_tstore_get(
     let mut a = SiftAggLeafArgs::new(&[pg_state, tstore], &[], &[]);
     let st = unsafe { leaf_op(LeafOp::FirstTstoreGet as u32, &mut a, err) };
     if st.is_ok() {
-        {
-            let [_, _, tuple_slot, ..] = a.p;
-            *slot_out = tuple_slot.cast();
-            let [has_row, ..] = a.u;
-            *got_out = has_row != 0;
-        }
+        let [_, _, tuple_slot, ..] = a.p;
+        *slot_out = tuple_slot.cast();
+        let [has_row, ..] = a.u;
+        *got_out = has_row != 0;
     }
     st
 }
 pub unsafe fn sift_r3_first_tstore_end(tstore: *mut c_void) {
-    unsafe { leaf_q(LQ_FIRST_TSTORE_END, tstore, ptr::null(), 0) };
+    unsafe { first_tstore_end(tstore) };
 }
 pub unsafe fn sift_r3_first_store_tup(tup: *mut c_void, slot: *mut HostSlot) {
-    unsafe { leaf_q(LQ_STORE_MIN_TUP, tup, slot.cast(), 0) };
+    unsafe { store_min_tup(tup, slot.cast()) };
 }
 pub unsafe fn sift_r3_first_row_cx_reset(pg_state: *mut c_void) {
-    unsafe { leaf_q(LQ_FIRST_ROW_CX_RESET, pg_state, ptr::null(), 0) };
+    unsafe { first_row_cx_reset(pg_state) };
 }
 pub unsafe fn group_row_takes_c(g: *const CSiftAggGroup, a: *const CSiftAggCall, r: u16) -> bool {
-    unsafe { leaf_q(LQ_GROUP_ROW_TAKES, g.cast(), a.cast(), i64::from(r)) != 0 }
+    unsafe { group_row_takes(g.cast(), a.cast(), i64::from(r)) != 0 }
 }
 pub unsafe fn group_filter_take_c(
     g: *const CSiftAggGroup,
@@ -294,7 +292,7 @@ pub unsafe fn sift_r3_agg_set_ext(set: &CAggSet, slot: *const CSiftAggSlot64) ->
     unsafe { crate::group::gid_fold::set_slot_ext(set, slot) }
 }
 pub unsafe fn sift_r3_agg_set_bytes(set: *const CAggSet) -> u64 {
-    unsafe { leaf_q(LQ_AGG_SET_BYTES, set.cast(), ptr::null(), 0) }
+    unsafe { agg_set_bytes(set.cast()) }
 }
 pub unsafe fn sift_r3_group_set_needs_check(
     g: *const CSiftAggGroup,
@@ -308,17 +306,10 @@ pub unsafe fn sift_r3_group_set_needs_check(
         &[ht_bytes, u64::from(was_near), u64::from(row_cap)],
         &[],
     );
-    unsafe {
-        leaf_q(
-            LQ_GROUP_SET_NEEDS_CHECK,
-            (&raw const a).cast(),
-            ptr::null(),
-            0,
-        ) != 0
-    }
+    unsafe { group_set_needs_check((&raw const a).cast()) != 0 }
 }
 pub unsafe fn sift_r3_fmasks_rows(fm: *const c_void) -> *const u64 {
-    unsafe { leaf_q(LQ_FMASKS_ROWS, fm, ptr::null(), 0) as usize as *const u64 }
+    unsafe { fmasks_rows(fm) as usize as *const u64 }
 }
 pub(crate) unsafe fn sift_r3_cells_table_only_pg(
     g: *mut CSiftAggGroup,

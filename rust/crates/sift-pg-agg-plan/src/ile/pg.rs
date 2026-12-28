@@ -3,6 +3,9 @@ use crate::hooks::pg_children;
 use crate::hooks::pg_fields;
 use crate::ile::{leaf, native};
 use crate::plan::host::client;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set_ptr;
+use crate::plan::join::pg::u64_p;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
@@ -139,7 +142,7 @@ pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
 }
 #[inline]
 pub fn children_of(n: *const c_void, kind: c_int, flags: c_int) -> Result<Vec<u64>, SiftError> {
-    pg_children(ptr_u64(n), kind, flags, false)
+    pg_children(u64_p(n.cast_mut()), kind, flags, false)
 }
 #[inline]
 pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
@@ -207,7 +210,7 @@ pub fn opexpr_binary(
     if n.is_null() || node_tag(n)? != TAG_OPEXPR {
         return Ok(None);
     }
-    let args = u64_ptr::<c_void>(pg_fields::op_args(n.cast()));
+    let args = pg_fields::op_args(n.cast()).cast::<c_void>();
     if list_len(args)? != 2 {
         return Ok(None);
     }
@@ -257,13 +260,13 @@ pub fn make_subquery_dim_rel(
     native::make_ptr(
         8,
         6,
-        ptr_u64(template),
+        template.cast_mut(),
         u64::from(relid),
         1,
-        ptr_u64(target),
-        ptr_u64(sub),
+        target,
+        sub,
         0,
-        0,
+        core::ptr::null_mut(),
     )
 }
 #[inline]
@@ -316,7 +319,7 @@ pub const TAG_SEQ_SCAN: i32 = 77;
 pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
 pub const TAG_SUBPLAN: i32 = 21;
 pub const TAG_WINFUNC: i32 = 13;
-use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
+use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::*;
 pub(super) fn remap_var(
     var: *mut c_void,
@@ -325,30 +328,32 @@ pub(super) fn remap_var(
     level: Option<u64>,
 ) {
     if let Some(id) = relation {
-        fd_set_batch(var, [(FD_VAR_VARNO, id), (FD_VAR_VARNOSYN, id)]);
+        fd_set(var, FD_VAR_VARNO, id);
+        fd_set(var, FD_VAR_VARNOSYN, id);
     }
     if let Some(id) = attribute {
-        fd_set_batch(var, [(FD_VAR_VARATTNO, id), (FD_VAR_VARATTNOSYN, id)]);
+        fd_set(var, FD_VAR_VARATTNO, id);
+        fd_set(var, FD_VAR_VARATTNOSYN, id);
     }
     if let Some(level) = level {
         fd_set(var, FD_VAR_VARLEVELSUP, level);
     }
-    fd_set(var, FD_VAR_VARNULLINGRELS, 0);
+    fd_set_ptr(var, FD_VAR_VARNULLINGRELS, core::ptr::null_mut::<c_void>());
 }
 pub(super) fn reset_subquery(rte: *mut c_void) {
-    fd_set_batch(
+    fd_set(
         rte,
-        [
-            (
-                FD_RANGETBLENTRY_RTEKIND,
-                crate::plan::consts::RTE_SUBQUERY_WORD,
-            ),
-            (FD_RANGETBLENTRY_RELID, 0),
-            (FD_RANGETBLENTRY_PERMINFOINDEX, 0),
-            (FD_RANGETBLENTRY_SUBQUERY, 0),
-            (FD_RANGETBLENTRY_LATERAL, 0),
-        ],
+        FD_RANGETBLENTRY_RTEKIND,
+        crate::plan::consts::RTE_SUBQUERY_WORD,
     );
+    fd_set(rte, FD_RANGETBLENTRY_RELID, 0);
+    fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, 0);
+    fd_set_ptr(
+        rte,
+        FD_RANGETBLENTRY_SUBQUERY,
+        core::ptr::null_mut::<c_void>(),
+    );
+    fd_set(rte, FD_RANGETBLENTRY_LATERAL, 0);
 }
 pub(super) fn raise_cte_level(rte: *mut c_void, by: u64) {
     fd_set(
@@ -357,10 +362,6 @@ pub(super) fn raise_cte_level(rte: *mut c_void, by: u64) {
         fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP) + by,
     );
 }
-pub(super) fn set_join_quals(query: *mut c_void, quals: u64) {
-    fd_set(
-        u64_ptr(fd_get(query, FD_QUERY_JOINTREE)),
-        FD_FROMEXPR_QUALS,
-        quals,
-    );
+pub(super) fn set_join_quals(query: *mut c_void, quals: *mut c_void) {
+    fd_set_ptr(fd_ptr(query, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, quals);
 }

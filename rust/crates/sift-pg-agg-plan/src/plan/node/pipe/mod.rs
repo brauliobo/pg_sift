@@ -30,18 +30,6 @@ use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeBatch};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-const PG_SERIES_BEGIN: u32 = 1;
-const PG_SERIES_NEXT: u32 = 2;
-const PG_RESID_FILTER_HEAD: u32 = 3;
-const PG_RESID_FILTER: u32 = 4;
-const PG_GATE_RAISE: u32 = 5;
-const PG_GATE_RAISE_JEXPR: u32 = 6;
-const PG_THROW_LATE_ROW: u32 = 7;
-const PG_THROW_EXISTS_ERR: u32 = 8;
-const PG_CHECK_FILTER_RAISES: u32 = 9;
-const PG_REACH_GROUPS: u32 = 10;
-const PG_EVAL_KEXPR: u32 = 11;
-const PG_FINISH_FREE_RESID: u32 = 12;
 #[inline]
 unsafe fn pipe_level_of_direct(p: *mut CSiftAggPipe, l: c_int) -> *mut CSiftAggPipeBatch {
     unsafe {
@@ -85,10 +73,11 @@ fn update_bs_count(bs: &mut CSiftBatchSel) -> u16 {
     bs.has_sel = false;
     active
 }
+type PipeStep = unsafe fn(&mut CPipePgArgs) -> Result<(), SiftError>;
 #[inline]
-fn call_pg(pipe: *mut CSiftAggPipe, op: u32, a: &mut CPipePgArgs) -> Result<(), SiftError> {
+fn call_pg(pipe: *mut CSiftAggPipe, step: PipeStep, a: &mut CPipePgArgs) -> Result<(), SiftError> {
     a.pipe = pipe.cast::<c_void>();
-    unsafe { crate::hooks::pipe_pg_host_rs(op, a) }
+    unsafe { step(a) }
 }
 #[derive(Debug)]
 pub struct PipeBridge {
@@ -262,7 +251,7 @@ impl PipeHost for PipeBridge {
             ptr_b: buf,
             ..CPipePgArgs::default()
         };
-        call_pg(self.pipe, PG_SERIES_BEGIN, &mut a)?;
+        call_pg(self.pipe, crate::hooks::pipe_series_begin, &mut a)?;
         Ok(buf as usize)
     }
     fn series_next(&mut self, b: usize, cur: usize) -> Result<usize, Self::Err> {
@@ -271,7 +260,7 @@ impl PipeHost for PipeBridge {
             ptr_b: cur as *mut c_void,
             ..CPipePgArgs::default()
         };
-        call_pg(self.pipe, PG_SERIES_NEXT, &mut a)?;
+        call_pg(self.pipe, crate::hooks::pipe_series_next, &mut a)?;
         Ok(a.ptr_c as usize)
     }
     fn series_end(&mut self, _cur: usize) {}
@@ -296,7 +285,7 @@ impl PipeHost for PipeBridge {
             flag_a: reach_copy_only,
             ..CPipePgArgs::default()
         };
-        call_pg(self.pipe, PG_RESID_FILTER_HEAD, &mut a)?;
+        call_pg(self.pipe, crate::hooks::pipe_filter_residual_head, &mut a)?;
         Ok(a.u32_a as u16)
     }
     fn resid_filter(&mut self, slot: i32, b: usize) -> Result<u16, Self::Err> {
@@ -305,7 +294,7 @@ impl PipeHost for PipeBridge {
             ptr_a: b as *mut c_void,
             ..CPipePgArgs::default()
         };
-        call_pg(self.pipe, PG_RESID_FILTER, &mut a)?;
+        call_pg(self.pipe, crate::hooks::pipe_filter_residual, &mut a)?;
         Ok(a.u32_a as u16)
     }
     fn gate_raise(&mut self, col: i32) -> Result<(), Self::Err> {
@@ -313,22 +302,22 @@ impl PipeHost for PipeBridge {
             i32_a: col,
             ..CPipePgArgs::default()
         };
-        call_pg(self.pipe, PG_GATE_RAISE, &mut a)
+        call_pg(self.pipe, crate::hooks::pipe_raise_gate, &mut a)
     }
     fn gate_raise_jexpr(&mut self, b: usize) -> Result<(), Self::Err> {
         let mut a = CPipePgArgs {
             ptr_a: b as *mut c_void,
             ..CPipePgArgs::default()
         };
-        call_pg(self.pipe, PG_GATE_RAISE_JEXPR, &mut a)
+        call_pg(self.pipe, crate::hooks::pipe_raise_expression_gate, &mut a)
     }
     fn throw_late_row(&mut self) -> Result<(), Self::Err> {
         let mut a = CPipePgArgs::default();
-        call_pg(self.pipe, PG_THROW_LATE_ROW, &mut a)
+        call_pg(self.pipe, crate::hooks::pipe_raise_late_row, &mut a)
     }
     fn throw_exists_err(&mut self) -> Result<(), Self::Err> {
         let mut a = CPipePgArgs::default();
-        call_pg(self.pipe, PG_THROW_EXISTS_ERR, &mut a)
+        call_pg(self.pipe, crate::hooks::pipe_raise_exists, &mut a)
     }
     fn semi_once(&mut self, b: usize) -> u16 {
         let p = self.p_mut();
@@ -351,7 +340,7 @@ impl PipeHost for PipeBridge {
             ptr_a: b as *mut c_void,
             ..CPipePgArgs::default()
         };
-        call_pg(self.pipe, PG_CHECK_FILTER_RAISES, &mut a)
+        call_pg(self.pipe, crate::hooks::pipe_check_filter_raises, &mut a)
     }
     fn reach_groups_eval_and_update(&mut self, b: usize, rowwise: bool) -> Result<(), Self::Err> {
         if !self.allow_pg {
@@ -363,7 +352,7 @@ impl PipeHost for PipeBridge {
             flag_a: rowwise,
             ..CPipePgArgs::default()
         };
-        call_pg(self.pipe, PG_REACH_GROUPS, &mut a)
+        call_pg(self.pipe, crate::hooks::pipe_reach_groups, &mut a)
     }
     fn found_apply(&mut self, d: usize, b: usize) -> u16 {
         let p = self.p();
@@ -420,7 +409,7 @@ impl PipeHost for PipeBridge {
                         ptr_b: b as *mut c_void,
                         ..CPipePgArgs::default()
                     };
-                    call_pg(pipe_ptr, PG_EVAL_KEXPR, &mut a)?;
+                    call_pg(pipe_ptr, crate::hooks::pipe_evaluate_key, &mut a)?;
                     *slot = a.ptr_c.cast::<CSiftVec>();
                 } else {
                     let fslot = self.p().fslot[d][k] as usize;
@@ -666,7 +655,7 @@ impl PipeHost for PipeBridge {
     }
     fn finish_free_resid(&mut self) -> Result<(), Self::Err> {
         let mut a = CPipePgArgs::default();
-        call_pg(self.pipe, PG_FINISH_FREE_RESID, &mut a)
+        call_pg(self.pipe, crate::hooks::pipe_free_residuals, &mut a)
     }
 }
 pub use crate::plan::node::pipe::exports::*;

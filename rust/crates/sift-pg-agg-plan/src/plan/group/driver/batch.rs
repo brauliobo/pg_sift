@@ -1,6 +1,5 @@
-use super::GroupDriverOp;
 use super::fold::{plain_batch_inner, vec_valid_at};
-use super::{CGrpArgs, SIFT_PACK_MAX_KEYS, host_op};
+use super::{CGrpArgs, SIFT_PACK_MAX_KEYS};
 use crate::hooks::{
     aggk, group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group,
     sift_rs_group_dist_group_rows, sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
@@ -12,6 +11,11 @@ use crate::hooks::{
 };
 use crate::hooks::{sift_lock_compact, sift_lock_set_build, sift_lock_set_rows};
 use crate::hooks::{sift_pack_batch, sift_pack_plan};
+use crate::plan::group::node::{
+    host_code_grow, host_code_upsert_slot, host_compact_batch, host_gen_reset_tmp,
+    host_genkeys_apply, host_gid_fold_slice, host_ht_presize, host_ht_reserve_batch,
+    host_ht_upsert_batch, host_str_batch_upsert, host_wide_upsert,
+};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -72,7 +76,7 @@ unsafe fn code_slots_inner(
             u32_a: u32::from(n).min(ncodes),
             ..CGrpArgs::default()
         };
-        host_op(GroupDriverOp::HtReserveBatch as u32, &mut ra)?;
+        host_ht_reserve_batch(&mut ra)?;
         let (new_cap, need_grow, new_epoch, zero_all) =
             plan_code_epoch(ncodes, grp.code_cap, grp.code_epoch_cur);
         if need_grow || zero_all {
@@ -83,7 +87,7 @@ unsafe fn code_slots_inner(
                 flag_b: zero_all,
                 ..CGrpArgs::default()
             };
-            host_op(GroupDriverOp::CodeGrow as u32, &mut ga)?;
+            host_code_grow(&mut ga)?;
         }
         grp.code_epoch_cur = new_epoch;
         let n_u = n as usize;
@@ -105,7 +109,7 @@ unsafe fn code_slots_inner(
                     u32_a: c,
                     ..CGrpArgs::default()
                 };
-                host_op(GroupDriverOp::CodeUpsertSlot as u32, &mut ua)?;
+                host_code_upsert_slot(&mut ua)?;
                 *cs = CAggCodeSlot {
                     slot: ua.ptr_b.cast::<CSiftAggSlot64>(),
                     hash: ua.u64_a,
@@ -152,7 +156,7 @@ pub unsafe fn grouped_slots_inner(
                 u32_a: u32::from(n),
                 ..CGrpArgs::default()
             };
-            host_op(GroupDriverOp::HtUpsertBatch as u32, &mut ua)?;
+            host_ht_upsert_batch(&mut ua)?;
             return Ok(grp.hash.as_ptr());
         }
         if st.wide && st.nk == 1 && k0.r#type == SVEC_STRVIEW {
@@ -163,7 +167,7 @@ pub unsafe fn grouped_slots_inner(
                 u32_a: u32::from(n),
                 ..CGrpArgs::default()
             };
-            host_op(GroupDriverOp::StrBatchUpsert as u32, &mut ua)?;
+            host_str_batch_upsert(&mut ua)?;
             return Ok(grp.hash.as_ptr());
         }
         if st.wide {
@@ -174,7 +178,7 @@ pub unsafe fn grouped_slots_inner(
                 u32_a: u32::from(n),
                 ..CGrpArgs::default()
             };
-            host_op(GroupDriverOp::WideUpsert as u32, &mut ua)?;
+            host_wide_upsert(&mut ua)?;
             return Ok(ua.ptr_b.cast::<u64>());
         }
         for k in 0..(n as usize) {
@@ -192,7 +196,7 @@ pub unsafe fn grouped_slots_inner(
             u32_a: u32::from(n),
             ..CGrpArgs::default()
         };
-        host_op(GroupDriverOp::HtUpsertBatch as u32, &mut ua)?;
+        host_ht_upsert_batch(&mut ua)?;
         Ok(grp.hash.as_ptr())
     }
 }
@@ -250,7 +254,7 @@ unsafe fn grouped_slice_inner(
             u32_a: u32::from(n),
             ..CGrpArgs::default()
         };
-        host_op(GroupDriverOp::GidFoldSlice as u32, &mut ga)
+        host_gid_fold_slice(&mut ga)
     }
 }
 unsafe fn batch_rows_inner(
@@ -330,7 +334,7 @@ unsafe fn grouped_batch_inner(
             ptr_c: argvec.cast_mut().cast(),
             ..CGrpArgs::default()
         };
-        host_op(GroupDriverOp::CompactBatch as u32, &mut cmp_a)?;
+        host_compact_batch(&mut cmp_a)?;
         if cmp_a.flag_a {
             return Ok(());
         }
@@ -428,7 +432,7 @@ pub unsafe fn update_slice_inner(
                     ptr_b: keyvec.cast_mut().cast(),
                     ..CGrpArgs::default()
                 };
-                host_op(GroupDriverOp::GenkeysApply as u32, &mut ka)?;
+                host_genkeys_apply(&mut ka)?;
                 keyvec = ka.ptr_c.cast();
             }
             grp.codes_in_flight = !grp.gkeys.is_null();
@@ -469,7 +473,7 @@ pub unsafe fn update_slice_inner(
                     g,
                     ..CGrpArgs::default()
                 };
-                host_op(GroupDriverOp::GenResetTmp as u32, &mut ra)?;
+                host_gen_reset_tmp(&mut ra)?;
             }
             grp.codes_in_flight = false;
             host_result!(sift_rs_group_rows_if_over(g.cast(), arena_cap))
@@ -513,7 +517,7 @@ pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Res
             u32_a: target,
             ..CGrpArgs::default()
         };
-        host_op(GroupDriverOp::HtPresize as u32, &mut pa)?;
+        host_ht_presize(&mut pa)?;
     }
     Ok(())
 }

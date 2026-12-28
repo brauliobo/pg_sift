@@ -1,8 +1,13 @@
 use super::*;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
-use crate::plan::host::inlines::{copy_string, read_fields};
+use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{inspect, invoke, operations, pg};
+use core::ffi::c_void;
 #[derive(Default)]
 pub(crate) struct CloseScope {
     pub(crate) plan: *mut c_void,
@@ -11,11 +16,12 @@ impl CloseScope {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        let [sum, irel] = fd_batch(sp, [FD_SCOPEPLAN_SUMMARY, FD_SCOPEPLAN_IREL]);
-        if sum != 0 {
-            pg::index_close(u2p(sum), 0)?;
+        let sum = fd_ptr(sp, FD_SCOPEPLAN_SUMMARY);
+        let irel = fd_ptr(sp, FD_SCOPEPLAN_IREL);
+        if !sum.is_null() {
+            pg::index_close(sum, 0)?;
         }
-        pg::relation_close(u2p(irel), 0)?;
+        pg::relation_close(irel, 0)?;
         Ok(())
     }
 }
@@ -28,11 +34,12 @@ impl FinishSummary {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let sp = a.plan;
-        let [sum, irel] = fd_batch(sp, [FD_SCOPEPLAN_SUMMARY, FD_SCOPEPLAN_IREL]);
-        a.count = if sum != 0 {
+        let sum = fd_ptr(sp, FD_SCOPEPLAN_SUMMARY);
+        let irel = fd_ptr(sp, FD_SCOPEPLAN_IREL);
+        a.count = if !sum.is_null() {
             1
         } else {
-            bridge::tail::scope_count(sp, u2p(irel))?
+            bridge::tail::scope_count(sp, irel)?
         };
         Ok(())
     }
@@ -71,10 +78,10 @@ impl MarkerNote {
         if mk.is_null() {
             mk = pg::alloc_zero(64)?;
             fd_set(mk, FD_SIFTAGGMARKER_ORD, (-1i64) as u64);
-            fd_set(sp_addr, FD_SIFTAGGSPEC_MARKER, p2u(mk));
+            fd_set_ptr(sp_addr, FD_SIFTAGGSPEC_MARKER, mk);
         }
-        if fd_get(mk, FD_SIFTAGGMARKER_WHY) == 0 {
-            fd_set(mk, FD_SIFTAGGMARKER_WHY, p2u(a.reason));
+        if fd_ptr(mk, FD_SIFTAGGMARKER_WHY).is_null() {
+            fd_set_ptr(mk, FD_SIFTAGGMARKER_WHY, a.reason);
         }
         Ok(())
     }
@@ -90,21 +97,18 @@ impl MarkerKeys {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [p, f] = [a.plan, a.filter];
-        read_fields!(
-            p,
-            ix = FD_AGGPLAN_INDEX,
-            inf = FD_AGGPLAN_IN_FILTER,
-            ops = FD_AGGPLAN_OPS,
-            rl = FD_AGGPLAN_REL,
-            rt = FD_AGGPLAN_ROOT,
-            relid = FD_AGGPLAN_RELID
-        );
-        let rta = pg::planner_rte(u2p(rt), read::relopt_relid(rl))?;
-        let rs = ix != 0
+        let ix = fd_ptr(p, FD_AGGPLAN_INDEX);
+        let inf = fd_get(p, FD_AGGPLAN_IN_FILTER);
+        let ops = fd_ptr(p, FD_AGGPLAN_OPS);
+        let rl = fd_ptr(p, FD_AGGPLAN_REL);
+        let rt = fd_ptr(p, FD_AGGPLAN_ROOT);
+        let relid = fd_get(p, FD_AGGPLAN_RELID);
+        let rta = pg::planner_rte(rt, read::relopt_relid(rl))?;
+        let rs = !ix.is_null()
             && inf == 0
-            && ops != 0
-            && fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE) != 0
-            && fd_get(u2p(ops), FD_SIFTSTOREOPS_ZONE) != 0
+            && !ops.is_null()
+            && !fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE).is_null()
+            && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0
             && (fd_get(rta, FD_RANGETBLENTRY_RELKIND) as u8) == b'r';
         let sp_addr = fd_addr(p, FD_AGGPLAN_SPEC);
         let mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
@@ -121,32 +125,35 @@ impl MarkerKeys {
             return Ok(());
         }
         if !mk.is_null() && (fd_get(mk, FD_SIFTAGGMARKER_ORD) as i64) >= 0 {
-            if fd_get(mk, FD_SIFTAGGMARKER_LEFT) == 0 {
-                fd_set(
+            if fd_ptr(mk, FD_SIFTAGGMARKER_LEFT).is_null() {
+                fd_set_ptr(
                     mk,
                     FD_SIFTAGGMARKER_LEFT,
-                    p2u(c"second scope qual: a scan reads one scope".as_ptr()),
+                    c"second scope qual: a scan reads one scope"
+                        .as_ptr()
+                        .cast_mut()
+                        .cast::<c_void>(),
                 );
             }
             *a = Default::default();
             return Ok(());
         }
-        let fargs = u2p(read::func_args(f as u64));
+        let fargs = read::func_args(f).cast::<c_void>();
         let nth_s = |i| pg::ast_strip_relabel(list_node(fargs.cast(), i).cast());
         let (a0, a1, v, a3) = (nth_s(0), nth_s(1), nth_s(2), nth_s(3));
         let is_c = |n: *mut c_void| {
-            !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n as u64) == 0
+            !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n) == 0
         };
         if !is_c(a0) || !is_c(a1) || !is_c(a3) {
             *a = err_msg(c"scope index, name or keys are not constants");
             return Ok(());
         }
-        if (read::const_value(a0 as u64) & 0xFFFF_FFFF) != relid {
+        if (read::const_value(a0) & 0xFFFF_FFFF) != relid {
             *a = err_msg(c"scope index is not the scanned index");
             return Ok(());
         }
-        if read::const_type(a3 as u64) == 1016 {
-            let aa = pg::array_info(read::const_value(a3 as u64))?;
+        if read::const_type(a3) == 1016 {
+            let aa = pg::array_info(read::const_value(a3))?;
             if aa.has_nulls != 0 {
                 *a = err_msg(c"a scope key is NULL");
                 return Ok(());
@@ -155,16 +162,14 @@ impl MarkerKeys {
         let mut col = 0i64;
         if !v.is_null()
             && node_tags(v, false).1 == 6
-            && read::var_no(v as u64) == read::relopt_relid(rl)
-            && read::var_levelsup(v as u64) == 0
+            && read::var_no(v) == read::relopt_relid(rl)
+            && read::var_levelsup(v) == 0
         {
-            let vatt = read::var_attno(v as u64) as i64;
-            let [nc, ik] = fd_batch(
-                u2p(ix),
-                [FD_INDEXOPTINFO_NCOLUMNS, FD_INDEXOPTINFO_INDEXKEYS],
-            );
+            let vatt = read::var_attno(v) as i64;
+            let nc = fd_get(ix, FD_INDEXOPTINFO_NCOLUMNS);
+            let ik = fd_ptr(ix, FD_INDEXOPTINFO_INDEXKEYS);
             for i in 0..nc as i64 {
-                if arr_rw(u2p(ik), 4, i as u64, false, 1) as i64 == vatt {
+                if arr_rw(ik, 4, i as u64, false, 1) as i64 == vatt {
                     col = i + 1;
                     break;
                 }
@@ -176,17 +181,13 @@ impl MarkerKeys {
         }
         let io_a = pg::index_open(relid, 0)?;
         let ir = io_a;
-        let sc_ops = fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE);
+        let sc_ops = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
         let mut ord = -1i64;
-        if invoke::bool_ptr(
-            field_pointer(u2p(sc_ops), FD_SIFTSCOPEOPS_READABLE),
-            p2u(ir),
-        )? == 0
-        {
+        if invoke::bool_ptr(field_pointer(sc_ops, FD_SIFTSCOPEOPS_READABLE), ir)? == 0 {
             ord = -2;
         } else {
-            let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p2u(ir))?);
-            let ta = pg::text_cstring(read::const_value(a1 as u64))?;
+            let ss = invoke::ptr_ptr(sift_scope_specs as *mut c_void, ir)?;
+            let ta = pg::text_cstring(read::const_value(a1))?;
             let kn = unsafe { CStr::from_ptr(ta.cast()) }.to_bytes();
             let nsp = if ss.is_null() {
                 0
@@ -201,11 +202,11 @@ impl MarkerKeys {
                     false,
                     0,
                 ));
-                let sn = fd_get(s_o, FD_SIFTSCOPESPEC_KEY_NAME);
-                if sn != 0 && unsafe { CStr::from_ptr(u2p(sn).cast()) }.to_bytes() == kn {
+                let sn = fd_ptr(s_o, FD_SIFTSCOPESPEC_KEY_NAME);
+                if !sn.is_null() && unsafe { CStr::from_ptr(sn.cast()) }.to_bytes() == kn {
                     let ly =
                         pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTSCOPELAYOUT))?;
-                    if invoke::scope_layout(sc_ops, p2u(ir), o as u64, p2u(ly))? != 0
+                    if invoke::scope_layout(sc_ops, ir, o as u64, ly)? != 0
                         && fd_get(ly, FD_SIFTSCOPELAYOUT_MEMBER_COL) as i64 == col
                     {
                         ord = o;
@@ -225,20 +226,15 @@ impl MarkerKeys {
         } else {
             let m = if mk.is_null() {
                 let nm = pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTAGGMARKER))?;
-                fd_set(sp_addr, FD_SIFTAGGSPEC_MARKER, p2u(nm));
+                fd_set_ptr(sp_addr, FD_SIFTAGGSPEC_MARKER, nm);
                 nm
             } else {
                 mk
             };
             let ks_cp = pg::ast_copy(a3)?;
-            fd_set_batch(
-                m,
-                [
-                    (FD_SIFTAGGMARKER_ORD, ord as u64),
-                    (FD_SIFTAGGMARKER_MEMBER_COL, col as u64),
-                    (FD_SIFTAGGMARKER_KEYS, p2u(ks_cp)),
-                ],
-            );
+            fd_set(m, FD_SIFTAGGMARKER_ORD, ord as u64);
+            fd_set(m, FD_SIFTAGGMARKER_MEMBER_COL, col as u64);
+            fd_set_ptr(m, FD_SIFTAGGMARKER_KEYS, ks_cp);
             a.flags = 1;
         }
         Ok(())
@@ -251,30 +247,21 @@ pub(crate) struct MarkerOrder {
 impl MarkerOrder {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        read_fields!(
-            a.marker,
-            ord = FD_SIFTAGGMARKER_ORD,
-            mc = FD_SIFTAGGMARKER_MEMBER_COL,
-            ks = FD_SIFTAGGMARKER_KEYS,
-            why = FD_SIFTAGGMARKER_WHY,
-            left = FD_SIFTAGGMARKER_LEFT
-        );
+        let ord = fd_get(a.marker, FD_SIFTAGGMARKER_ORD);
+        let mc = fd_get(a.marker, FD_SIFTAGGMARKER_MEMBER_COL);
+        let ks = fd_ptr(a.marker, FD_SIFTAGGMARKER_KEYS);
+        let why = fd_ptr(a.marker, FD_SIFTAGGMARKER_WHY);
+        let left = fd_ptr(a.marker, FD_SIFTAGGMARKER_LEFT);
         let l0 = pg::int_list(ord as i64)?;
         let l0 = pg::append_int(l0, mc as i64)?;
-        let mk_s1 = |p: u64| -> Result<*mut c_void, SiftError> {
-            if p == 0 {
+        let mk_s1 = |p: *mut c_void| -> Result<*mut c_void, SiftError> {
+            if p.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let s = pg::make_string(u2p(p), 1)?;
+            let s = pg::make_string(p, 1)?;
             Ok(pg::list1(s)?)
         };
-        a.marker = pg::list5(
-            l0,
-            u2p(ks),
-            mk_s1(why)?,
-            mk_s1(left)?,
-            core::ptr::null_mut(),
-        )?;
+        a.marker = pg::list5(l0, ks, mk_s1(why)?, mk_s1(left)?, core::ptr::null_mut())?;
         Ok(())
     }
 }
@@ -288,29 +275,26 @@ impl NewMarker {
         let l = a.list;
         let m = pg::alloc_zero(64)?;
         let l0 = list_node(l, 0);
-        let s_of = |idx: i64| -> u64 {
+        let s_of = |idx: i64| -> *mut c_void {
             let sub = list_node(l, idx);
             if sub.is_null() {
-                return 0;
+                return core::ptr::null_mut();
             }
             inspect::string_value(list_node(sub.cast(), 0).cast())
         };
-        fd_set_batch(
+        fd_set(
             m,
-            [
-                (
-                    FD_SIFTAGGMARKER_ORD,
-                    crate::plan::host::client::list_int(l0.cast(), 0),
-                ),
-                (
-                    FD_SIFTAGGMARKER_MEMBER_COL,
-                    crate::plan::host::client::list_int(l0.cast(), 1),
-                ),
-                (FD_SIFTAGGMARKER_KEYS, list_ptr(l, 1)),
-                (FD_SIFTAGGMARKER_WHY, s_of(2)),
-            ],
+            FD_SIFTAGGMARKER_ORD,
+            crate::plan::host::client::list_int(l0.cast(), 0),
         );
-        fd_set(m, FD_SIFTAGGMARKER_LEFT, s_of(3));
+        fd_set(
+            m,
+            FD_SIFTAGGMARKER_MEMBER_COL,
+            crate::plan::host::client::list_int(l0.cast(), 1),
+        );
+        fd_set_ptr(m, FD_SIFTAGGMARKER_KEYS, list_ptr(l, 1).cast::<c_void>());
+        fd_set_ptr(m, FD_SIFTAGGMARKER_WHY, s_of(2));
+        fd_set_ptr(m, FD_SIFTAGGMARKER_LEFT, s_of(3));
         a.list = m.cast();
         Ok(())
     }
@@ -341,16 +325,13 @@ impl ExplainScopeMarker {
         if m.is_null() {
             return Ok(());
         }
-        read_fields!(
-            m,
-            ord = FD_SIFTAGGMARKER_ORD,
-            ks = FD_SIFTAGGMARKER_KEYS,
-            qual = FD_SIFTAGGMARKER_QUAL,
-            mems = FD_SIFTAGGMARKER_MEMBERS,
-            us = FD_SIFTAGGMARKER_UNITS_SKIPPED,
-            why = FD_SIFTAGGMARKER_WHY,
-            left = FD_SIFTAGGMARKER_LEFT
-        );
+        let ord = fd_get(m, FD_SIFTAGGMARKER_ORD);
+        let ks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
+        let qual = fd_ptr(m, FD_SIFTAGGMARKER_QUAL);
+        let mems = fd_get(m, FD_SIFTAGGMARKER_MEMBERS);
+        let us = fd_get(m, FD_SIFTAGGMARKER_UNITS_SKIPPED);
+        let why = fd_ptr(m, FD_SIFTAGGMARKER_WHY);
+        let left = fd_ptr(m, FD_SIFTAGGMARKER_LEFT);
         let exp_txt = |k: &'static core::ffi::CStr, v: *mut c_void| -> Result<(), SiftError> {
             pg::explain_text(es, k.as_ptr().cast_mut().cast(), v)
         };
@@ -366,7 +347,7 @@ impl ExplainScopeMarker {
             rn.u[2] = 27;
             rn.p[0] = ix;
             operations::scope_catalog(&mut rn)?;
-            let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p2u(ix))?);
+            let ss = invoke::ptr_ptr(sift_scope_specs as *mut c_void, ix)?;
             let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));
             let rns = unsafe { CStr::from_ptr(u2p(rn.u[0]).cast()) }
                 .to_str()
@@ -379,22 +360,22 @@ impl ExplainScopeMarker {
             let mp = copy_string(msg.as_ptr().cast_mut().cast())?;
             exp_txt(c"Scope Index", mp)?;
             pg::index_close(ix, 1)?;
-            let ck = invoke::call!(sift_agg_scope_const_keys, int_ptr, ks)? as i64;
+            let ck = invoke::int_ptr(sift_agg_scope_const_keys as *mut c_void, ks)? as i64;
             exp_int(c"Scope Key Count", ck)?;
             exp_txt(
                 c"Scope Row Matching",
                 c"Once per member".as_ptr().cast_mut().cast(),
             )?;
-            if fd_get(es, FD_EXPLAINSTATE_ANALYZE) != 0 && qual != 0 {
+            if fd_get(es, FD_EXPLAINSTATE_ANALYZE) != 0 && !qual.is_null() {
                 exp_int(c"Scope Members", mems as i64)?;
                 exp_int(c"Scope Storage Units Skipped", us as i64)?;
             }
         }
-        if (ord as i64) < 0 && why != 0 {
-            exp_txt(c"Scope Fallback", u2p(why))?;
+        if (ord as i64) < 0 && !why.is_null() {
+            exp_txt(c"Scope Fallback", why)?;
         }
-        if left != 0 {
-            exp_txt(c"Remaining Scope Filter", u2p(left))?;
+        if !left.is_null() {
+            exp_txt(c"Remaining Scope Filter", left)?;
         }
         Ok(())
     }
@@ -414,16 +395,12 @@ impl MemberColumn {
         let br = pg::ast_strip_relabel(a.expression);
         let is_v = !br.is_null() && node_tags(br, false).1 == 6;
         let ic = if is_v {
-            invoke::call!(sift_agg_scope_index_col, int_ptr_ptr, p2u(sp), p2u(br))? as i64
+            invoke::int_ptr_ptr(sift_agg_scope_index_col as *mut c_void, sp, br)? as i64
         } else {
             0
         };
-        let pc = invoke::call!(
-            sift_agg_scope_period_col,
-            int_ptr_ptr,
-            p2u(sp),
-            p2u(a.expression)
-        )? as i64;
+        let pc =
+            invoke::int_ptr_ptr(sift_agg_scope_period_col as *mut c_void, sp, a.expression)? as i64;
         *a = Self {
             found: u64::from(is_v),
             column: ic,
@@ -501,38 +478,26 @@ impl JoinEquivalence {
             let (mut ky, mut ot) = (ptr::null_mut(), ptr::null_mut());
             for j in 0..list_length(ms.cast()) as i64 {
                 let em = list_node(ms.cast(), j).cast();
-                let [ex, er] = fd_batch(
-                    em,
-                    [FD_EQUIVALENCEMEMBER_EM_EXPR, FD_EQUIVALENCEMEMBER_EM_RELIDS],
-                );
-                let v = pg::ast_strip_relabel(u2p(ex));
+                let ex = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_EXPR);
+                let er = fd_ptr(em, FD_EQUIVALENCEMEMBER_EM_RELIDS);
+                let v = pg::ast_strip_relabel(ex);
                 if node_tags(v, false).1 == 6
-                    && read::var_no(v as u64) == a.second as u64
-                    && read::var_attno(v as u64) as i64 == a.first
+                    && read::var_no(v) == a.second as u64
+                    && read::var_attno(v) as i64 == a.first
                 {
-                    ky = u2p(ex);
-                } else if crate::plan::host::client::bitmap(u2p(er).cast())
+                    ky = ex;
+                } else if crate::plan::host::client::bitmap(er.cast())
                     .equals(crate::plan::host::client::bitmap(s2.cast()))
                     && node_tags(v, false).1 != 6
                 {
-                    ot = u2p(ex);
+                    ot = ex;
                 }
             }
             if !ky.is_null() && !ot.is_null() {
-                let dk = u2p(invoke::call!(
-                    sift_agg_deparse_planning,
-                    ptr_ptr_ptr_bool,
-                    p2u(rt),
-                    p2u(ky),
-                    1
-                )?);
-                let do_ = u2p(invoke::call!(
-                    sift_agg_deparse_planning,
-                    ptr_ptr_ptr_bool,
-                    p2u(rt),
-                    p2u(ot),
-                    1
-                )?);
+                let dk =
+                    invoke::ptr_ptr_ptr_bool(sift_agg_deparse_planning as *mut c_void, rt, ky, 1)?;
+                let do_ =
+                    invoke::ptr_ptr_ptr_bool(sift_agg_deparse_planning as *mut c_void, rt, ot, 1)?;
                 let s1 = unsafe { CStr::from_ptr(dk.cast()) }.to_str().unwrap_or("");
                 let s2s = unsafe { CStr::from_ptr(do_.cast()) }.to_str().unwrap_or("");
                 let msg = format!("({s1} = {s2s})\0");
@@ -551,13 +516,11 @@ pub(crate) struct JoinList {
 impl JoinList {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let [ji, ab] = fd_batch(
-            a.root,
-            [FD_PLANNERINFO_JOIN_INFO_LIST, FD_PLANNERINFO_ALL_BASERELS],
-        );
+        let ji = fd_ptr(a.root, FD_PLANNERINFO_JOIN_INFO_LIST);
+        let ab = fd_ptr(a.root, FD_PLANNERINFO_ALL_BASERELS);
         *a = Self {
-            root: u2p(ji),
-            aliases: u2p(ab).cast(),
+            root: ji,
+            aliases: ab.cast(),
         };
         Ok(())
     }
@@ -570,15 +533,10 @@ pub(crate) struct JoinKind {
 impl JoinKind {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let [sr, jt] = fd_batch(
-            a.relation.cast(),
-            [
-                FD_SPECIALJOININFO_SYN_RIGHTHAND,
-                FD_SPECIALJOININFO_JOINTYPE,
-            ],
-        );
+        let sr = fd_ptr(a.relation.cast(), FD_SPECIALJOININFO_SYN_RIGHTHAND);
+        let jt = fd_get(a.relation.cast(), FD_SPECIALJOININFO_JOINTYPE);
         *a = Self {
-            relation: u2p(sr).cast(),
+            relation: sr.cast(),
             kind: jt,
         };
         Ok(())
@@ -597,23 +555,21 @@ impl JoinKeys {
         let ecs = field_pointer(a.root, FD_PLANNERINFO_EQ_CLASSES);
         for i in 0..list_length(ecs.cast()) as i64 {
             let ec = list_node(ecs.cast(), i);
-            read_fields!(
-                ec.cast(),
-                hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
-                hv = FD_EQUIVALENCECLASS_EC_HAS_VOLATILE,
-                ms = FD_EQUIVALENCECLASS_EC_MEMBERS
-            );
+            let hc = fd_get(ec.cast(), FD_EQUIVALENCECLASS_EC_HAS_CONST);
+            let hv = fd_get(ec.cast(), FD_EQUIVALENCECLASS_EC_HAS_VOLATILE);
+            let ms = fd_ptr(ec.cast(), FD_EQUIVALENCECLASS_EC_MEMBERS);
             if hc != 0 || hv != 0 {
                 continue;
             }
             let (mut ky, mut ot) = (false, false);
-            for j in 0..list_length(u2p(ms).cast()) as i64 {
+            for j in 0..list_length(ms.cast()) as i64 {
                 let v = pg::ast_strip_relabel(field_pointer(
-                    list_node(u2p(ms).cast(), j).cast(),
+                    list_node(ms.cast(), j).cast(),
                     FD_EQUIVALENCEMEMBER_EM_EXPR,
                 ));
-                if node_tags(v, false).1 == 6 && read::var_levelsup(v as u64) == 0 {
-                    let [vn, va] = fd_batch(v, [FD_VAR_VARNO, FD_VAR_VARATTNO]);
+                if node_tags(v, false).1 == 6 && read::var_levelsup(v) == 0 {
+                    let vn = fd_get(v, FD_VAR_VARNO);
+                    let va = fd_get(v, FD_VAR_VARATTNO);
                     ky |= vn == a.index as u64 && va as i64 == a.count;
                     ot |= vn != a.index as u64;
                 }

@@ -1,85 +1,92 @@
 #![cfg(feature = "host-pg")]
-use super::u2p;
+use crate::abi::consts;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
 use crate::plan::host::rewrite::throwing as ops;
+use crate::plan::join::pg::u64_p;
+use core::ffi::c_void;
 use core::ptr;
 
-fn field(node: u64, id: u16, value: u64) {
-    fd_set(u2p(node), id, value);
+fn field(node: *mut c_void, id: u16, value: u64) {
+    fd_set(node, id, value);
 }
-fn fields<const N: usize>(node: u64, values: [(u16, u64); N]) {
-    fd_set_batch(u2p(node), values);
+fn fields<const N: usize>(node: *mut c_void, values: [(u16, u64); N]) {
+    fd_set_batch(node, values);
 }
 
-pub(crate) fn query_quals(node: u64, value: u64) {
-    let jt = field_pointer(u2p(node), FD_QUERY_JOINTREE);
-    fd_set(jt, FD_FROMEXPR_QUALS, value);
+pub(crate) fn query_quals(node: *mut c_void, value: u64) {
+    let jt = field_pointer(node, FD_QUERY_JOINTREE);
+    fd_set_ptr(jt, FD_FROMEXPR_QUALS, value as usize as *mut c_void);
 }
 
 pub(crate) fn having(node: u64, value: u64) {
-    field(node, FD_QUERY_HAVINGQUAL, value)
+    field(node as usize as *mut c_void, FD_QUERY_HAVINGQUAL, value)
 }
 
-pub(crate) fn target_list(node: u64, value: u64) {
-    field(node, FD_QUERY_TARGETLIST, value)
+pub(crate) fn target_list(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_QUERY_TARGETLIST, (value) as usize as u64)
 }
 
-pub(crate) fn set_operations(node: u64, value: u64) {
+pub(crate) fn set_operations(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_SETOPERATIONS, value)
 }
 
-pub(crate) fn rtable(node: u64, value: u64) {
-    field(node, FD_QUERY_RTABLE, value)
+pub(crate) fn rtable(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_QUERY_RTABLE, (value) as usize as u64)
 }
 
-pub(crate) fn has_aggs(node: u64, value: u64) {
+pub(crate) fn has_aggs(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_HASAGGS, u64::from(value != 0))
 }
 
-pub(crate) fn has_sublinks(node: u64, value: u64) {
+pub(crate) fn has_sublinks(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_HASSUBLINKS, u64::from(value != 0))
 }
 
-pub(crate) fn has_group_rte(node: u64, value: u64) {
+pub(crate) fn has_group_rte(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_HASGROUPRTE, u64::from(value != 0))
 }
 
-pub(crate) fn can_set_tag(node: u64, value: u64) {
+pub(crate) fn can_set_tag(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_CANSETTAG, u64::from(value != 0))
 }
 
-pub(crate) fn command_type(node: u64, value: u64) {
+pub(crate) fn command_type(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_COMMANDTYPE, value)
 }
 
-pub(crate) fn from_list(node: u64, value: u64) {
-    let jt = field_pointer(u2p(node), FD_QUERY_JOINTREE);
-    fd_set(jt, FD_FROMEXPR_FROMLIST, value);
+pub(crate) fn from_list(node: *mut c_void, value: *mut c_void) {
+    let jt = field_pointer(node, FD_QUERY_JOINTREE);
+    fd_set_ptr(jt, FD_FROMEXPR_FROMLIST, value);
 }
 
-pub(crate) fn group_clause(node: u64, value: u64) {
-    field(node, FD_QUERY_GROUPCLAUSE, value)
+pub(crate) fn group_clause(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_QUERY_GROUPCLAUSE, (value) as usize as u64)
 }
 
-pub(crate) fn distinct_clause(node: u64, value: u64) {
+pub(crate) fn distinct_clause(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_DISTINCTCLAUSE, value)
 }
 
-pub(crate) fn cte_list(node: u64, value: u64) {
-    field(node, FD_QUERY_CTELIST, value)
+pub(crate) fn cte_list(node: u64, value: *mut c_void) {
+    field(
+        node as usize as *mut c_void,
+        FD_QUERY_CTELIST,
+        (value) as usize as u64,
+    )
 }
 
-pub(crate) fn jointree(node: u64, value: u64) {
-    field(node, FD_QUERY_JOINTREE, value)
+pub(crate) fn jointree(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_QUERY_JOINTREE, value as usize as u64)
 }
 
-pub(crate) fn permissions(node: u64, value: u64) {
+pub(crate) fn permissions(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_RTEPERMINFOS, value)
 }
 
-pub(crate) fn statement(node: u64, value: u64, extra: u64) {
+pub(crate) fn statement(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -90,16 +97,16 @@ pub(crate) fn statement(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn source(node: u64, value: u64) {
+pub(crate) fn source(node: *mut c_void, value: u64) {
     field(node, FD_QUERY_QUERYSOURCE, value)
 }
 
-pub(crate) fn replace_query(node: u64, value: u64) {
+pub(crate) fn replace_query(node: *mut c_void, value: *mut c_void) {
     let qsz = sift_pg_sys::pg_layout().size_query;
-    unsafe { ptr::copy_nonoverlapping(u2p(value).cast::<u8>(), u2p(node).cast::<u8>(), qsz) };
+    unsafe { ptr::copy_nonoverlapping(value.cast::<u8>(), node.cast::<u8>(), qsz) };
 }
 
-pub(crate) fn rte_kind(node: u64, value: u64) {
+pub(crate) fn rte_kind(node: *mut c_void, value: u64) {
     let rk = match value {
         1 => 0,
         2 => 1,
@@ -112,19 +119,19 @@ pub(crate) fn rte_kind(node: u64, value: u64) {
     field(node, FD_RANGETBLENTRY_RTEKIND, rk);
 }
 
-pub(crate) fn subquery(node: u64, value: u64) {
-    field(node, FD_RANGETBLENTRY_SUBQUERY, value)
+pub(crate) fn subquery(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_RANGETBLENTRY_SUBQUERY, value as usize as u64)
 }
 
-pub(crate) fn group_exprs(node: u64, value: u64) {
+pub(crate) fn group_exprs(node: *mut c_void, value: u64) {
     field(node, FD_RANGETBLENTRY_GROUPEXPRS, value)
 }
 
-pub(crate) fn cte_name(node: u64, value: u64) {
-    field(node, FD_RANGETBLENTRY_CTENAME, value)
+pub(crate) fn cte_name(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_RANGETBLENTRY_CTENAME, (value) as usize as u64)
 }
 
-pub(crate) fn cte_reference(node: u64, value: u64, extra: u64) {
+pub(crate) fn cte_reference(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -134,7 +141,7 @@ pub(crate) fn cte_reference(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn rte_flags(node: u64, value: u64, extra: u64) {
+pub(crate) fn rte_flags(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -144,7 +151,7 @@ pub(crate) fn rte_flags(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn join_type(node: u64, value: u64) {
+pub(crate) fn join_type(node: *mut c_void, value: u64) {
     field(
         node,
         FD_RANGETBLENTRY_JOINTYPE,
@@ -157,17 +164,17 @@ pub(crate) fn join_type(node: u64, value: u64) {
     )
 }
 
-pub(crate) fn alias(node: u64, value: u64) {
+pub(crate) fn alias(node: *mut c_void, value: u64) {
     field(node, FD_RANGETBLENTRY_ALIAS, value)
 }
 
-pub(crate) fn eref(node: u64, value: u64) {
+pub(crate) fn eref(node: *mut c_void, value: u64) {
     field(node, FD_RANGETBLENTRY_EREF, value)
 }
 
-pub(crate) fn alias_columns(node: u64, value: u64, extra: u64) {
+pub(crate) fn alias_columns(node: *mut c_void, value: *mut c_void, extra: u64) {
     let al = field_pointer(
-        u2p(node),
+        node,
         if extra == 0 {
             FD_RANGETBLENTRY_EREF
         } else {
@@ -175,38 +182,38 @@ pub(crate) fn alias_columns(node: u64, value: u64, extra: u64) {
         },
     );
     if !al.is_null() {
-        fd_set(al, FD_ALIAS_COLNAMES, value);
+        fd_set_ptr(al, FD_ALIAS_COLNAMES, value);
     }
 }
 
-pub(crate) fn column_types(node: u64, value: u64, extra: u64) {
+pub(crate) fn column_types(node: *mut c_void, value: u64, extra: *mut c_void) {
     fields(
         node,
         [
             (FD_RANGETBLENTRY_COLTYPES, value),
-            (FD_RANGETBLENTRY_COLTYPMODS, extra),
+            (FD_RANGETBLENTRY_COLTYPMODS, (extra) as usize as u64),
         ],
     )
 }
 
-pub(crate) fn column_values(node: u64, value: u64, extra: u64) {
+pub(crate) fn column_values(node: *mut c_void, value: u64, extra: *mut c_void) {
     fields(
         node,
         [
             (FD_RANGETBLENTRY_COLCOLLATIONS, value),
-            (FD_RANGETBLENTRY_VALUES_LISTS, extra),
+            (FD_RANGETBLENTRY_VALUES_LISTS, (extra) as usize as u64),
         ],
     )
 }
 
-pub(crate) fn join_alias_vars(node: u64, value: u64, extra: u64) {
+pub(crate) fn join_alias_vars(node: *mut c_void, value: u64, extra: u64) {
     field(node, FD_RANGETBLENTRY_JOINALIASVARS, value);
     if extra != u64::MAX {
         field(node, FD_RANGETBLENTRY_JOINRIGHTCOLS, extra);
     }
 }
 
-pub(crate) fn join_columns(node: u64, value: u64, extra: u64) {
+pub(crate) fn join_columns(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -216,7 +223,7 @@ pub(crate) fn join_columns(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn functions(node: u64, value: u64, extra: u64) {
+pub(crate) fn functions(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -228,52 +235,55 @@ pub(crate) fn functions(node: u64, value: u64, extra: u64) {
 
 pub(crate) fn sublink_type(node: u64, value: u64) {
     field(
-        node,
+        node as usize as *mut c_void,
         FD_SUBLINK_SUBLINKTYPE,
         match value {
             0 => 0,
             1 => 1,
             2 => 2,
             3 => 4,
-            _ => u64::from(crate::abi::consts::ARRAY_SUBLINK),
+            _ => u64::from(consts::ARRAY_SUBLINK),
         },
     )
 }
 
-pub(crate) fn sublink_body(node: u64, value: u64, extra: u64) {
+pub(crate) fn sublink_body(node: u64, value: *mut c_void, extra: u64) {
     fields(
-        node,
-        [(FD_SUBLINK_SUBSELECT, value), (FD_SUBLINK_TESTEXPR, extra)],
+        node as usize as *mut c_void,
+        [
+            (FD_SUBLINK_SUBSELECT, value as usize as u64),
+            (FD_SUBLINK_TESTEXPR, extra),
+        ],
     )
 }
 
 pub(crate) fn sublink_location(node: u64, value: u64) {
-    field(node, FD_SUBLINK_LOCATION, value)
+    field(node as usize as *mut c_void, FD_SUBLINK_LOCATION, value)
 }
 
-pub(crate) fn operator_name(node: u64, value: u64) {
-    field(node, FD_SUBLINK_OPERNAME, value)
+pub(crate) fn operator_name(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_SUBLINK_OPERNAME, (value) as usize as u64)
 }
 
-pub(crate) fn cte_query(node: u64, value: u64) {
+pub(crate) fn cte_query(node: *mut c_void, value: u64) {
     field(node, FD_COMMONTABLEEXPR_CTEQUERY, value)
 }
 
-pub(crate) fn cte_refs(node: u64, value: u64) {
+pub(crate) fn cte_refs(node: *mut c_void, value: u64) {
     field(node, FD_COMMONTABLEEXPR_CTEREFCOUNT, value)
 }
 
-pub(crate) fn cte_identity(node: u64, value: u64, extra: u64) {
+pub(crate) fn cte_identity(node: *mut c_void, value: *mut c_void, extra: u64) {
     fields(
         node,
         [
-            (FD_COMMONTABLEEXPR_CTENAME, value),
+            (FD_COMMONTABLEEXPR_CTENAME, u64_p(value)),
             (FD_COMMONTABLEEXPR_LOCATION, extra),
         ],
     )
 }
 
-pub(crate) fn materialization(node: u64, value: u64) {
+pub(crate) fn materialization(node: *mut c_void, value: u64) {
     field(
         node,
         FD_COMMONTABLEEXPR_CTEMATERIALIZED,
@@ -287,29 +297,29 @@ pub(crate) fn materialization(node: u64, value: u64) {
     )
 }
 
-pub(crate) fn agg_filter(node: u64, value: u64) {
+pub(crate) fn agg_filter(node: *mut c_void, value: u64) {
     field(node, FD_AGGREF_AGGFILTER, value)
 }
 
-pub(crate) fn agg_args(node: u64, value: u64) {
-    field(node, FD_AGGREF_ARGS, value)
+pub(crate) fn agg_args(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_AGGREF_ARGS, u64_p(value))
 }
 
-pub(crate) fn agg_numbers(node: u64, value: u64, extra: u64) {
+pub(crate) fn agg_numbers(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [(FD_AGGREF_AGGNO, value), (FD_AGGREF_AGGTRANSNO, extra)],
     )
 }
 
-pub(crate) fn agg_function(node: u64, value: u64, extra: u64) {
+pub(crate) fn agg_function(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [(FD_AGGREF_AGGFNOID, value), (FD_AGGREF_AGGTYPE, extra)],
     )
 }
 
-pub(crate) fn agg_types(node: u64, value: u64, extra: u64) {
+pub(crate) fn agg_types(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -319,21 +329,21 @@ pub(crate) fn agg_types(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn agg_collations(node: u64, value: u64, extra: u64) {
+pub(crate) fn agg_collations(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [(FD_AGGREF_AGGCOLLID, value), (FD_AGGREF_INPUTCOLLID, extra)],
     )
 }
 
-pub(crate) fn agg_transition(node: u64, value: u64, extra: u64) {
+pub(crate) fn agg_transition(node: *mut c_void, value: u64, extra: u64) {
     if value != u64::MAX {
         field(node, FD_AGGREF_AGGTRANSTYPE, value);
     }
     field(node, FD_AGGREF_AGGSTAR, u64::from(extra != 0));
 }
 
-pub(crate) fn agg_location(node: u64, value: u64, extra: u64) {
+pub(crate) fn agg_location(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -345,33 +355,40 @@ pub(crate) fn agg_location(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn direct_args(node: u64, value: u64) {
+pub(crate) fn direct_args(node: *mut c_void, value: u64) {
     field(node, FD_AGGREF_AGGDIRECTARGS, value)
 }
 
-pub(crate) fn var_nulling(node: u64, value: u64) {
-    field(node, FD_VAR_VARNULLINGRELS, value)
+pub(crate) fn var_nulling(node: u64, value: *mut c_void) {
+    field(
+        node as usize as *mut c_void,
+        FD_VAR_VARNULLINGRELS,
+        u64_p(value),
+    )
 }
 
 pub(crate) fn var_source(node: u64, value: u64, extra: u64) {
-    fields(node, [(FD_VAR_VARNO, value), (FD_VAR_VARATTNO, extra)])
+    fields(
+        node as usize as *mut c_void,
+        [(FD_VAR_VARNO, value), (FD_VAR_VARATTNO, extra)],
+    )
 }
 
 pub(crate) fn var_syntax(node: u64, value: u64, extra: u64) {
     fields(
-        node,
+        node as usize as *mut c_void,
         [(FD_VAR_VARNOSYN, value), (FD_VAR_VARATTNOSYN, extra)],
     )
 }
 
-pub(crate) fn var_level(node: u64, value: u64, extra: u64) {
+pub(crate) fn var_level(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [(FD_VAR_VARLEVELSUP, value), (FD_VAR_LOCATION, extra)],
     )
 }
 
-pub(crate) fn var_type(node: u64, value: u64, extra: u64) {
+pub(crate) fn var_type(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -382,30 +399,30 @@ pub(crate) fn var_type(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn placeholder(node: u64, nulling_rels: u64, value: u64) {
+pub(crate) fn placeholder(node: *mut c_void, nulling_rels: u64, value: u64) {
     field(node, FD_PLACEHOLDERVAR_PHNULLINGRELS, nulling_rels);
     if value != 0 {
         field(node, FD_PLACEHOLDERVAR_PHEXPR, value);
     }
 }
 
-pub(crate) fn from_quals(node: u64, value: u64) {
+pub(crate) fn from_quals(node: *mut c_void, value: u64) {
     field(node, FD_FROMEXPR_QUALS, value)
 }
 
-pub(crate) fn from_items(node: u64, value: u64) {
-    field(node, FD_FROMEXPR_FROMLIST, value)
+pub(crate) fn from_items(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_FROMEXPR_FROMLIST, u64_p(value))
 }
 
-pub(crate) fn join_quals(node: u64, value: u64) {
+pub(crate) fn join_quals(node: *mut c_void, value: u64) {
     field(node, FD_JOINEXPR_QUALS, value)
 }
 
-pub(crate) fn join_args(node: u64, value: u64, extra: u64) {
+pub(crate) fn join_args(node: *mut c_void, value: u64, extra: u64) {
     fields(node, [(FD_JOINEXPR_LARG, value), (FD_JOINEXPR_RARG, extra)])
 }
 
-pub(crate) fn join_identity(node: u64, value: u64, extra: u64) {
+pub(crate) fn join_identity(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -415,17 +432,17 @@ pub(crate) fn join_identity(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn range_index(node: u64, value: u64) {
+pub(crate) fn range_index(node: *mut c_void, value: u64) {
     field(node, FD_RANGETBLREF_RTINDEX, value)
 }
 
-pub(crate) fn target_expr(node: u64, value: u64) {
+pub(crate) fn target_expr(node: *mut c_void, value: u64) {
     field(node, FD_TARGETENTRY_EXPR, value)
 }
 
 pub(crate) fn target_position(node: u64, value: u64, extra: u64) {
     fields(
-        node,
+        node as usize as *mut c_void,
         [
             (FD_TARGETENTRY_RESNO, value),
             (FD_TARGETENTRY_RESSORTGROUPREF, extra),
@@ -433,66 +450,66 @@ pub(crate) fn target_position(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn boolean_arg(node: u64, value: u64) {
+pub(crate) fn boolean_arg(node: *mut c_void, value: u64) {
     field(node, FD_BOOLEANTEST_ARG, value)
 }
 
-pub(crate) fn case_results(node: u64, value: u64, extra: u64) {
+pub(crate) fn case_results(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [(FD_CASEEXPR_ARG, value), (FD_CASEEXPR_DEFRESULT, extra)],
     )
 }
 
-pub(crate) fn when_results(node: u64, value: u64, extra: u64) {
+pub(crate) fn when_results(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [(FD_CASEWHEN_EXPR, value), (FD_CASEWHEN_RESULT, extra)],
     )
 }
 
-pub(crate) fn operator_args(node: u64, value: u64, extra: u64) {
-    field(node, FD_OPEXPR_ARGS, value);
+pub(crate) fn operator_args(node: u64, value: *mut c_void, extra: u64) {
+    field(node as usize as *mut c_void, FD_OPEXPR_ARGS, u64_p(value));
     if extra != 0 {
-        field(node, FD_OPEXPR_OPNO, extra);
+        field(node as usize as *mut c_void, FD_OPEXPR_OPNO, extra);
     }
 }
 
 pub(crate) fn operator_function(node: u64, value: u64) {
-    field(node, FD_OPEXPR_OPFUNCID, value)
+    field(node as usize as *mut c_void, FD_OPEXPR_OPFUNCID, value)
 }
 
-pub(crate) fn distinct_tag(node: u64) {
-    ops::set_distinct_tag(u2p(node))
+pub(crate) fn distinct_tag(node: *mut c_void) {
+    ops::set_distinct_tag(node)
 }
 
-pub(crate) fn null_arg(node: u64, value: u64) {
+pub(crate) fn null_arg(node: *mut c_void, value: u64) {
     field(node, FD_NULLTEST_ARG, value)
 }
 
-pub(crate) fn array_args(node: u64, value: u64) {
-    field(node, FD_SCALARARRAYOPEXPR_ARGS, value)
+pub(crate) fn array_args(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_SCALARARRAYOPEXPR_ARGS, u64_p(value))
 }
 
-pub(crate) fn set_types(node: u64, value: u64, extra: u64) {
+pub(crate) fn set_types(node: *mut c_void, value: u64, extra: *mut c_void) {
     fields(
         node,
         [
             (FD_SETOPERATIONSTMT_COLTYPES, value),
-            (FD_SETOPERATIONSTMT_COLTYPMODS, extra),
+            (FD_SETOPERATIONSTMT_COLTYPMODS, u64_p(extra)),
         ],
     )
 }
 
-pub(crate) fn set_collations(node: u64, value: u64) {
+pub(crate) fn set_collations(node: *mut c_void, value: u64) {
     field(node, FD_SETOPERATIONSTMT_COLCOLLATIONS, value)
 }
 
-pub(crate) fn range_function(node: u64, value: u64) {
-    field(node, FD_RANGETBLFUNCTION_FUNCEXPR, value)
+pub(crate) fn range_function(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_RANGETBLFUNCTION_FUNCEXPR, u64_p(value))
 }
 
-pub(crate) fn sort_operators(node: u64, value: u64, extra: u64) {
+pub(crate) fn sort_operators(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -503,19 +520,19 @@ pub(crate) fn sort_operators(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn hashable(node: u64, value: u64) {
+pub(crate) fn hashable(node: *mut c_void, value: u64) {
     field(node, FD_SORTGROUPCLAUSE_HASHABLE, u64::from(value != 0))
 }
 
-pub(crate) fn coalesce_args(node: u64, value: u64) {
-    field(node, FD_COALESCEEXPR_ARGS, value)
+pub(crate) fn coalesce_args(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_COALESCEEXPR_ARGS, u64_p(value))
 }
 
-pub(crate) fn boolean_args(node: u64, value: u64) {
+pub(crate) fn boolean_args(node: *mut c_void, value: u64) {
     field(node, FD_BOOLEXPR_ARGS, value)
 }
 
-pub(crate) fn row_args(node: u64, value: u64, extra: u64) {
+pub(crate) fn row_args(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -525,7 +542,7 @@ pub(crate) fn row_args(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn json_input(node: u64, value: u64, extra: u64) {
+pub(crate) fn json_input(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -535,22 +552,22 @@ pub(crate) fn json_input(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn json_defaults(node: u64, value: u64, extra: u64) {
+pub(crate) fn json_defaults(node: *mut c_void, value: u64, extra: *mut c_void) {
     field(node, FD_JSONEXPR_PASSING_VALUES, value);
-    if extra != 0 {
-        field(node, FD_JSONEXPR_ON_EMPTY, extra);
+    if !extra.is_null() {
+        field(node, FD_JSONEXPR_ON_EMPTY, u64_p(extra));
     }
 }
 
-pub(crate) fn json_error(node: u64, value: u64) {
-    field(node, FD_JSONEXPR_ON_ERROR, value)
+pub(crate) fn json_error(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_JSONEXPR_ON_ERROR, u64_p(value))
 }
 
-pub(crate) fn behavior_expr(node: u64, value: u64) {
+pub(crate) fn behavior_expr(node: *mut c_void, value: u64) {
     field(node, FD_JSONBEHAVIOR_EXPR, value)
 }
 
-pub(crate) fn case_type(node: u64, value: u64, extra: u64) {
+pub(crate) fn case_type(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -561,15 +578,15 @@ pub(crate) fn case_type(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn case_args(node: u64, value: u64) {
-    field(node, FD_CASEEXPR_ARGS, value)
+pub(crate) fn case_args(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_CASEEXPR_ARGS, u64_p(value))
 }
 
-pub(crate) fn when_location(node: u64, value: u64) {
+pub(crate) fn when_location(node: *mut c_void, value: u64) {
     field(node, FD_CASEWHEN_LOCATION, value)
 }
 
-pub(crate) fn null_test(node: u64, value: u64, extra: u64) {
+pub(crate) fn null_test(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -579,7 +596,7 @@ pub(crate) fn null_test(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn boolean_test(node: u64, value: u64) {
+pub(crate) fn boolean_test(node: *mut c_void, value: u64) {
     fields(
         node,
         [
@@ -589,7 +606,7 @@ pub(crate) fn boolean_test(node: u64, value: u64) {
     )
 }
 
-pub(crate) fn coalesce_type(node: u64, value: u64, extra: u64) {
+pub(crate) fn coalesce_type(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -600,7 +617,7 @@ pub(crate) fn coalesce_type(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn param(node: u64, value: u64, extra: u64) {
+pub(crate) fn param(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -613,11 +630,11 @@ pub(crate) fn param(node: u64, value: u64, extra: u64) {
     field(node, FD_PARAM_LOCATION, (-1i64) as u64);
 }
 
-pub(crate) fn param_collation(node: u64, value: u64) {
+pub(crate) fn param_collation(node: *mut c_void, value: u64) {
     field(node, FD_PARAM_PARAMCOLLID, value)
 }
 
-pub(crate) fn array_operator(node: u64, value: u64, extra: u64) {
+pub(crate) fn array_operator(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -630,12 +647,12 @@ pub(crate) fn array_operator(node: u64, value: u64, extra: u64) {
     field(node, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
 }
 
-pub(crate) fn rel_target(node: u64, value: u64) {
+pub(crate) fn rel_target(node: *mut c_void, value: u64) {
     field(node, FD_RELOPTINFO_RELTARGET, value)
 }
 
-pub(crate) fn paths(node: u64, value: u64, extra: u64) {
-    field(node, FD_RELOPTINFO_PATHLIST, value);
+pub(crate) fn paths(node: *mut c_void, value: *mut c_void, extra: u64) {
+    field(node, FD_RELOPTINFO_PATHLIST, u64_p(value));
     if extra != 0 {
         fields(
             node,
@@ -647,7 +664,7 @@ pub(crate) fn paths(node: u64, value: u64, extra: u64) {
     }
 }
 
-pub(crate) fn index_expressions(node: u64, value: u64, extra: u64) {
+pub(crate) fn index_expressions(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -657,32 +674,32 @@ pub(crate) fn index_expressions(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn index_keys(node: u64, value: u64) {
-    field(node, FD_INDEXOPTINFO_INDEXKEYS, value)
+pub(crate) fn index_keys(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_INDEXOPTINFO_INDEXKEYS, u64_p(value))
 }
 
-pub(crate) fn path_parent(node: u64, value: u64, extra: u64) {
-    field(node, FD_PATH_PARENT, value);
+pub(crate) fn path_parent(node: *mut c_void, value: *mut c_void, extra: u64) {
+    field(node, FD_PATH_PARENT, u64_p(value));
     if extra != 0 {
         field(node, FD_PATH_PATHTARGET, extra);
     }
 }
 
-pub(crate) fn path_keys(node: u64, value: u64, extra: u64) {
-    field(node, FD_PATH_PATHKEYS, value);
+pub(crate) fn path_keys(node: *mut c_void, value: *mut c_void, extra: u64) {
+    field(node, FD_PATH_PATHKEYS, u64_p(value));
     if extra != 0 {
         field(node, FD_PATH_ROWS, extra);
     }
 }
 
-pub(crate) fn path_cost(node: u64, value: u64, extra: u64) {
+pub(crate) fn path_cost(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [(FD_PATH_STARTUP_COST, value), (FD_PATH_TOTAL_COST, extra)],
     )
 }
 
-pub(crate) fn parallelism(node: u64, value: u64, extra: u64) {
+pub(crate) fn parallelism(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -693,28 +710,38 @@ pub(crate) fn parallelism(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn custom_private(node: u64, value: u64) {
-    field(node, FD_CUSTOMPATH_CUSTOM_PRIVATE, value)
+pub(crate) fn custom_private(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_CUSTOMPATH_CUSTOM_PRIVATE, u64_p(value))
 }
 
-pub(crate) fn window_child(node: u64, value: u64) {
+pub(crate) fn window_child(node: *mut c_void, value: u64) {
     field(node, FD_WINDOWAGGPATH_SUBPATH, value)
 }
 
-pub(crate) fn relation_oids(node: u64, value: u64) {
-    let glob = field_pointer(u2p(node), FD_PLANNERINFO_GLOB);
-    fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, value);
+pub(crate) fn relation_oids(node: *mut c_void, value: u64) {
+    let glob = field_pointer(node, FD_PLANNERINFO_GLOB);
+    fd_set_ptr(
+        glob,
+        FD_PLANNERGLOBAL_RELATIONOIDS,
+        value as usize as *mut c_void,
+    );
 }
 
-pub(crate) fn target_exprs(node: u64, value: u64) {
+pub(crate) fn target_exprs(node: *mut c_void, value: u64) {
     field(node, FD_PATHTARGET_EXPRS, value)
 }
 
-pub(crate) fn plan_output(node: u64, value: u64, extra: u64) {
-    fields(node, [(FD_PLAN_TARGETLIST, value), (FD_PLAN_QUAL, extra)])
+pub(crate) fn plan_output(node: *mut c_void, value: *mut c_void, extra: *mut c_void) {
+    fields(
+        node,
+        [
+            (FD_PLAN_TARGETLIST, u64_p(value)),
+            (FD_PLAN_QUAL, u64_p(extra)),
+        ],
+    )
 }
 
-pub(crate) fn scan_output(node: u64, value: u64, extra: u64) {
+pub(crate) fn scan_output(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -724,17 +751,17 @@ pub(crate) fn scan_output(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn scan_children(node: u64, value: u64, extra: u64) {
+pub(crate) fn scan_children(node: *mut c_void, value: *mut c_void, extra: *mut c_void) {
     fields(
         node,
         [
-            (FD_CUSTOMSCAN_CUSTOM_PLANS, value),
-            (FD_CUSTOMSCAN_METHODS, extra),
+            (FD_CUSTOMSCAN_CUSTOM_PLANS, u64_p(value)),
+            (FD_CUSTOMSCAN_METHODS, u64_p(extra)),
         ],
     )
 }
 
-pub(crate) fn scan_flags(node: u64, value: u64, extra: u64) {
+pub(crate) fn scan_flags(node: *mut c_void, value: u64, extra: u64) {
     fields(
         node,
         [
@@ -745,18 +772,18 @@ pub(crate) fn scan_flags(node: u64, value: u64, extra: u64) {
     )
 }
 
-pub(crate) fn scan_exprs(node: u64, value: u64) {
-    field(node, FD_CUSTOMSCAN_CUSTOM_EXPRS, value)
+pub(crate) fn scan_exprs(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_CUSTOMSCAN_CUSTOM_EXPRS, u64_p(value))
 }
 
-pub(crate) fn custom_path(node: u64, value: u64, extra: u64) {
-    ops::set_custom_path_init(u2p(node), value, extra);
+pub(crate) fn custom_path(node: *mut c_void, value: *mut c_void, extra: *mut c_void) {
+    ops::set_custom_path_init(node, value, extra);
 }
 
-pub(crate) fn partition_attribute(node: u64, value: u64) {
-    field(node, FD_SIFTAGGRELSOURCE_PART_ATT, value)
+pub(crate) fn partition_attribute(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_SIFTAGGRELSOURCE_PART_ATT, u64_p(value))
 }
 
-pub(crate) fn source_index(node: u64, value: u64) {
-    field(node, FD_SIFTAGGRELSOURCE_IX, value)
+pub(crate) fn source_index(node: *mut c_void, value: *mut c_void) {
+    field(node, FD_SIFTAGGRELSOURCE_IX, u64_p(value))
 }

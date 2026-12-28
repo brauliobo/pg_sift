@@ -1,14 +1,19 @@
 use super::*;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
-use crate::plan::host::inlines::{new_node, read_fields};
+use crate::plan::host::inlines::new_node;
 use crate::plan::host::{invoke, pg};
+use core::ffi::c_void;
 #[derive(Default)]
 pub(crate) struct CombineValues {
     pub(crate) left: f64,
     pub(crate) right: f64,
-    pub(crate) state: *mut core::ffi::c_void,
-    pub(crate) function: *mut core::ffi::c_void,
+    pub(crate) state: *mut c_void,
+    pub(crate) function: *mut c_void,
 }
 impl CombineValues {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -22,7 +27,7 @@ pub(crate) struct SetFrame {
     pub(crate) start: i64,
     pub(crate) end: i64,
     pub(crate) offset: i64,
-    pub(crate) spec: *mut core::ffi::c_void,
+    pub(crate) spec: *mut c_void,
     pub(crate) flags: u64,
 }
 impl SetFrame {
@@ -37,7 +42,7 @@ pub(crate) struct AllocateWindow {
     pub(crate) partitions: i64,
     pub(crate) ordering: i64,
     pub(crate) functions: i64,
-    pub(crate) spec: *mut core::ffi::c_void,
+    pub(crate) spec: *mut c_void,
 }
 impl AllocateWindow {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -62,12 +67,12 @@ impl ScaledNumeric {
 }
 #[derive(Default)]
 pub(crate) struct RunWindow {
-    pub(crate) context: *mut core::ffi::c_void,
-    pub(crate) spec: *mut core::ffi::c_void,
-    pub(crate) source: *mut core::ffi::c_void,
-    pub(crate) cycle: *mut core::ffi::c_void,
-    pub(crate) emit: *mut core::ffi::c_void,
-    pub(crate) argument: *mut core::ffi::c_void,
+    pub(crate) context: *mut c_void,
+    pub(crate) spec: *mut c_void,
+    pub(crate) source: *mut c_void,
+    pub(crate) cycle: *mut c_void,
+    pub(crate) emit: *mut c_void,
+    pub(crate) argument: *mut c_void,
 }
 impl RunWindow {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -78,9 +83,9 @@ impl RunWindow {
 }
 #[derive(Default)]
 pub(crate) struct Periods {
-    pub(crate) spec: *mut core::ffi::c_void,
-    pub(crate) keys: *mut core::ffi::c_void,
-    pub(crate) extra: *mut core::ffi::c_void,
+    pub(crate) spec: *mut c_void,
+    pub(crate) keys: *mut c_void,
+    pub(crate) extra: *mut c_void,
 }
 impl Periods {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -88,16 +93,13 @@ impl Periods {
         let s = a.spec;
         let mut ex = ptr::null_mut();
         if !a.extra.is_null() {
-            read_fields!(
-                s,
-                ntd = FD_SCOPESPEC_NTOPK_DIMS,
-                lc = FD_SCOPESPEC_LIST_CUBE,
-                nbb = FD_SCOPESPEC_NBIN_BANDS,
-                tde = FD_SCOPESPEC_TOPK_DIM_EXPRS,
-                msv = FD_SCOPESPEC_MAP_SLOT_VALS,
-                bbv = FD_SCOPESPEC_BIN_BAND_VALS,
-                lfv = FD_SCOPESPEC_LC_FILTER_VALS
-            );
+            let ntd = fd_get(s, FD_SCOPESPEC_NTOPK_DIMS);
+            let lc = fd_get(s, FD_SCOPESPEC_LIST_CUBE);
+            let nbb = fd_get(s, FD_SCOPESPEC_NBIN_BANDS);
+            let tde = fd_ptr(s, FD_SCOPESPEC_TOPK_DIM_EXPRS);
+            let msv = fd_ptr(s, FD_SCOPESPEC_MAP_SLOT_VALS);
+            let bbv = fd_ptr(s, FD_SCOPESPEC_BIN_BAND_VALS);
+            let lfv = fd_ptr(s, FD_SCOPESPEC_LC_FILTER_VALS);
             let mut qs = ptr::null_mut();
             for k in 0..ntd as i64 {
                 qs = pg::append(
@@ -106,19 +108,20 @@ impl Periods {
                 )?;
             }
             let items = if lc != 0 || (nbb as i64) > 0 {
-                pg::list5(a.extra, qs, u2p(tde), u2p(msv), u2p(bbv))?
+                pg::list5(a.extra, qs, tde, msv, bbv)?
             } else {
-                pg::list4(a.extra, qs, u2p(tde), u2p(msv))?
+                pg::list4(a.extra, qs, tde, msv)?
             };
             ex = if lc != 0 {
-                pg::append(items, u2p(lfv))?
+                pg::append(items, lfv)?
             } else {
                 items
             };
         }
-        let [mm, pl] = fd_batch(s, [FD_SCOPESPEC_MAP_MEAS, FD_SCOPESPEC_PERIOD_LABELS]);
-        let dp = u2p(invoke::call!(sift_agg_scope_dim_pack, ptr_ptr, p2u(s))?);
-        a.spec = pg::list5(a.keys, u2p(mm), dp, u2p(pl), ex)?;
+        let mm = fd_ptr(s, FD_SCOPESPEC_MAP_MEAS);
+        let pl = fd_ptr(s, FD_SCOPESPEC_PERIOD_LABELS);
+        let dp = invoke::ptr_ptr(sift_agg_scope_dim_pack as *mut c_void, s)?;
+        a.spec = pg::list5(a.keys, mm, dp, pl, ex)?;
         Ok(())
     }
 }
@@ -131,19 +134,18 @@ impl NewSpec {
         let a = self;
         let pk = a.keys;
         let sp = pg::alloc_zero(672)?;
-        fd_set_batch(
+        fd_set_ptr(sp, FD_SCOPESPEC_MAP_MEAS, list_ptr(pk, 1).cast::<c_void>());
+        fd_set_ptr(
             sp,
-            [
-                (FD_SCOPESPEC_MAP_MEAS, list_ptr(pk, 1)),
-                (FD_SCOPESPEC_PERIOD_LABELS, list_ptr(pk, 3)),
-            ],
+            FD_SCOPESPEC_PERIOD_LABELS,
+            list_ptr(pk, 3).cast::<c_void>(),
         );
         let d = if list_length(pk) >= 3 {
-            list_ptr(pk, 2)
+            list_ptr(pk, 2).cast::<c_void>()
         } else {
-            0
+            core::ptr::null_mut::<c_void>()
         };
-        invoke::call!(sift_agg_scope_dim_unpack, void_ptr_ptr, d, p2u(sp))?;
+        invoke::void_ptr_ptr(sift_agg_scope_dim_unpack as *mut c_void, d, sp)?;
         a.keys = sp.cast();
         Ok(())
     }
@@ -151,32 +153,32 @@ impl NewSpec {
 #[derive(Default)]
 pub(crate) struct SetPeriods {
     pub(crate) count: i64,
-    pub(crate) spec: *mut core::ffi::c_void,
-    pub(crate) extra: *mut core::ffi::c_void,
+    pub(crate) spec: *mut c_void,
+    pub(crate) extra: *mut c_void,
 }
 impl SetPeriods {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [s, ex] = [a.spec, a.extra];
         let n = list_length(ex.cast());
-        fd_set_batch(
+        fd_set_ptr(
             s,
-            [
-                (FD_SCOPESPEC_TOPK_DIM_EXPRS, list_ptr(ex.cast(), 2)),
-                (
-                    FD_SCOPESPEC_MAP_SLOT_VALS,
-                    if n >= 4 { list_ptr(ex.cast(), 3) } else { 0 },
-                ),
-                (
-                    FD_SCOPESPEC_BIN_BAND_VALS,
-                    if n >= 5 { list_ptr(ex.cast(), 4) } else { 0 },
-                ),
-                (
-                    FD_SCOPESPEC_LC_FILTER_VALS,
-                    if n >= 6 { list_ptr(ex.cast(), 5) } else { 0 },
-                ),
-            ],
+            FD_SCOPESPEC_TOPK_DIM_EXPRS,
+            list_ptr(ex.cast(), 2).cast::<c_void>(),
         );
+        let optional = [
+            (3, FD_SCOPESPEC_MAP_SLOT_VALS),
+            (4, FD_SCOPESPEC_BIN_BAND_VALS),
+            (5, FD_SCOPESPEC_LC_FILTER_VALS),
+        ];
+        for (index, field) in optional {
+            let values = if n > index {
+                list_ptr(ex.cast(), index as i64).cast::<c_void>()
+            } else {
+                core::ptr::null_mut()
+            };
+            fd_set_ptr(s, field, values);
+        }
         a.count = fd_get(s, FD_SCOPESPEC_NPERIODS) as i64;
         Ok(())
     }
@@ -184,17 +186,17 @@ impl SetPeriods {
 #[derive(Default)]
 pub(crate) struct WindowDimensionQuals {
     pub(crate) count: i64,
-    pub(crate) spec: *mut core::ffi::c_void,
-    pub(crate) quals: *mut core::ffi::c_void,
+    pub(crate) spec: *mut c_void,
+    pub(crate) quals: *mut c_void,
 }
 impl WindowDimensionQuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         for k in 0..a.count {
-            fd_set(
+            fd_set_ptr(
                 bridge::topk_dimension(a.spec, k),
                 FD_SCOPETOPKDIM_QUALS,
-                list_ptr(a.quals.cast(), k),
+                list_ptr(a.quals.cast(), k).cast::<c_void>(),
             );
         }
         Ok(())
@@ -202,7 +204,7 @@ impl WindowDimensionQuals {
 }
 #[derive(Default)]
 pub(crate) struct FindIndexes {
-    pub(crate) relation: *mut core::ffi::c_void,
+    pub(crate) relation: *mut c_void,
     pub(crate) first_am: u64,
     pub(crate) second_am: u64,
 }
@@ -227,7 +229,7 @@ impl FindIndexes {
 }
 #[derive(Default)]
 pub(crate) struct WindowStep {
-    pub(crate) state: *mut core::ffi::c_void,
+    pub(crate) state: *mut c_void,
     pub(crate) ready: u64,
 }
 impl WindowStep {
@@ -250,7 +252,7 @@ impl CheckDateBin {
 }
 #[derive(Default)]
 pub(crate) struct AverageNumeric {
-    pub(crate) aggregate: *mut core::ffi::c_void,
+    pub(crate) aggregate: *mut c_void,
     pub(crate) datum: u64,
 }
 impl AverageNumeric {
@@ -264,7 +266,7 @@ impl AverageNumeric {
 pub(crate) struct DateRange {
     pub(crate) low: f64,
     pub(crate) high: f64,
-    pub(crate) expression: *mut core::ffi::c_void,
+    pub(crate) expression: *mut c_void,
     pub(crate) valid: u64,
 }
 impl DateRange {
@@ -302,7 +304,7 @@ impl CompareType {
 #[derive(Default)]
 pub(crate) struct RangeRelation {
     pub(crate) count: i64,
-    pub(crate) relation: *mut core::ffi::c_void,
+    pub(crate) relation: *mut c_void,
     pub(crate) oid: u64,
 }
 impl RangeRelation {
@@ -310,7 +312,7 @@ impl RangeRelation {
         let a = self;
         let ho = pg::relation_open(a.oid, 1, 0)?;
         let hp = ho;
-        let ixs = u2p(invoke::call!(sift_scope_read_indexes, ptr_ptr, p2u(hp))?);
+        let ixs = invoke::ptr_ptr(sift_scope_read_indexes as *mut c_void, hp)?;
         let buf = pg::alloc(192 * 8)?;
         let mut cnt = 0i64;
         for i in 0..list_length(ixs.cast()) as i64 {
@@ -331,15 +333,16 @@ impl RangeRelation {
 }
 #[derive(Default)]
 pub(crate) struct WindowTarget {
-    pub(crate) scan: *mut core::ffi::c_void,
-    pub(crate) target: *mut core::ffi::c_void,
+    pub(crate) scan: *mut c_void,
+    pub(crate) target: *mut c_void,
 }
 impl WindowTarget {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [sa, te] = [a.scan, a.target];
-        let [te_ex, rno] = fd_batch(te, [FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNO]);
-        let et = pg::expression_info(u2p(te_ex))?;
+        let te_ex = fd_ptr(te, FD_TARGETENTRY_EXPR);
+        let rno = fd_get(te, FD_TARGETENTRY_RESNO);
+        let et = pg::expression_info(te_ex)?;
         let pm = new_node(
             8,
             [
@@ -349,60 +352,45 @@ impl WindowTarget {
                 (FD_PARAM_PARAMTYPMOD, et.typmod as u64),
             ],
         )?;
-        fd_set_batch(
-            pm,
-            [
-                (FD_PARAM_PARAMCOLLID, et.collation),
-                (FD_PARAM_LOCATION, (-1i64) as u64),
-            ],
-        );
-        read_fields!(
-            sa,
-            opno = FD_SCALARARRAYOPEXPR_OPNO,
-            coll = FD_SCALARARRAYOPEXPR_INPUTCOLLID,
-            sargs = FD_SCALARARRAYOPEXPR_ARGS
-        );
+        fd_set(pm, FD_PARAM_PARAMCOLLID, et.collation);
+        fd_set(pm, FD_PARAM_LOCATION, (-1i64) as u64);
+        let opno = fd_get(sa, FD_SCALARARRAYOPEXPR_OPNO);
+        let coll = fd_get(sa, FD_SCALARARRAYOPEXPR_INPUTCOLLID);
+        let sargs = fd_ptr(sa, FD_SCALARARRAYOPEXPR_ARGS);
         let oe = pg::make_op(
             opno,
             16,
             0,
-            list_node(u2p(sargs).cast(), 0).cast(),
+            list_node(sargs.cast(), 0).cast(),
             pm,
             0,
             coll,
             1,
         )?;
         let inn = pg::make_or_copy(19, core::ptr::null_mut())?;
-        let sub2 = fd_get(list_node(u2p(sargs).cast(), 1).cast(), FD_SUBLINK_SUBSELECT);
-        fd_set_batch(
-            inn,
-            [
-                (FD_SUBLINK_SUBLINKTYPE, 2),
-                (FD_SUBLINK_SUBSELECT, sub2),
-                (FD_SUBLINK_TESTEXPR, p2u(oe)),
-                (FD_SUBLINK_LOCATION, (-1i64) as u64),
-            ],
-        );
+        let sub2 = fd_ptr(list_node(sargs.cast(), 1).cast(), FD_SUBLINK_SUBSELECT);
+        fd_set(inn, FD_SUBLINK_SUBLINKTYPE, 2);
+        fd_set_ptr(inn, FD_SUBLINK_SUBSELECT, sub2);
+        fd_set_ptr(inn, FD_SUBLINK_TESTEXPR, oe);
+        fd_set(inn, FD_SUBLINK_LOCATION, (-1i64) as u64);
         a.scan = inn;
         Ok(())
     }
 }
 #[derive(Default)]
 pub(crate) struct WindowExpr {
-    pub(crate) inner: *mut core::ffi::c_void,
-    pub(crate) expression: *mut core::ffi::c_void,
+    pub(crate) inner: *mut c_void,
+    pub(crate) expression: *mut c_void,
 }
 impl WindowExpr {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [inn, lhs] = [a.inner, a.expression];
-        let [te, ss] = fd_batch(inn, [FD_SUBLINK_TESTEXPR, FD_SUBLINK_SUBSELECT]);
-        read_fields!(
-            u2p(te),
-            opno = FD_OPEXPR_OPNO,
-            fnid = FD_OPEXPR_OPFUNCID,
-            coll = FD_OPEXPR_INPUTCOLLID
-        );
+        let te = fd_ptr(inn, FD_SUBLINK_TESTEXPR);
+        let ss = fd_get(inn, FD_SUBLINK_SUBSELECT);
+        let opno = fd_get(te, FD_OPEXPR_OPNO);
+        let fnid = fd_get(te, FD_OPEXPR_OPFUNCID);
+        let coll = fd_get(te, FD_OPEXPR_INPUTCOLLID);
         let ar = new_node(
             19,
             [
@@ -421,13 +409,8 @@ impl WindowExpr {
                 (FD_SCALARARRAYOPEXPR_INPUTCOLLID, coll),
             ],
         )?;
-        fd_set_batch(
-            sa,
-            [
-                (FD_SCALARARRAYOPEXPR_ARGS, p2u(pg::list2(cp, ar)?)),
-                (FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64),
-            ],
-        );
+        fd_set_ptr(sa, FD_SCALARARRAYOPEXPR_ARGS, pg::list2(cp, ar)?);
+        fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
         a.inner = sa;
         Ok(())
     }

@@ -19,10 +19,12 @@ use crate::scope::store::abi::{
     CScopeBuildSpec, CScopeStorageFull,
 };
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_dsa_get_addr, sift_pg_fsm_note_orphans, sift_pg_horizon_vac_begin,
-    sift_pg_mcxt_create_exact, sift_pg_part_open_desc, sift_pg_part_read_sec,
-    sift_pg_plan_cache_get, sift_pg_rel_is_index, sift_pg_rel_locator, sift_pg_rel_oid,
-    sift_pg_scope_njournals, sift_pg_scope_spec_at, sift_pg_snap_unregister,
+    clear_rebuild_reason, record_dirty_members, record_fallback_reason, record_folded_rows,
+    record_full_build, record_granule_visits, record_lineage_replay, record_parallel_workers,
+    record_rebuilt_partitions, record_scope_build, sift_pg_dsa_get_addr, sift_pg_fsm_note_orphans,
+    sift_pg_horizon_vac_begin, sift_pg_mcxt_create_exact, sift_pg_part_open_desc,
+    sift_pg_part_read_sec, sift_pg_plan_cache_get, sift_pg_rel_is_index, sift_pg_rel_locator,
+    sift_pg_rel_oid, sift_pg_scope_njournals, sift_pg_scope_spec_at, sift_pg_snap_unregister,
     sift_pg_temp_file_limit, sift_pg_uncommitted_track_part_guard, sift_pg_w4_scope_am_options,
     sift_pg_w4_table_close_nolock, sift_pg_w6a_bridge_cv_cancel, sift_pg_w6a_col_meta_ro_compat,
     sift_pg_w6a_derived_identity, sift_pg_w6a_derived_ledger_read,
@@ -40,7 +42,7 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_w6b_latest_snapshot, sift_pg_w6b_limit_build_mem_min, sift_pg_w6b_limit_granule_rows,
     sift_pg_w6b_log_refresh_fallback, sift_pg_w6b_lz4r_open, sift_pg_w6b_lz4w_finish,
     sift_pg_w6b_lz4w_init, sift_pg_w6b_maint_request_refresh, sift_pg_w6b_manifest_read_scopes,
-    sift_pg_w6b_max_par_maint_workers, sift_pg_w6b_mcxt_set_parent, sift_pg_w6b_note_stat,
+    sift_pg_w6b_max_par_maint_workers, sift_pg_w6b_mcxt_set_parent,
     sift_pg_w6b_opt_stream_v2_allowed, sift_pg_w6b_pace_pay, sift_pg_w6b_par_barrier_event,
     sift_pg_w6b_par_enter, sift_pg_w6b_par_launch, sift_pg_w6b_par_setup,
     sift_pg_w6b_par_worker_num, sift_pg_w6b_par_worker_reg_exit, sift_pg_w6b_pool_detach_register,
@@ -149,41 +151,41 @@ pub(crate) fn sift_pg_w6b_maint_stage(phase: i32, s: i32, n: i32) {
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_scope_note(mode: *const c_char, built: bool) {
-    unsafe { sift_pg_w6b_note_stat(0, u64::from(built), 0, mode) };
+    unsafe { record_scope_build(u64::from(built), mode) };
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_note_fallback_reason(reason: *const c_char) {
-    unsafe { sift_pg_w6b_note_stat(1, 0, 0, reason) };
+    unsafe { record_fallback_reason(reason) };
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_dirty(nkeys: u32, nmembers: u32) {
-    unsafe { sift_pg_w6b_note_stat(2, u64::from(nkeys), u64::from(nmembers), core::ptr::null()) };
+    unsafe { record_dirty_members(u64::from(nkeys), u64::from(nmembers)) };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[inline]
 pub(crate) fn sift_pg_w6b_note_rebuilt_parts(n: u64) {
-    unsafe { sift_pg_w6b_note_stat(3, n, 0, core::ptr::null()) };
+    unsafe { record_rebuilt_partitions(n) };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 #[inline]
 pub(crate) fn sift_pg_w6b_note_folded_rows(n: u64) {
-    unsafe { sift_pg_w6b_note_stat(4, n, 0, core::ptr::null()) };
+    unsafe { record_folded_rows(n) };
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_granule_visits(n: u64) {
-    unsafe { sift_pg_w6b_note_stat(5, n, 0, core::ptr::null()) };
+    unsafe { record_granule_visits(n) };
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_par_workers(n: i32) {
-    unsafe { sift_pg_w6b_note_stat(6, n as u64, 0, core::ptr::null()) };
+    unsafe { record_parallel_workers(n as u64) };
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_clear_internal_rebuild_reason() {
-    unsafe { sift_pg_w6b_note_stat(7, 0, 0, core::ptr::null()) };
+    unsafe { clear_rebuild_reason() };
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6a_note_full_build(kind: *const c_char, rebuilt_parts: u64) {
-    unsafe { sift_pg_w6b_note_stat(8, rebuilt_parts, 0, kind) };
+    unsafe { record_full_build(rebuilt_parts, kind) };
 }
 #[inline]
 pub(crate) unsafe fn open_temp_mcxt(
@@ -384,10 +386,6 @@ pub(crate) fn sift_pg_w6b_mem_pool_cap(budget: u64, div: i32) -> usize {
     share
         .min(((crate::scope::store::MAX_ALLOC_SIZE / 2) - 1) as u64)
         .max(sift_abi::pg::BLCKSZ as u64) as usize
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w6b_gate(gate_id: i32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::types::sift_pg_f2_gate(if gate_id == 0 { 5 } else { 6 }, err) }
 }
 pub(crate) use crate::host::{
     sift_horizon_vacuum_read_end as sift_pg_horizon_vac_end,

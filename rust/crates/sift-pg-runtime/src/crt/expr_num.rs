@@ -1,6 +1,9 @@
 use super::host_cb::pg_node_list;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::PgList;
+use sift_abi::PgNode;
 use sift_abi::pg::{BOOLOID, INT8OID, NUMERICOID};
 use sift_col_am::expr_num::{
     ExprNumHost, NumFactor, match_vn_derive, run_bind_agg, run_case_mut_aggref, run_filter_to_case,
@@ -9,9 +12,15 @@ use sift_col_am::expr_num::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::expr::numeric::sift_rs_vn_parse_scaled;
+use sift_pg_agg_plan::plan::join::pg::u64_p;
+use sift_pg_agg_plan::plan::s1::aggregate_nodes::{
+    AggregateArgument, AggregateCopy, boolean_test, case_expression, case_when, coalesce,
+    copy_aggregate,
+};
+use sift_pg_agg_plan::plan::s1::ast;
+use sift_pg_agg_plan::plan::s1::exec::executor;
 use sift_pg_agg_plan::plan::s1::host::{
-    pg_list_op, pg_make_i64_const, pg_make_node, pg_make_null_const, pg_make_op,
-    pg_make_zero_const, s1_ast_q,
+    pg_make_i64_const, pg_make_null_const, pg_make_op, pg_make_zero_const,
 };
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_COUNT_STAR: u64 = 2803;
@@ -19,45 +28,86 @@ const F_COUNT_ANY: u64 = 2147;
 const IS_NOT_TRUE: u64 = 1;
 const SIFT_VN_MAX_FACTORS: usize = 3;
 struct CNumHost {
-    rs: u64,
+    rs: *mut c_void,
     cols: RefCell<Vec<CSiftAggCol>>,
 }
 impl CNumHost {
-    fn new(rs: u64) -> Self {
+    fn new(rs: *mut c_void) -> Self {
         Self {
             rs,
             cols: RefCell::new(Vec::with_capacity(SIFT_VN_MAX_FACTORS)),
         }
     }
     fn count_star_of(a: u64) -> Result<u64, SiftError> {
-        pg_make_node(8, [a, F_COUNT_STAR, 0, 0, 0, 0], 1 | 4 | 64)
+        Ok((copy_aggregate(
+            a as usize as *mut c_void,
+            AggregateCopy {
+                function: F_COUNT_STAR as u32,
+                star: true,
+                argument: AggregateArgument::Star,
+                returns_count: true,
+                ..AggregateCopy::default()
+            },
+        )?) as usize as u64)
     }
     fn filtered_of(a: u64, cond: u64, val: u64, cs: bool) -> Result<u64, SiftError> {
-        let base = if cs { Self::count_star_of(a)? } else { a };
-        let ccopy = native_ast::copy(cond as *const _)?;
-        if cs {
-            pg_make_node(8, [base, 0, ccopy, 0, 0, 0], 1 | 2)
+        let base = if cs {
+            Self::count_star_of(a)? as usize as *mut c_void
         } else {
-            let vcopy = native_ast::copy(val as *const _)?;
-            pg_make_node(8, [base, 0, ccopy, vcopy, 0, 0], 2 | 16)
+            a as usize as *mut c_void
+        };
+        let ccopy = native_ast::copy(cond as *const _)? as usize as *mut c_void;
+        if cs {
+            Ok(u64_p(copy_aggregate(
+                base,
+                AggregateCopy {
+                    star: true,
+                    filter: Some(ccopy),
+                    ..AggregateCopy::default()
+                },
+            )?))
+        } else {
+            let vcopy = native_ast::copy(val as *const _)? as usize as *mut c_void;
+            Ok(u64_p(copy_aggregate(
+                base,
+                AggregateCopy {
+                    filter: Some(ccopy),
+                    argument: AggregateArgument::Retype(vcopy),
+                    ..AggregateCopy::default()
+                },
+            )?))
         }
     }
     fn count_arg_of(a: u64, arg: u64, filter: u64) -> Result<u64, SiftError> {
-        let vcopy = native_ast::copy(arg as *const _)?;
-        pg_make_node(8, [a, F_COUNT_ANY, filter, vcopy, 0, 0], 2 | 8 | 64)
+        let vcopy = native_ast::copy(arg as *const _)? as usize as *mut c_void;
+        Ok(u64_p(copy_aggregate(
+            a as usize as *mut c_void,
+            AggregateCopy {
+                function: F_COUNT_ANY as u32,
+                filter: Some(filter as usize as *mut c_void),
+                argument: AggregateArgument::Replace(vcopy),
+                returns_count: true,
+                ..AggregateCopy::default()
+            },
+        )?))
     }
-    fn unless_none(nc: u64, wn: u64, inner: u64) -> Result<u64, SiftError> {
+    fn unless_none(
+        nc: *mut c_void,
+        wn: u64,
+        inner: *mut sift_abi::PgNode,
+    ) -> Result<u64, SiftError> {
         let z = pg_make_i64_const(0)?;
-        let none = pg_make_op(0, BOOLOID, nc, z, 0, Some(c"="), INT8OID, INT8OID)?;
-        let w = pg_make_node(1, [none, wn, 0, 0, 0, 0], -1)?;
-        let wl = pg_list_op(5, [w, 0, 0, 0, 0, 0])?;
-        let itype = native_ast::expr_type(inner as *const _)?;
-        pg_make_node(2, [itype, 0, wl, inner, 0, 0], -1)
+        let none =
+            pg_make_op(0, BOOLOID, nc, z, 0, Some(c"="), INT8OID, INT8OID)? as usize as *mut c_void;
+        let w = case_when(none, wn as usize as *mut c_void)?;
+        let wl = executor::list1(w)?;
+        let itype = native_ast::expr_type(inner.cast_const())?;
+        Ok(u64_p(case_expression(itype as u32, 0, wl, inner.cast())?))
     }
-    fn coalesce_zero(aggtype: u32, expr: u64) -> Result<u64, SiftError> {
-        let z0 = pg_make_zero_const(aggtype)?;
-        let args = pg_list_op(2, [expr, z0, 0, 0, 0, 0])?;
-        pg_make_node(3, [u64::from(aggtype), args, 0, 0, 0, 0], 0)
+    fn coalesce_zero(aggtype: u32, expr: *mut c_void) -> Result<*mut c_void, SiftError> {
+        let z0 = pg_make_zero_const(aggtype)? as usize as *mut c_void;
+        let args = executor::list2(expr, z0)?;
+        Ok(coalesce(aggtype, args)?)
     }
 }
 impl ExprNumHost for CNumHost {
@@ -191,7 +241,7 @@ impl ExprNumHost for CNumHost {
         Ok((ty, isnull, iv))
     }
     fn const_scaled_numeric(&self, k: u64) -> Result<Option<(i64, i32)>, SiftError> {
-        let cstr = s1_ast_q(21, k, 0, 0, 0, 8)?[0] as usize as *const c_char;
+        let cstr = ast::numeric_out(k as usize as *mut c_void)?.cast::<c_char>();
         let mut v = 0i64;
         let mut sc: c_int = 0;
         if unsafe { sift_rs_vn_parse_scaled(cstr, &mut v, &mut sc) } {
@@ -206,15 +256,12 @@ impl ExprNumHost for CNumHost {
             return Ok(None);
         }
         let mut col = CSiftAggCol::default();
-        let res = s1_ast_q(
-            20,
+        let res = ast::aggregate_final_info(
             self.rs,
-            var_node,
-            (&mut col as *mut CSiftAggCol) as usize as u64,
-            0,
-            1,
+            var_node as usize as *mut c_void,
+            (&mut col as *mut CSiftAggCol).cast::<c_void>(),
         )?;
-        if res[0] != 0 && col.typid == NUMERICOID && col.scale <= 18 {
+        if res != 0 && col.typid == NUMERICOID && col.scale <= 18 {
             let idx = cols.len();
             let scale = col.scale;
             cols.push(col);
@@ -232,9 +279,9 @@ impl ExprNumHost for CNumHost {
         if nodes.len() == 1 {
             return native_ast::copy((nodes[0]) as *const _);
         }
-        let list = pg_node_list(nodes, false)?;
-        let cp = native_ast::copy(list as *const _)?;
-        native_ast::explicit(cp as *const _)
+        let list = pg_node_list(nodes, false)? as usize as *mut PgNode;
+        let cp = native_ast::copy(list.cast_const())? as usize as *mut PgList;
+        native_ast::explicit(cp.cast_const())
     }
     fn build_filtered_agg(
         &self,
@@ -252,59 +299,102 @@ impl ExprNumHost for CNumHost {
         Self::count_arg_of(a, arg, filter)
     }
     fn build_copy_with_filter(&self, a: u64, filter: u64) -> Result<u64, SiftError> {
-        let is_star = ((native_ast::agg_flags(a as *const _) >> 8) & 1) as i64;
-        pg_make_node(8, [a, 0, filter, 0, 0, 0], is_star | 2)
+        let star = (native_ast::agg_flags(a as *const _) >> 8) & 1 != 0;
+        Ok(u64_p(copy_aggregate(
+            a as usize as *mut c_void,
+            AggregateCopy {
+                star,
+                filter: Some(filter as usize as *mut c_void),
+                ..AggregateCopy::default()
+            },
+        )?))
     }
     fn build_case_sum1_else0(&self, a: u64, cond: u64) -> Result<u64, SiftError> {
-        let cs = Self::count_star_of(a)?;
+        let cs = Self::count_star_of(a)? as usize as *mut c_void;
         let nc = pg_make_null_const(INT8OID, -1, 0)?;
-        let fl = Self::filtered_of(a, cond, 0, true)?;
-        Self::unless_none(cs, nc, fl)
+        let fl = Self::filtered_of(a, cond, 0, true)? as usize as *mut c_void;
+        Self::unless_none(cs, nc, fl.cast())
     }
     fn build_case_sum_else0(&self, a: u64, cond: u64, val: u64) -> Result<u64, SiftError> {
         let aggtype = (native_ast::agg_info(a as *const _) >> 32) as u32;
-        let t = pg_make_node(
-            4,
-            [native_ast::copy(cond as *const _)?, IS_NOT_TRUE, 0, 0, 0, 0],
-            -1,
+        let t = boolean_test(
+            native_ast::copy(cond as *const _)? as usize as *mut c_void,
+            IS_NOT_TRUE,
         )?;
-        let ce = pg_make_node(8, [Self::count_star_of(a)?, 0, t, 0, 0, 0], 1 | 2)?;
-        let f1 = Self::filtered_of(a, cond, val, false)?;
+        let ce = copy_aggregate(
+            Self::count_star_of(a)? as usize as *mut c_void,
+            AggregateCopy {
+                star: true,
+                filter: Some(t),
+                ..AggregateCopy::default()
+            },
+        )?;
+        let f1 = Self::filtered_of(a, cond, val, false)? as usize as *mut c_void;
         let z = Self::coalesce_zero(aggtype, f1)?;
         let f2 = Self::filtered_of(a, cond, val, false)?;
-        Self::unless_none(ce, f2, z)
+        Self::unless_none(ce, f2, z.cast())
     }
     fn build_count_null_diff(&self, a: u64, v: u64, rest: u64) -> Result<u64, SiftError> {
-        let ac = pg_make_node(8, [Self::count_star_of(a)?, 0, rest, 0, 0, 0], 1 | 2)?;
+        let ac = copy_aggregate(
+            Self::count_star_of(a)? as usize as *mut c_void,
+            AggregateCopy {
+                star: true,
+                filter: Some(rest as usize as *mut c_void),
+                ..AggregateCopy::default()
+            },
+        )?;
         let ca = Self::count_arg_of(a, v, native_ast::copy(rest as *const _)?)?;
         pg_make_op(0, INT8OID, ac, ca, 0, Some(c"-"), INT8OID, INT8OID)
     }
     fn build_sum_coalesce0(&self, a: u64, sum_fn: u32, cv: u64) -> Result<u64, SiftError> {
         let aggtype = (native_ast::agg_info(a as *const _) >> 32) as u32;
-        let vcopy = native_ast::copy(cv as *const _)?;
-        let sr = pg_make_node(8, [a, u64::from(sum_fn), 0, vcopy, 0, 0], 8)?;
+        let vcopy = native_ast::copy(cv as *const _)? as usize as *mut c_void;
+        let sr = copy_aggregate(
+            a as usize as *mut c_void,
+            AggregateCopy {
+                function: sum_fn,
+                argument: AggregateArgument::Replace(vcopy),
+                ..AggregateCopy::default()
+            },
+        )?;
         let coal = Self::coalesce_zero(aggtype, sr)?;
         let nc = pg_make_null_const(aggtype, -1, 0)?;
-        Self::unless_none(Self::count_star_of(a)?, nc, coal)
+        Self::unless_none(
+            Self::count_star_of(a)? as usize as *mut c_void,
+            nc,
+            coal.cast(),
+        )
     }
     fn build_sum1_unless_none(&self, a: u64) -> Result<u64, SiftError> {
         let nc = pg_make_null_const(INT8OID, -1, 0)?;
-        Self::unless_none(Self::count_star_of(a)?, nc, Self::count_star_of(a)?)
+        Self::unless_none(
+            Self::count_star_of(a)? as usize as *mut c_void,
+            nc,
+            Self::count_star_of(a)? as usize as *mut sift_abi::PgNode,
+        )
     }
     fn build_filter_to_case(&self, a: u64) -> Result<u64, SiftError> {
-        let args = native_ast::agg_args(a as *const _);
-        let aggfilter = native_ast::agg_filter(a as *const _);
-        let val = native_ast::target_expr((native_ast::nth(args as *const _, 0)) as *const _);
-        let vcopy = native_ast::copy(val as *const _)?;
-        let fcopy = native_ast::copy(aggfilter as *const _)?;
-        let ct = native_ast::expr_type(val as *const _)? as u32;
-        let cm = native_ast::typmod(val as *const _)? as i32;
-        let cc = native_ast::collation(val as *const _)? as u32;
-        let w = pg_make_node(1, [fcopy, vcopy, 0, 0, 0, 0], -1)?;
-        let wl = pg_list_op(5, [w, 0, 0, 0, 0, 0])?;
-        let def = pg_make_null_const(ct, cm, cc)?;
-        let ce = pg_make_node(2, [u64::from(ct), u64::from(cc), wl, def, 0, 0], -1)?;
-        pg_make_node(8, [a, 0, 0, ce, 0, 0], 2 | 128)
+        let args = native_ast::agg_args(a as *const _) as usize as *mut PgList;
+        let aggfilter = native_ast::agg_filter(a as *const _) as usize as *mut PgNode;
+        let val = native_ast::target_expr((native_ast::nth(args.cast_const(), 0)) as *const _)
+            as usize as *mut PgNode;
+        let vcopy = native_ast::copy(val.cast_const())? as usize as *mut c_void;
+        let fcopy = native_ast::copy(aggfilter.cast_const())? as usize as *mut c_void;
+        let ct = native_ast::expr_type(val.cast_const())? as u32;
+        let cm = native_ast::typmod(val.cast_const())? as i32;
+        let cc = native_ast::collation(val.cast_const())? as u32;
+        let w = case_when(fcopy, vcopy)?;
+        let wl = executor::list1(w)?;
+        let def = pg_make_null_const(ct, cm, cc)? as usize as *mut c_void;
+        let ce = case_expression(ct, cc, wl, def)?;
+        Ok(u64_p(copy_aggregate(
+            a as usize as *mut c_void,
+            AggregateCopy {
+                filter: Some(ptr::null_mut()),
+                argument: AggregateArgument::Substitute(ce),
+                ..AggregateCopy::default()
+            },
+        )?))
     }
 }
 pub fn expr_num_derive(
@@ -312,19 +402,21 @@ pub fn expr_num_derive(
     e: u64,
     max_factors: usize,
 ) -> Result<Option<(Vec<NumFactor>, Vec<CSiftAggCol>, i32)>, SiftError> {
-    let host = CNumHost::new(rs);
+    let host = CNumHost::new(rs as usize as *mut c_void);
     match match_vn_derive(&host, e, max_factors)? {
         Some((facs, scale)) => Ok(Some((facs, host.cols.into_inner(), scale))),
         None => Ok(None),
     }
 }
-pub fn expr_num_rewrite(mode: c_int, node: u64, nonempty_groups: bool) -> Result<u64, SiftError> {
-    let host = CNumHost::new(0);
-    match mode {
-        1 => run_filter_to_case(&host, node),
-        2 => run_bind_agg(&host, node, nonempty_groups),
-        3 => run_case_mut_aggref(&host, node),
-        4 => run_null_mut_aggref(&host, node),
-        _ => Ok(0),
-    }
+pub fn expr_filter_to_case(node: u64) -> Result<u64, SiftError> {
+    run_filter_to_case(&CNumHost::new(ptr::null_mut()), node)
+}
+pub fn expr_bind_aggregate(node: u64, nonempty_groups: bool) -> Result<u64, SiftError> {
+    run_bind_agg(&CNumHost::new(ptr::null_mut()), node, nonempty_groups)
+}
+pub fn expr_case_aggregate(node: u64) -> Result<u64, SiftError> {
+    run_case_mut_aggref(&CNumHost::new(ptr::null_mut()), node)
+}
+pub fn expr_null_aggregate(node: u64) -> Result<u64, SiftError> {
+    run_null_mut_aggref(&CNumHost::new(ptr::null_mut()), node)
 }

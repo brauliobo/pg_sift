@@ -14,7 +14,7 @@ use crate::scope::store::dj_rt::sift_pg_col_meta_upgrade_minor;
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use crate::scope::store::pg_leaf::sift_host_current_mcxt;
 #[cfg(feature = "testing")]
-use crate::scope::store::pg_leaf::sift_pg_chunk_stats_add;
+use crate::scope::store::pg_leaf::{count_cow_bytes, set_packed_temp_bytes};
 use crate::scope::store::pg_leaf::{
     sift_pg_col_meta_caps, sift_pg_maint_can_write_since, sift_pg_manifest_new_gen,
     sift_pg_part_write_cost,
@@ -296,8 +296,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                                     }
                                     #[cfg(feature = "testing")]
                                     if op_st == SiftStatus::Ok {
-                                        sift_pg_chunk_stats_add(13, pk.phys_len);
-                                        sift_pg_chunk_stats_add(7, rd.nbytes);
+                                        set_packed_temp_bytes(pk.phys_len);
+                                        count_cow_bytes(rd.nbytes);
                                         log_cow_stats();
                                     }
                                 }

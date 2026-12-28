@@ -7,20 +7,27 @@ use crate::scope::store::chunk::cow::{
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_read;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_bms_add_member, sift_pg_call_sec_read, sift_pg_call_sec_read_raw,
+    count_cow_bytes, count_cow_spans_deduplicated, count_cow_spans_reused,
+    count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused,
+    count_reused_payload, sift_pg_bms_add_member, sift_pg_call_sec_read, sift_pg_call_sec_read_raw,
     sift_pg_call_write_append, sift_pg_call_write_at, sift_pg_call_write_mark,
-    sift_pg_call_write_mark_reused, sift_pg_call_write_stop, sift_pg_chunk_stats_add,
-    sift_pg_col_meta_caps, sift_pg_col_meta_read_tail, sift_pg_col_meta_tail_apply,
-    sift_pg_colz_require, sift_pg_corrupt, sift_pg_damage_other_data, sift_pg_debug1,
-    sift_pg_derived_append, sift_pg_frozen_fxid, sift_pg_fs_create, sift_pg_fs_open,
-    sift_pg_invariant_fail, sift_pg_manifest_new_gen, sift_pg_mcxt_allocated, sift_pg_mcxt_create,
-    sift_pg_mcxt_switch, sift_pg_opt_stats_set, sift_pg_opt_stream_verify_v2, sift_pg_pack_threads,
-    sift_pg_page_col_meta, sift_pg_par_pool_run, sift_pg_part_header_blk, sift_pg_part_open,
-    sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_read_sec_bytes,
-    sift_pg_part_set_read_page_if_unset, sift_pg_part_write_one, sift_pg_plan_scopes,
-    sift_pg_rel_and_store_meta, sift_pg_seg_corrupt, sift_pg_spill_op, sift_pg_spool_new_file,
-    sift_pg_stringinfo_init, sift_pg_stringinfo_init_set, sift_pg_syn_page_meta_ok,
-    sift_pg_uncommitted_track_part,
+    sift_pg_call_write_mark_reused, sift_pg_call_write_stop, sift_pg_col_meta_caps,
+    sift_pg_col_meta_read_tail, sift_pg_col_meta_tail_apply, sift_pg_colz_require, sift_pg_corrupt,
+    sift_pg_damage_other_data, sift_pg_debug1, sift_pg_derived_append, sift_pg_frozen_fxid,
+    sift_pg_fs_create, sift_pg_fs_open, sift_pg_invariant_fail, sift_pg_manifest_new_gen,
+    sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_opt_stats_set,
+    sift_pg_opt_stream_verify_v2, sift_pg_pack_threads, sift_pg_page_col_meta,
+    sift_pg_par_pool_run, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc,
+    sift_pg_part_read_sec, sift_pg_part_read_sec_bytes, sift_pg_part_set_read_page_if_unset,
+    sift_pg_part_write_one, sift_pg_plan_scopes, sift_pg_rel_and_store_meta, sift_pg_seg_corrupt,
+    sift_pg_spool_new_file, sift_pg_stringinfo_init, sift_pg_stringinfo_init_set,
+    sift_pg_syn_page_meta_ok, sift_pg_uncommitted_track_part, spill_append, spill_free, spill_init,
+    spill_position, spill_read, spill_seal, spill_seek,
+};
+#[cfg(feature = "testing")]
+pub(crate) use crate::scope::store::pg::{
+    count_extent_bytes, count_extent_payload, count_extent_reuses, count_extent_writes,
+    count_root_payload, set_packed_temp_bytes,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -85,10 +92,6 @@ pub(crate) unsafe fn sift_pg_rel_locator_hash(
         crate::scope::store::types::sift_pg_rel_locator_copy(rel, loc_out);
         *hash_out = sift_f2_rel_hash(rel);
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_handoff_gate(kind: i32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::types::sift_pg_f2_gate(if kind == 0 { 3 } else { 4 }, err) }
 }
 use crate::f2::scope::common::sift_f2_rel_hash;
 pub(crate) use crate::host::sift_f2_step_budget;

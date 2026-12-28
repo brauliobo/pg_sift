@@ -642,14 +642,14 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
 }
 #[repr(C)]
 #[derive(Debug)]
-pub struct SiftFnTbl14C([*const core::ffi::c_void; 6]);
+pub struct SiftFnTbl14C([*const c_void; 6]);
 unsafe impl Sync for SiftFnTbl14C {}
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_14_core_ops_req: SiftFnTbl14C = SiftFnTbl14C([
-    sift_maint_promote_n as *const core::ffi::c_void,
-    sift_mops_cut_free_end as *const core::ffi::c_void,
-    sift_mops_open as *const core::ffi::c_void,
-    sift_maint_register_worker as *const core::ffi::c_void,
-    sift_maint_stay_begin as *const core::ffi::c_void,
-    sift_maint_worker_stay as *const core::ffi::c_void,
+    sift_maint_promote_n as *const c_void,
+    sift_mops_cut_free_end as *const c_void,
+    sift_mops_open as *const c_void,
+    sift_maint_register_worker as *const c_void,
+    sift_maint_stay_begin as *const c_void,
+    sift_maint_worker_stay as *const c_void,
 ]);

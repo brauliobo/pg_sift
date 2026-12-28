@@ -226,7 +226,7 @@ pub fn list_len(l: *const c_void) -> Result<i32, SiftError> {
     Ok(client::list_length(l.cast()) as i32)
 }
 pub fn list_nth(l: *const c_void, i: i32) -> Result<*mut c_void, SiftError> {
-    Ok(client::list_ptr(l.cast(), i.into()) as *mut c_void)
+    Ok(client::list_ptr(l.cast(), i.into()).cast())
 }
 pub fn list_nth_int(l: *const c_void, i: i32) -> Result<i32, SiftError> {
     Ok(crate::plan::host::client::list_int(l.cast(), i.into()) as i32)
@@ -235,7 +235,7 @@ pub fn list_nth_oid(l: *const c_void, i: i32) -> Result<u32, SiftError> {
     Ok(crate::plan::host::client::list_oid(l.cast(), i.into()) as u32)
 }
 pub fn list_nth_cell_ptr_addr(l: *const c_void, i: i32) -> Result<*mut *mut c_void, SiftError> {
-    Ok(crate::plan::host::client::list_slot(l.cast(), i.into()) as *mut *mut c_void)
+    Ok(crate::plan::host::client::list_slot(l.cast(), i.into()).cast())
 }
 pub fn list_set_nth(l: *mut c_void, i: i32, val: *mut c_void) -> Result<(), SiftError> {
     crate::plan::host::client::list_replace(l.cast(), i.into(), val);

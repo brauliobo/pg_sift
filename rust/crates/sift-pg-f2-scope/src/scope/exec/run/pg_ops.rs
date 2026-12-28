@@ -2,7 +2,10 @@ use super::abi::CSiftScopeStorage;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::exec::run::pg::{
-    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_rel_op, f2s_pg_state_op, f2s_pg_two_op,
+    EntityOp, base_type, btree_cursor_close, btree_cursor_eval, btree_cursor_matches,
+    btree_cursor_open, btree_cursor_probe, close_relation, constant_fields, f2s_pg_entity_op,
+    index_store_pointer, open_relation, relation_identity, scan_column_type, slot_step,
+    spine_next_group, star_dimension_pointer, storage_read_step, store_result_row,
 };
 use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
@@ -17,25 +20,7 @@ pub unsafe fn rel_open(
     err: &mut SiftErrBuf,
 ) -> Result<*mut HostRel, SiftStatus> {
     let mut out = ptr::null_mut();
-    let st = unsafe {
-        f2s_pg_rel_op(
-            0,
-            oid,
-            is_table,
-            try_open,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            0,
-            0,
-            &mut out,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
-    };
+    let st = unsafe { open_relation(oid, is_table, try_open, &mut out, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -45,51 +30,15 @@ pub unsafe fn rel_open(
 #[inline]
 pub unsafe fn rel_close(rel: *mut HostRel, is_table: bool, unlock: bool) {
     if !rel.is_null() {
-        let mut eb = SiftErrBuf::uninit_header();
-        let _ = unsafe {
-            f2s_pg_rel_op(
-                1,
-                0,
-                is_table,
-                unlock,
-                rel,
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb.as_mut_ptr(),
-            )
-        };
+        SiftErrBuf::uninit_header();
+        let _ = unsafe { close_relation(is_table, unlock, rel) };
     }
 }
 #[inline]
 pub unsafe fn rel_info(rel: *mut HostRel) -> (bool, u32) {
     let (mut oid_d, mut is_tbl) = (0usize, 0i64);
-    let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe {
-        f2s_pg_rel_op(
-            2,
-            0,
-            false,
-            false,
-            rel,
-            ptr::null_mut(),
-            0,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut oid_d,
-            &mut is_tbl,
-            eb.as_mut_ptr(),
-        )
-    };
+    SiftErrBuf::uninit_header();
+    let _ = unsafe { relation_identity(rel, &mut oid_d, &mut is_tbl) };
     (is_tbl != 0, oid_d as u32)
 }
 #[inline]
@@ -128,20 +77,7 @@ pub unsafe fn scan_col_typid(
     err: *mut SiftErrBuf,
 ) -> u32 {
     let mut typid = 0u32;
-    let _ = unsafe {
-        f2s_pg_state_op(
-            st_ptr,
-            1,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            col,
-            false,
-            false,
-            ptr::null_mut(),
-            &mut typid,
-            err,
-        )
-    };
+    let _ = unsafe { scan_column_type(st_ptr, col, &mut typid, err) };
     typid
 }
 #[inline]
@@ -151,20 +87,7 @@ pub unsafe fn push_row_raw(
     n: &mut [bool],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe {
-        f2s_pg_state_op(
-            st_ptr,
-            0,
-            v.as_mut_ptr(),
-            n.as_mut_ptr(),
-            0,
-            false,
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
-    };
+    let st = unsafe { store_result_row(st_ptr, v.as_mut_ptr(), n.as_mut_ptr(), err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -181,16 +104,12 @@ pub unsafe fn btree_open(
 ) -> Result<(*mut c_void, u32, bool), SiftStatus> {
     let (mut bctx, mut ktype, mut ok) = (ptr::null_mut(), 0u32, false);
     let st = unsafe {
-        f2s_pg_btree_op(
+        btree_cursor_open(
             &mut bctx,
-            0,
             oid,
             is_table,
             snap,
-            0,
-            ptr::null_mut(),
             rel.cast(),
-            ptr::null_mut(),
             &mut ktype,
             &mut ok,
             err,
@@ -204,29 +123,13 @@ pub unsafe fn btree_open(
 }
 #[inline]
 pub unsafe fn btree_eq_col(
-    bctx: &mut *mut c_void,
     cd: Datum,
     slot: *mut c_void,
     att: i32,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut eq = false;
-    let st = unsafe {
-        f2s_pg_btree_op(
-            bctx,
-            3,
-            0,
-            false,
-            ptr::null_mut(),
-            cd,
-            ptr::null_mut(),
-            slot,
-            att as isize as *mut c_void,
-            ptr::null_mut(),
-            &mut eq,
-            err,
-        )
-    };
+    let st = unsafe { btree_cursor_matches(cd, slot, att as isize as *mut c_void, &mut eq, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -240,22 +143,7 @@ pub unsafe fn btree_probe(
     err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, bool), SiftStatus> {
     let (mut slot, mut hit) = (ptr::null_mut::<c_void>(), false);
-    let st = unsafe {
-        f2s_pg_btree_op(
-            bctx,
-            1,
-            0,
-            false,
-            ptr::null_mut(),
-            kdat,
-            ptr::null_mut(),
-            (&raw mut slot).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut hit,
-            err,
-        )
-    };
+    let st = unsafe { btree_cursor_probe(bctx, kdat, (&raw mut slot).cast(), &mut hit, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -272,17 +160,12 @@ pub unsafe fn btree_eval(
 ) -> Result<(Datum, bool), SiftStatus> {
     let (mut val, mut isnull) = (0usize, false);
     let st = unsafe {
-        f2s_pg_btree_op(
+        btree_cursor_eval(
             bctx,
-            2,
-            0,
             use_slot,
-            ptr::null_mut(),
-            0,
             ec,
             es,
             (&raw mut val).cast(),
-            ptr::null_mut(),
             &mut isnull,
             err,
         )
@@ -296,53 +179,18 @@ pub unsafe fn btree_eval(
 #[inline]
 pub unsafe fn btree_close(bctx: &mut *mut c_void) {
     if !bctx.is_null() {
-        let mut eb = SiftErrBuf::uninit_header();
-        let _ = unsafe {
-            f2s_pg_btree_op(
-                bctx,
-                4,
-                0,
-                false,
-                ptr::null_mut(),
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb.as_mut_ptr(),
-            )
-        };
+        SiftErrBuf::uninit_header();
+        let _ = unsafe { btree_cursor_close(bctx) };
     }
 }
 #[inline]
-unsafe fn two_op_ptr(
-    op: i32,
-    a: *mut c_void,
-    i0: i32,
-    err: *mut SiftErrBuf,
+pub fn out_pointer(
+    read: impl FnOnce(*mut *mut c_void) -> SiftStatus,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut out = ptr::null_mut();
-    let st = unsafe {
-        f2s_pg_two_op(
-            op,
-            a,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            i0,
-            0,
-            0,
-            &mut out,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(out)
+    match read(&raw mut out) {
+        SiftStatus::Ok => Ok(out),
+        st => Err(st),
     }
 }
 #[inline]
@@ -353,22 +201,7 @@ pub unsafe fn two_slot_op(
     k0: i64,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe {
-        f2s_pg_two_op(
-            15,
-            slot.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            i0,
-            i1,
-            k0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
-    };
+    let st = unsafe { slot_step(slot.cast(), i0, i1, k0, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -376,19 +209,11 @@ pub unsafe fn two_slot_op(
     }
 }
 #[inline]
-pub unsafe fn two_ecxt_op(
-    a: *mut c_void,
-    i0: i32,
-    err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
-    unsafe { two_op_ptr(14, a, i0, err) }
-}
-#[inline]
 pub unsafe fn two_store_of(
     index: *mut HostRel,
     err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    unsafe { two_op_ptr(0, index.cast(), 0, err) }
+    unsafe { out_pointer(|out| index_store_pointer(index.cast(), out, err)) }
 }
 #[inline]
 pub unsafe fn two_star_dim(
@@ -396,14 +221,14 @@ pub unsafe fn two_star_dim(
     d: i32,
     err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    unsafe { two_op_ptr(6, star, d, err) }
+    unsafe { out_pointer(|out| star_dimension_pointer(star, d, out, err)) }
 }
 #[inline]
 pub unsafe fn two_spine_next(
     spine_hash: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    unsafe { two_op_ptr(16, spine_hash, 1, err) }
+    unsafe { out_pointer(|out| spine_next_group(spine_hash, ptr::null_mut(), 1, out, err)) }
 }
 #[inline]
 pub unsafe fn two_base_type_ex(
@@ -412,22 +237,7 @@ pub unsafe fn two_base_type_ex(
     err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     let mut base_i = 0i64;
-    let st = unsafe {
-        f2s_pg_two_op(
-            10,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            oid as i32,
-            elem_mode,
-            0,
-            ptr::null_mut(),
-            &mut base_i,
-            ptr::null_mut(),
-            err,
-        )
-    };
+    let st = unsafe { base_type(oid as i32, elem_mode, &mut base_i, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -447,22 +257,7 @@ pub unsafe fn two_cfg_meta_op(
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut ok = false;
-    let st = unsafe {
-        f2s_pg_two_op(
-            13,
-            cfg,
-            store,
-            meta,
-            ptr::null_mut(),
-            subop,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut ok,
-            err,
-        )
-    };
+    let st = unsafe { storage_read_step(cfg, store, meta, subop, 0, &mut ok, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -477,15 +272,10 @@ pub unsafe fn two_const_unpack(
     let (mut c_val, mut c_null, mut c_type, mut is_c, mut ke) =
         (0usize, true, 0i64, false, ptr::null_mut());
     let st = unsafe {
-        f2s_pg_two_op(
-            9,
+        constant_fields(
             expr.cast_mut(),
             (&raw mut c_val).cast(),
             (&raw mut c_null).cast(),
-            ptr::null_mut(),
-            0,
-            0,
-            0,
             &mut ke,
             &mut c_type,
             &mut is_c,
@@ -505,7 +295,7 @@ pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
     unsafe {
         let _ = f2s_pg_entity_op(
             sc,
-            13,
+            EntityOp::MeasureMask,
             0,
             0,
             ScopeSpanC::ALL,
@@ -526,7 +316,7 @@ pub unsafe fn scope_close(sc: *mut HostScope) {
         unsafe {
             let _ = f2s_pg_entity_op(
                 sc,
-                12,
+                EntityOp::Close,
                 0,
                 0,
                 ScopeSpanC::ALL,
@@ -542,7 +332,7 @@ pub unsafe fn scope_close(sc: *mut HostScope) {
 }
 #[inline]
 unsafe fn scope_open_entity_op(
-    op: i32,
+    op: EntityOp,
     flags: i64,
     nkeys: u32,
     span: ScopeSpanC,
@@ -595,7 +385,7 @@ pub unsafe fn scope_open_plan(
         (&raw mut meas).cast(),
     ];
     let flags = i64::from(need_dist) | (i64::from(want_dim_bins) << 1);
-    unsafe { scope_open_entity_op(17, flags, nkeys, span, &mut args, keys, err) }
+    unsafe { scope_open_entity_op(EntityOp::Open, flags, nkeys, span, &mut args, keys, err) }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_open_storage(
@@ -622,7 +412,17 @@ pub unsafe fn scope_open_storage(
         | (((excl_col as i64) & 0xFFFF) << 8)
         | i64::from(need_dist)
         | (i64::from(need_bins) << 1);
-    unsafe { scope_open_entity_op(18, packed, nkeys, ScopeSpanC::ALL, &mut args, keys, err) }
+    unsafe {
+        scope_open_entity_op(
+            EntityOp::OpenStorage,
+            packed,
+            nkeys,
+            ScopeSpanC::ALL,
+            &mut args,
+            keys,
+            err,
+        )
+    }
 }
 pub unsafe fn scope_open_summary(
     rel: *mut HostRel,

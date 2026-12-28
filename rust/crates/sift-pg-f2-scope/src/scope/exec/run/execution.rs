@@ -687,7 +687,7 @@ pub unsafe fn eval_derived_dim(
     if !isnull && !grp.typbyval {
         res = unsafe { datum_copy(res, false, grp.typlen, err)?.0 };
     }
-    let _ = unsafe { crate::scope::exec::run::pg::two_ecxt_op(dd.ectx, 4, err) };
+    let _ = unsafe { crate::scope::exec::run::pg::reset_expression_context(dd.ectx, err) };
     Ok((res, isnull))
 }
 #[inline]

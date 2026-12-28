@@ -5,9 +5,10 @@ use crate::abi::par::{
     CSiftMorselLanePlan, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_BUDGET_HASH_MEM,
     SIFT_BUDGET_WORK_MEM, SSO_SCAN,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    GetMemoryChunkSpace, ReinitializeParallelWorkers, c_try, fast, is_parallel_worker, mcxt_alloc,
-    mcxt_alloc0, mcxt_switch, p_u64, palloc, palloc0, phase_visit, pwt_pg_entry,
+    GetMemoryChunkSpace, ReinitializeParallelWorkers, c_try, fast_workers, is_parallel_worker,
+    mcxt_alloc, mcxt_alloc0, mcxt_switch, palloc, palloc0, phase_visit, pwt_pg_entry,
     sift_f2_granule_rows, sift_mem_fits,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
@@ -204,7 +205,7 @@ pub unsafe fn set_alone(
     unsafe {
         if a != (*h).alone {
             let mut info = [0u64; 4];
-            fast(22, p_u64(pcxt), p_u64(info.as_mut_ptr()), 0);
+            fast_workers(opaque(pcxt), opaque(info.as_mut_ptr()));
             let nw = if a { 0 } else { info[0] as i32 };
             c_try(|| ReinitializeParallelWorkers(pcxt, nw))?;
         }
@@ -478,7 +479,7 @@ unsafe fn estimate_shape(
         let sp = (*pn).spec;
         let ldr = sift_agg_par_leader_bytes(pn);
         let mut pinfo = [0u64; 4];
-        fast(22, p_u64(pcxt), p_u64(pinfo.as_mut_ptr()), 0);
+        fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
         let nw = pinfo[0] as i32;
         if (*sp).rows || (*pn).alone {
             (*pn).shape = CSiftAggParShape {

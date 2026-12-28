@@ -23,6 +23,7 @@ use sift_pg_agg_exec::consts::{
     SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_COALESCE, SVX_COL, SVX_IS_NOT_NULL, SVX_IS_NULL,
     SVX_MASK_IN, SVX_NOT, SVX_OR,
 };
+use sift_pg_base::guard;
 const VX_TAG_RESTRICTINFO: c_int = 1;
 const VX_TAG_VAR: c_int = 2;
 const VX_TAG_CONST: c_int = 3;
@@ -557,7 +558,7 @@ fn start_ctx(
 ) -> Result<ConvCtx, SiftError> {
     unsafe {
         ptr::write_bytes(out.cast::<CSiftAggVexprFull>(), 0, 1);
-        let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+        let cxt = guard::host_out(ptr::null_mut(), |output, eb| {
             sift_host_pg_mcxt_create_small(
                 ptr::null_mut(),
                 c"sift agg vexpr nodes".as_ptr(),
@@ -617,7 +618,7 @@ pub fn compile_quals(
                     ptr_c: params,
                     ptr_d: out,
                     u32_a: relid,
-                    u64_a: input as usize as u64,
+                    u64_a: (input.cast::<c_void>()) as usize as u64,
                     ..ExprArgs::default()
                 };
                 vx_op(VexprHostOp::QualPrepass, &mut qp)?;

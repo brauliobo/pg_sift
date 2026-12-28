@@ -7,9 +7,10 @@ use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
 use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::consts::OID_BOOL;
 use crate::plan::host::join as join_host;
+use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, list_len,
-    list_nth, p_u64, pc_u64, pg_call, pg_call_ret, u64_p, u64_pm,
+    list_nth, pg_call, pg_call_ret,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -29,7 +30,6 @@ use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::abi::engine::CExplainLine;
 use sift_planner::runtime_layout::found_shape_eligible;
-const FOUND_MAX_KEYS: u64 = 16384;
 const FIRST_LOW_INVALID_ATTNO: i32 = -7;
 /// C-ABI mirror of `SiftConnKeys` (`src/col/pg.h`).
 #[repr(C)]
@@ -206,17 +206,17 @@ pub unsafe fn sift_agg_found_apply(
         }
     }
 }
-fn columns_of(quals: u64) -> Result<u64, SiftError> {
-    let vars = join_host::complex::ast(quals, 1, 0, &[])?[0];
+fn columns_of(quals: *mut c_void) -> Result<u64, SiftError> {
+    let vars = join_host::complex::varattnos(quals)?;
     let mut cols = 0u64;
     for a in bms_members(vars)? {
         cols = bms_add(cols, a as i32 + FIRST_LOW_INVALID_ATTNO - 1)?;
     }
     Ok(cols)
 }
-fn prepare_resid_qual(estate: u64, quals: u64) -> Result<ResidQual, SiftError> {
+fn prepare_resid_qual(estate: u64, quals: *mut c_void) -> Result<ResidQual, SiftError> {
     Ok(ResidQual {
-        qual: join_host::execute_node(quals, estate, 4, &[])?[0],
+        qual: (join_host::prepare_qual(quals, estate as usize as *mut c_void)?) as usize as u64,
         used: columns_of(quals)?,
     })
 }
@@ -235,38 +235,38 @@ pub fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> *mut CSiftA
             if !any {
                 return Ok(ptr::null_mut());
             }
-            let r_ptr =
-                join_host::memory(u64_pm(cx), size_of::<CSiftAggResid>() as u64, 5, &[])?[0];
-            let r = &mut *p_u64::<CSiftAggResid>(r_ptr);
+            let r_ptr = join_host::context_zero(cx, size_of::<CSiftAggResid>() as u64)?;
+            let r = &mut *r_ptr.cast::<CSiftAggResid>();
             r.ncols = ext.nrcol;
             r.col = ext.rcol.as_ptr();
-            let old = join_host::memory(u64_pm(cx), 0, 2, &[])?[0];
-            r.estate = join_host::executor_state(0, 0, 0)?[0];
-            let qcx = join_host::structs::tail::executor(r.estate, 0)?[0];
-            join_host::memory(qcx, 0, 2, &[])?[0];
-            r.quals[0] = u64_pm(ext.resid);
+            let old = join_host::switch_context(cx)?[0];
+            r.estate = u64_p(join_host::create_estate()?);
+            let qcx = join_host::structs::tail::executor(r.estate as usize as *mut c_void, 0)?[0]
+                as usize as *mut c_void;
+            join_host::switch_context(qcx)?[0];
+            r.quals[0] = u64_p(ext.resid);
             for d in 0..ndims {
-                r.quals[1 + d] = u64_pm(ext.on[d]);
+                r.quals[1 + d] = u64_p(ext.on[d]);
             }
             for i in 0..=ndims {
                 if r.quals[i] != 0 {
-                    r.all[i] = prepare_resid_qual(r.estate, r.quals[i])?;
+                    r.all[i] = prepare_resid_qual(r.estate, r.quals[i] as usize as *mut c_void)?;
                 }
             }
-            r.econtext = join_host::executor_state(r.estate, 0, 1)?[0];
-            let desc = join_host::slot(r.ncols as u64, 0, 3)?[0];
+            r.econtext = u64_p(join_host::expr_context(r.estate as usize as *mut c_void)?);
+            let desc = join_host::template_desc(r.ncols as u64)?;
             for i in 0..r.ncols.max(0) as usize {
                 let typid = (*r.col.add(i)).typid;
-                join_host::finish_slot(desc, (i + 1) as u64, 4, &[u64::from(typid)])?[0];
+                join_host::init_attribute(desc, (i + 1) as u64, u64::from(typid))?;
             }
-            join_host::finish_slot(desc, 0, 5, &[])?[0];
-            r.slot = join_host::slot(desc, 0, 0)?[0];
-            let sl = join_host::complex::tail::execute(r.slot, 0, 3, &[])?;
-            if r.ncols > 0 && sl[1] != 0 {
-                ptr::write_bytes(p_u64::<bool>(sl[1]), 1, r.ncols as usize);
+            join_host::tupdesc_finalize(desc)?;
+            r.slot = u64_p(join_host::single_slot(desc, 0)?);
+            let sl = join_host::complex::tail::slot_values(r.slot as usize as *mut c_void, 0)?;
+            if r.ncols > 0 && !sl.1.is_null() {
+                ptr::write_bytes(sl.1.cast::<bool>(), 1, r.ncols as usize);
             }
-            join_host::finish_node(r.econtext, r.slot, 3, &[])?[0];
-            join_host::memory(old, 0, 2, &[])?[0];
+            join_host::set_exprcontext_ecxt_scantuple(r.econtext, r.slot as usize as *mut c_void)?;
+            join_host::switch_context(old)?[0];
             Ok(r as *mut CSiftAggResid)
         })
     }
@@ -277,8 +277,8 @@ pub fn sift_agg_resid_free(r: *mut CSiftAggResid) {
             return Ok(());
         }
         let res = unsafe { &*r };
-        join_host::finish_slot(res.slot, 0, 0, &[])?[0];
-        join_host::finish_node(res.estate, 0, 1, &[])?[0];
+        join_host::drop_slot(res.slot as usize as *mut c_void)?;
+        join_host::free_estate(res.estate as usize as *mut c_void)?;
         Ok(())
     });
 }
@@ -289,39 +289,39 @@ fn run_resid_filter(
     bs: &mut CSiftBatchSel,
 ) -> Result<(), SiftError> {
     unsafe {
-        let used_cols = bms_members(q.used)?;
+        let used_cols = bms_members(q.used as usize as *mut c_void)?;
         let nwords = usize::from(bs.n_raw).div_ceil(64);
-        let per_tuple = join_host::executor_state(r.econtext, 0, 2)?[0];
-        let sl = join_host::complex::tail::execute(r.slot, 0, 3, &[])?;
-        let vals = p_u64::<usize>(sl[0]);
-        let nulls = p_u64::<bool>(sl[1]);
+        let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(r.econtext)?;
+        let sl = join_host::complex::tail::slot_values(r.slot as usize as *mut c_void, 0)?;
+        let vals = sl.0.cast::<usize>();
+        let nulls = sl.1.cast::<bool>();
         for w in 0..nwords {
             let mut bits = bs.mask[w];
             while bits != 0 {
                 let tz = bits.trailing_zeros();
                 let row = (w as u32) * 64 + tz;
                 bits &= bits - 1;
-                join_host::finish_node(r.econtext, 0, 2, &[])?[0];
-                let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
-                join_host::finish_slot(r.slot, 0, 1, &[])?[0];
+                join_host::reset_expr_context(r.econtext)?;
+                let old = join_host::switch_context(per_tuple)?[0];
+                join_host::clear_slot(r.slot as usize as *mut c_void)?;
                 for &ci in &used_cols {
                     let idx = ci as usize;
                     let (vptr, typid, scale) = {
                         let c = &*r.col.add(idx);
                         (*cols.add(idx), c.typid, c.scale)
                     };
-                    let d = join_host::complex::tail::lookup(
-                        u64_p(vptr),
+                    let d = join_host::complex::tail::vec_datum_res(
+                        vptr.cast_mut().cast(),
                         u64::from(row),
-                        5,
-                        &[u64::from(typid), i64::from(scale) as u64],
+                        u64::from(typid),
+                        i64::from(scale) as u64,
                     )?;
-                    *vals.add(idx) = d[0] as usize;
-                    *nulls.add(idx) = d[1] != 0;
+                    *vals.add(idx) = d.0 as usize;
+                    *nulls.add(idx) = d.1 != 0;
                 }
-                join_host::slot(r.slot, 0, 1)?[0];
-                let keep = join_host::execute_node(q.qual, r.econtext, 5, &[])?[0] != 0;
-                join_host::memory(old, 0, 2, &[])?[0];
+                join_host::store_virtual(r.slot as usize as *mut c_void)?[0];
+                let keep = join_host::eval_qual(q.qual as usize as *mut c_void, r.econtext)? != 0;
+                join_host::switch_context(old)?[0];
                 if !keep {
                     bs.mask[w] &= !(1u64 << (row & 63));
                 }
@@ -363,62 +363,67 @@ pub unsafe fn sift_agg_resid_filter_head(
             }
             let res = &mut *r;
             let idx = (1 + dim) as usize;
-            let qcx = join_host::structs::tail::executor(res.estate, 0)?[0];
+            let qcx = join_host::structs::tail::executor(res.estate as usize as *mut c_void, 0)?[0]
+                as usize as *mut c_void;
             if res.head[idx].is_null() {
-                let len = list_len(res.quals[idx])?;
-                res.head[idx] = p_u64(
-                    join_host::memory(qcx, (len * size_of::<ResidQual>()) as u64, 5, &[])?[0],
-                );
+                let len = list_len(res.quals[idx] as usize as *mut sift_abi::PgList)?;
+                res.head[idx] =
+                    join_host::context_zero(qcx, (len * size_of::<ResidQual>()) as u64)?.cast();
             }
             let slot_q = &mut *res.head[idx].add((n - 1) as usize);
             if slot_q.qual == 0 {
-                let old = join_host::memory(qcx, 0, 2, &[])?[0];
-                let head_l = join_host::copy_head(res.quals[idx], n as i64)?;
+                let old = join_host::switch_context(qcx)?[0];
+                let head_l =
+                    join_host::copy_head(res.quals[idx] as usize as *mut c_void, n as i64)?;
                 *slot_q = prepare_resid_qual(res.estate, head_l)?;
-                join_host::memory(old, 0, 2, &[])?[0];
+                join_host::switch_context(old)?[0];
             }
             let q = *slot_q;
             run_resid_filter(res, q, cols, &mut *bs)
         });
     }
 }
-pub fn cb_lookup_reads_walk(ctx: *mut c_void, ps: u64) -> Result<u64, SiftError> {
+pub fn cb_lookup_reads_walk(ctx: *mut c_void, ps: *mut c_void) -> Result<u64, SiftError> {
     let ps0 = join_host::structs::tail::plan_state(ps)?;
     let ps1 = join_host::structs::tail::state_exprs(ps, 0)?;
-    if ps1[3] != 0 {
-        let ptag = (join_host::structs::tail::plan(ps0[1])?[0] & 0xffff) as u32;
+    if !ps1[3].is_null() {
+        let ptag =
+            (join_host::structs::tail::plan(ps0[1] as usize as *mut c_void)?[0] & 0xffff) as u32;
         let is_scan = matches!(ptag, 1..=4);
         let is_ix = matches!(ptag, 2 | 3 | 5);
-        let ins = join_host::complex::tail::execute(ps1[3], 0, 7, &[])?;
+        let ins = join_host::complex::tail::planner_cost_units(ps1[3])?;
         let r = unsafe { &mut *ctx.cast::<CSiftLookupReads>() };
         accum_lookup_reads(
             is_scan,
             is_ix,
-            f64::from_bits(ins[0]),
-            f64::from_bits(ins[1]),
-            f64::from_bits(ins[2]),
-            f64::from_bits(ins[3]),
+            f64::from_bits(ins.0),
+            f64::from_bits(ins.1),
+            f64::from_bits(ins.2),
+            f64::from_bits(ins.3),
             &mut r.read,
             &mut r.loaded,
             &mut r.index_scans,
         );
     }
-    join_host::executor_state(ps, ctx as usize as u64, 4).map(|v| v[0])
+    join_host::exec_state_callback(ps, ctx).map(|v| v[0])
 }
 pub extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupReads) -> bool {
     pg_call_ret(false, || {
-        Ok(cb_lookup_reads_walk(r.cast::<c_void>(), u64_pm(ps))? != 0)
+        Ok(cb_lookup_reads_walk(r.cast::<c_void>(), ps)? != 0)
     })
 }
-pub fn explain_lookup_reads(dims: u64, es: u64) -> Result<(), SiftError> {
+pub fn explain_lookup_reads(
+    dims: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
+) -> Result<(), SiftError> {
     unsafe {
-        if join_host::open_relation(es, 0, 3)?[0] == 0 {
+        if join_host::explainstate_analyze(es.cast())? == 0 {
             return Ok(());
         }
         let mut r = CSiftLookupReads::default();
-        let nd = list_len(dims)?;
+        let nd = list_len(dims.cast())?;
         for i in 0..nd {
-            let ps = list_nth(dims, i)?;
+            let ps = list_nth(dims.cast(), i)?.cast::<c_void>();
             cb_lookup_reads_walk((&raw mut r).cast::<c_void>(), ps)?;
         }
         let items = [
@@ -442,7 +447,7 @@ pub fn explain_lookup_reads(dims: u64, es: u64) -> Result<(), SiftError> {
             ),
         ];
         let mut ln: CExplainLine = core::mem::zeroed();
-        sift_explain_begin(&raw mut ln, p_u64(es), c"Lookup".as_ptr());
+        sift_explain_begin(&raw mut ln, es, c"Lookup".as_ptr());
         for (prop, short, val, flags) in items {
             sift_explain_int(
                 &raw mut ln,
@@ -482,7 +487,7 @@ pub extern "C" fn sift_agg_found_serves(
             let has_conn = if f.ops.is_null() {
                 false
             } else {
-                join_host::complex::tail::lookup(u64_p(f.ops), 10, 8, &[])?[0] != 0
+                join_host::complex::tail::storeops_conn(f.ops.cast_mut())? != 0
             };
             let (unnest, has_resid) = {
                 let x = &*sp.ext;
@@ -512,13 +517,12 @@ pub extern "C" fn sift_agg_found_planned(
         }
         let ext = unsafe { &*x };
         let di = d as usize;
-        if join_host::complex::tail::lookup(u64_p(ops), 10, 8, &[])?[0] == 0
-            || !found_shape(ext, di)
-        {
+        if join_host::complex::tail::storeops_conn(ops.cast_mut())? == 0 || !found_shape(ext, di) {
             return Ok(false);
         }
         let xd = &ext.dim[di];
-        let parent = join_host::complex::tail::range_table(u64_p(child), 0, 3, &[])?[2];
+        let parent =
+            join_host::complex::tail::path_info(child.cast_mut())?[2] as usize as *mut c_void;
         let r0 = join_host::structs::relation(parent)?;
         let npay = (xd.npay.max(0) as usize).min(xd.pcol.len());
         if (r0[0] & 0xff) != 0
@@ -528,26 +532,22 @@ pub extern "C" fn sift_agg_found_planned(
         {
             return Ok(false);
         }
-        let index = join_host::open_relation(u64::from(fact_index), 1, 0)?[0];
+        let index = join_host::open_index(u64::from(fact_index))?;
         let heap_oid = join_host::structs::tail::relation_info(index)?[2];
-        let heap = join_host::open_relation(heap_oid, 0, 0)?[0];
+        let heap = join_host::open_table(heap_oid)?;
         let child_relid = r0[0] >> 32;
-        let parent_oid =
-            join_host::complex::tail::range_table(u64_pm(root), child_relid, 0, &[0])?[1];
-        let conn = join_host::complex::tail::lookup(
-            u64_p(ops),
-            0,
-            8,
-            &[
-                heap,
-                index,
-                i64::from(xd.fatt[0]) as u64,
-                parent_oid,
-                i64::from(xd.kcol[0]) as u64,
-            ],
-        )?[0] as i64 as i32;
-        join_host::close_relation(heap, 0, 0)?[0];
-        join_host::close_relation(index, 0, 1)?[0];
+        let parent_oid = join_host::complex::tail::planner_rte_info(root.cast(), child_relid)?.1;
+        let conn = join_host::complex::tail::dimension_cache_open(
+            ops.cast_mut(),
+            heap,
+            index,
+            i64::from(xd.fatt[0]) as u64,
+            parent_oid,
+            i64::from(xd.kcol[0]) as u64,
+        )?
+        .0 as i64 as i32;
+        join_host::close_table(heap, 0)?;
+        join_host::close_index(index, 0)?;
         Ok(conn >= 0)
     })
 }
@@ -568,91 +568,79 @@ pub extern "C" fn sift_agg_found_open(
             }
             let xd = &ext.dim[di];
             let wt =
-                join_host::complex::tail::lookup(u64_pm(ps), i64::from(xd.kcol[0]) as u64, 9, &[])?;
-            let parent = wt[0];
-            let key = wt[1] as i64 as i16;
-            if parent == 0 {
+                join_host::complex::tail::dimcache_whole_table(ps, i64::from(xd.kcol[0]) as u64)?;
+            let parent = wt.0 as usize as *mut c_void;
+            let key = wt.1 as i64 as i16;
+            if parent.is_null() {
                 return Ok(ptr::null_mut());
             }
             for c in 0..xd.npay.max(0) as usize {
-                let pw = join_host::complex::tail::lookup(
-                    u64_pm(ps),
+                let pw = join_host::complex::tail::dimcache_whole_table(
+                    ps,
                     i64::from(xd.pcol[c]) as u64,
-                    9,
-                    &[],
                 )?;
-                if pw[0] == 0 || (pw[1] as i64 as i16) != key || xd.ptype[c] != xd.ktype[0] {
+                if pw.0 == 0 || (pw.1 as i64 as i16) != key || xd.ptype[c] != xd.ktype[0] {
                     return Ok(ptr::null_mut());
                 }
             }
             let parent_oid = join_host::structs::tail::relation_info(parent)?[0];
-            let cr = join_host::complex::tail::lookup(
-                u64_p(f_in.ops),
-                0,
-                8,
-                &[
-                    u64_pm(f_in.heap),
-                    u64_pm(f_in.index),
-                    i64::from(xd.fatt[0]) as u64,
-                    parent_oid,
-                    i64::from(key) as u64,
-                ],
+            let cr = join_host::complex::tail::dimension_cache_open(
+                f_in.ops.cast_mut(),
+                f_in.heap.cast(),
+                f_in.index.cast(),
+                i64::from(xd.fatt[0]) as u64,
+                parent_oid,
+                i64::from(key) as u64,
             )?;
-            let conn = cr[0] as i64 as i32;
+            let conn = cr.0 as i64 as i32;
             if conn < 0 {
                 return Ok(ptr::null_mut());
             }
-            let pidx_oid = cr[1];
-            let f_ptr =
-                join_host::memory(u64_pm(cx), size_of::<CSiftAggFound>() as u64, 5, &[])?[0];
-            let found = &mut *p_u64::<CSiftAggFound>(f_ptr);
+            let pidx_oid = cr.1;
+            let f_ptr = join_host::context_zero(cx, size_of::<CSiftAggFound>() as u64)?;
+            let found = &mut *f_ptr.cast::<CSiftAggFound>();
             found.conn = conn;
             found.mode = xd.mode;
-            let pidx = join_host::open_relation(pidx_oid, 1, 0)?[0];
+            let pidx = join_host::open_index(pidx_oid)?;
             let mut stamp: CSiftConnStamp = CSiftConnStamp::default();
-            let pr = join_host::complex::tail::lookup(
-                u64_p(f_in.ops),
-                1,
-                8,
-                &[u64_pm(f_in.index), conn as u64, u64_pm(&mut stamp)],
+            let pr = join_host::complex::tail::dimension_cache_find(
+                f_in.ops.cast_mut(),
+                f_in.index.cast(),
+                conn as u64,
+                (&raw mut stamp).cast(),
             )?;
-            let mut why: *const c_char = pc_u64(pr[0]);
-            let clean = pr[1] != 0;
+            let mut why: *const c_char = pr.0.cast();
+            let clean = !pr.1.is_null();
             if why.is_null() {
-                let v = join_host::ext::tail::route(
+                let v = join_host::ext::tail::jrnl_vouches(
                     parent,
                     pidx,
-                    1,
-                    &[u64_p(&stamp), u64_pm(f_in.snap)],
-                )?[0] as u32;
+                    (&raw const stamp).cast_mut().cast(),
+                    f_in.snap.cast(),
+                )? as u32;
                 if v != 0 {
                     why = sift_conn_why_name(v as c_int);
                 }
             }
             if why.is_null()
                 && !clean
-                && join_host::ext::tail::route(
+                && join_host::ext::tail::jrnl_inserted_rows(
                     parent,
                     pidx,
-                    2,
-                    &[u64_p(&stamp), u64_pm(f_in.snap)],
-                )?[0]
-                    > 0
+                    (&raw const stamp).cast_mut().cast(),
+                    f_in.snap.cast(),
+                )? > 0
             {
                 why = c"parent rows inserted since the stamp".as_ptr();
             }
             if why.is_null() {
-                let v = join_host::ext::tail::route(
+                let v = join_host::ext::tail::jrnl_changed(
                     parent,
                     pidx,
-                    3,
-                    &[
-                        u64_p(&stamp),
-                        u64_pm(f_in.snap),
-                        FOUND_MAX_KEYS,
-                        u64_pm(&mut found.changed),
-                    ],
-                )?[0] as u32;
+                    (&raw const stamp).cast_mut().cast(),
+                    f_in.snap.cast(),
+                    (&raw mut found.changed).cast(),
+                )? as u32;
                 if v != 0 {
                     why = sift_conn_why_name(v as c_int);
                 }
@@ -667,50 +655,44 @@ pub extern "C" fn sift_agg_found_open(
                     why = c"too many keys deleted or changed".as_ptr();
                 }
             }
-            join_host::close_relation(pidx, 0, 1)?[0];
+            join_host::close_index(pidx, 0)?;
             if !why.is_null() {
                 if st.why.is_null() {
                     st.why = why;
                 }
                 sift_conn_keys_free((&raw mut found.changed).cast());
-                join_host::finish_slot(f_ptr, 0, 6, &[])?[0];
+                join_host::free(f_ptr)?;
                 return Ok(ptr::null_mut());
             }
             let alloc_n = ch_n.max(1);
-            let probe =
-                join_host::memory(u64_pm(cx), (alloc_n * size_of::<i64>()) as u64, 5, &[])?[0];
-            let one =
-                join_host::memory(u64_pm(cx), (alloc_n * size_of::<bool>()) as u64, 5, &[])?[0];
-            found.present.keys = p_u64(
-                join_host::memory(u64_pm(cx), (alloc_n * size_of::<i64>()) as u64, 5, &[])?[0],
-            );
+            let probe = join_host::context_zero(cx, (alloc_n * size_of::<i64>()) as u64)?;
+            let one = join_host::context_zero(cx, (alloc_n * size_of::<bool>()) as u64)?;
+            found.present.keys =
+                join_host::context_zero(cx, (alloc_n * size_of::<i64>()) as u64)?.cast();
             let np = {
                 let (ks, kps, po) = (
                     opt_slice(found.changed.keys, ch_n),
                     opt_slice(found.changed.kept, ch_n),
-                    opt_slice_mut(p_u64::<i64>(probe), alloc_n),
+                    opt_slice_mut(probe.cast::<i64>(), alloc_n),
                 );
                 found_collect_probes(ks, kps, po).unwrap_or(0)
             };
             if np > 0 {
-                join_host::ext::tail::explain_join(
-                    u64_pm(cx),
+                join_host::ext::tail::conn_probe_begin(
+                    cx,
                     parent,
-                    6,
-                    &[
-                        i64::from(key) as u64,
-                        u64_pm(f_in.snap),
-                        probe,
-                        u64::from(np),
-                        one,
-                    ],
-                )?[0];
+                    i64::from(key) as u64,
+                    f_in.snap.cast(),
+                    probe,
+                    u64::from(np),
+                    one,
+                )?;
             }
             found.present.n = {
                 let (ks, kps, pok, pout) = (
                     opt_slice(found.changed.keys, ch_n),
                     opt_slice(found.changed.kept, ch_n),
-                    opt_slice(pc_u64::<bool>(one), np as usize),
+                    opt_slice(one.cast::<bool>(), np as usize),
                     opt_slice_mut(found.present.keys, alloc_n),
                 );
                 found_filter_present(ks, kps, pok, pout)
@@ -737,33 +719,26 @@ pub extern "C" fn sift_agg_found_explain(
 ) {
     pg_call(|| {
         let st = unsafe { &*s };
-        let e = u64_pm(es);
+        let e = es.cast::<c_void>();
         if st.proofs > 0 {
+            join_host::explain_count(e, c"Lookup Existence Proofs", i64::from(st.proofs) as u64)?;
             join_host::explain(
                 e,
-                u64_p(c"Lookup Existence Proofs".as_ptr()),
-                2,
-                &[0, i64::from(st.proofs) as u64],
-            )?[0];
-            join_host::explain(
-                e,
-                u64_p(c"Lookup Keys Requiring Verification".as_ptr()),
+                c"Lookup Keys Requiring Verification"
+                    .as_ptr()
+                    .cast_mut()
+                    .cast(),
                 2,
                 &[0, st.keys],
             )?[0];
-            join_host::explain(
-                e,
-                u64_p(c"Parent Heap Fetches".as_ptr()),
-                2,
-                &[0, st.probes],
-            )?[0];
+            join_host::explain_count(e, c"Parent Heap Fetches", st.probes)?;
         }
         if !st.why.is_null() {
             join_host::explain(
                 e,
-                u64_p(c"Lookup Proof Fallback".as_ptr()),
+                c"Lookup Proof Fallback".as_ptr().cast_mut().cast(),
                 0,
-                &[u64_p(st.why)],
+                &[u64_p(st.why.cast_mut().cast::<c_void>())],
             )?[0];
         }
         Ok(())

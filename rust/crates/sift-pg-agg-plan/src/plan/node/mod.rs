@@ -1,4 +1,7 @@
 use crate::hooks::pg_fields;
+use sift_abi::PgList;
+use sift_pg_agg_abi::pwt_pg_leaves;
+use sift_pg_agg_exec::abi::pg_sys;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -60,18 +63,10 @@ pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
 use std::ffi::CString;
 pub(crate) mod ca;
 pub fn reset_expr(ctx: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
-            sift_pg_agg_exec::abi::pg_sys::sift_plan_reset(ctx)
-        })
-    }
+    unsafe { pwt_pg_leaves::c_try(|| pg_sys::sift_plan_reset(ctx)) }
 }
 pub fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
-            sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)
-        })
-    }
+    unsafe { pwt_pg_leaves::c_try(|| sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)) }
 }
 #[inline]
 pub fn hbytes_put(buf: *mut c_void, src: *const c_void, len: u32) -> Result<(), SiftError> {
@@ -251,18 +246,18 @@ pub(crate) fn pg_gucs() -> Result<ca::Budgets, SiftError> {
     Ok(a)
 }
 #[inline]
-pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
+pub fn pg_list_len(list: *const PgList) -> Result<usize, SiftError> {
     if list.is_null() {
         return Ok(0);
     }
     Ok(pg_fields::length(list as *const _) as usize)
 }
 #[inline]
-pub fn pg_list_nth(list: *const sift_abi::PgList, idx: usize) -> Result<*mut c_void, SiftError> {
-    Ok(pg_fields::nth(list as *const _, idx as i64) as usize as *mut c_void)
+pub fn pg_list_nth(list: *const PgList, idx: usize) -> Result<*mut c_void, SiftError> {
+    Ok(pg_fields::nth(list as *const _, idx as i64))
 }
 #[inline]
-pub fn pg_list_nth_int(list: *const sift_abi::PgList, idx: usize) -> Result<i32, SiftError> {
+pub fn pg_list_nth_int(list: *const PgList, idx: usize) -> Result<i32, SiftError> {
     let mut a = ca::ListNumber::default();
     a.arg0 = list.cast_mut().cast();
     a.index0 = idx as i32;
@@ -270,7 +265,7 @@ pub fn pg_list_nth_int(list: *const sift_abi::PgList, idx: usize) -> Result<i32,
     Ok(a.value0 as i32)
 }
 #[inline]
-pub fn pg_list_nth_oid(list: *const sift_abi::PgList, idx: usize) -> Result<u32, SiftError> {
+pub fn pg_list_nth_oid(list: *const PgList, idx: usize) -> Result<u32, SiftError> {
     let mut a = ca::ListNumber::default();
     a.arg0 = list.cast_mut().cast();
     a.index0 = idx as i32;
@@ -279,10 +274,7 @@ pub fn pg_list_nth_oid(list: *const sift_abi::PgList, idx: usize) -> Result<u32,
     Ok(a.value0 as u32)
 }
 #[inline]
-pub fn pg_lappend(
-    list: *mut sift_abi::PgList,
-    elem: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+pub fn pg_lappend(list: *mut PgList, elem: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut a = ca::List::default();
     a.arg0 = list.cast();
     a.arg2 = elem;
@@ -290,7 +282,7 @@ pub fn pg_lappend(
     Ok(a.arg1)
 }
 #[inline]
-pub fn pg_lappend_int(list: *mut sift_abi::PgList, v: i32) -> Result<*mut c_void, SiftError> {
+pub fn pg_lappend_int(list: *mut PgList, v: i32) -> Result<*mut c_void, SiftError> {
     let mut a = ca::List::default();
     a.arg0 = list.cast();
     a.index0 = v;
@@ -299,7 +291,7 @@ pub fn pg_lappend_int(list: *mut sift_abi::PgList, v: i32) -> Result<*mut c_void
     Ok(a.arg1)
 }
 #[inline]
-pub fn pg_lappend_oid(list: *mut sift_abi::PgList, oid: u32) -> Result<*mut c_void, SiftError> {
+pub fn pg_lappend_oid(list: *mut PgList, oid: u32) -> Result<*mut c_void, SiftError> {
     let mut a = ca::List::default();
     a.arg0 = list.cast();
     a.oid1 = oid;
@@ -308,7 +300,7 @@ pub fn pg_lappend_oid(list: *mut sift_abi::PgList, oid: u32) -> Result<*mut c_vo
     Ok(a.arg1)
 }
 #[inline]
-pub fn pg_list_make2(x: *mut c_void, y: *mut c_void) -> Result<*mut sift_abi::PgList, SiftError> {
+pub fn pg_list_make2(x: *mut c_void, y: *mut c_void) -> Result<*mut PgList, SiftError> {
     let mut a = ca::List::default();
     a.index1 = 1;
     a.arg0 = x;
@@ -317,7 +309,7 @@ pub fn pg_list_make2(x: *mut c_void, y: *mut c_void) -> Result<*mut sift_abi::Pg
     Ok(a.arg1.cast())
 }
 #[inline]
-pub fn pg_list_copy(list: *const sift_abi::PgList) -> Result<*mut sift_abi::PgList, SiftError> {
+pub fn pg_list_copy(list: *const PgList) -> Result<*mut PgList, SiftError> {
     let mut a = ca::List::default();
     a.index1 = 3;
     a.arg0 = list.cast_mut().cast();
@@ -325,10 +317,7 @@ pub fn pg_list_copy(list: *const sift_abi::PgList) -> Result<*mut sift_abi::PgLi
     Ok(a.arg1.cast())
 }
 #[inline]
-pub fn pg_list_concat(
-    l1: *mut sift_abi::PgList,
-    l2: *mut sift_abi::PgList,
-) -> Result<*mut sift_abi::PgList, SiftError> {
+pub fn pg_list_concat(l1: *mut PgList, l2: *mut PgList) -> Result<*mut PgList, SiftError> {
     let mut a = ca::List::default();
     a.index1 = 4;
     a.arg0 = l1.cast();
@@ -337,7 +326,7 @@ pub fn pg_list_concat(
     Ok(a.arg1.cast())
 }
 #[inline]
-pub fn pg_list_free(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
+pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     if !list.is_null() {
         let mut a = ca::List::default();
         a.index1 = 5;

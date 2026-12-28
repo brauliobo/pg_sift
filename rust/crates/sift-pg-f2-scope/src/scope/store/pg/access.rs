@@ -70,6 +70,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_error_w5a_batch_alloc(u1: u64, error: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_f2s_pg_error_flip_page(error: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_f2s_pg_gate_scope(error: *mut SiftErrBuf) -> SiftStatus;
+    #[cfg(feature = "testing")]
     pub(super) fn sift_f2s_pg_gate_scope_lookup(error: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_f2s_pg_gate_scope_handoff(error: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_f2s_pg_gate_scope_handoff_end(error: *mut SiftErrBuf) -> SiftStatus;

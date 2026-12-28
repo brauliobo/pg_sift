@@ -16,8 +16,10 @@ use super::{
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
 use crate::plan::host::pg;
+use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgList;
 use sift_cost::plan_tail::date_shift;
 use sift_host::SiftError;
 #[inline]
@@ -145,7 +147,7 @@ fn collect_derived_scan(
 }
 fn collect_derived_node(
     plan: *const c_void,
-    subplans: *const sift_abi::PgList,
+    subplans: *const PgList,
     scratch: *mut sift_abi::HostMemCtx,
     oids: &mut Vec<u32>,
     ams: &mut Vec<u32>,
@@ -230,7 +232,7 @@ pub(super) fn make_date_pli_rs(
     Ok(shifted)
 }
 pub(super) fn union_day_shifts_rs(
-    exprs: *mut *mut sift_abi::PgList,
+    exprs: *mut *mut PgList,
     narms: i32,
     shifts: *mut *mut c_void,
     base_out: *mut *mut c_void,
@@ -238,7 +240,7 @@ pub(super) fn union_day_shifts_rs(
     let n = narms.max(0) as usize;
     let mut args = vec![0u64; n.max(1)];
     for i in 0..n {
-        args[i] = unsafe { *exprs.add(i) } as usize as u64;
+        args[i] = (unsafe { *exprs.add(i) }) as usize as u64;
     }
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let Some((base, values)) = date_shift::union_day_shifts(&host, &args[..n])? else {
@@ -255,7 +257,7 @@ pub(super) fn union_day_shifts_rs(
 pub(super) fn place_date_shift_key_rs(
     p: *mut c_void,
     out_e: *mut c_void,
-    group_exprs: *const sift_abi::PgList,
+    group_exprs: *const PgList,
     has_var: *mut c_void,
     add_var: *mut c_void,
 ) -> Result<bool, SiftError> {
@@ -272,12 +274,25 @@ pub(super) fn place_date_shift_key_rs(
         match op {
             1 => backend::run::path_properties::shift_plan(context),
             2 => Ok([
-                backend::run::path_properties::in_date_range(a, ints, b, c)?,
+                backend::run::path_properties::in_date_range(
+                    a as usize as *mut c_void,
+                    ints,
+                    b as usize as *mut c_void,
+                    c as usize as *mut c_void,
+                )?,
                 0,
                 0,
                 0,
             ]),
-            3 => Ok([backend::run::path_properties::append_quals(a, b)?, 0, 0, 0]),
+            3 => Ok([
+                u64_p(backend::run::path_properties::append_quals(
+                    a as usize as *mut c_void,
+                    b as usize as *mut c_void,
+                )?),
+                0,
+                0,
+                0,
+            ]),
             4 => Ok([
                 u64::from(backend::run::path_properties::place_keys(
                     context,
@@ -292,7 +307,7 @@ pub(super) fn place_date_shift_key_rs(
         }
     });
     let host = PtRestHost::new(&_ext);
-    date_shift::run_place_date_shift_key(&host, out_e as u64, group_exprs as u64)
+    date_shift::run_place_date_shift_key(&host, u64_p(out_e), u64_p(group_exprs.cast_mut()))
 }
 pub(super) fn export_slice_cuts(e: *mut c_void, h: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(slice_cuts_rs(e.cast(), h)?)

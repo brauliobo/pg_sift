@@ -3,9 +3,11 @@ use super::cache_prog::{
     sift_r3_host_prog_resource_count,
 };
 use super::pg;
+use crate::crt::host::leaf::op;
 use crate::crt::progress::{CBoundValue, IO_COUNT, IO_TEMP_BLKS_WRITTEN};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use core::slice;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 const IO_SHARED_BLKS_READ: usize = 1;
 const IO_SHARED_BLKS_WRITTEN: usize = 3;
@@ -76,7 +78,7 @@ pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
     unsafe {
         let ptr = (pg::sift_crt_pg_phases() as usize as *mut c_void).cast::<CSiftPhase>();
         let len = sift_r3_host_prog_phase_count() as usize;
-        core::slice::from_raw_parts(ptr, len)
+        slice::from_raw_parts(ptr, len)
     }
 }
 #[inline]
@@ -84,7 +86,7 @@ pub(crate) fn resources_slice() -> &'static [CSiftResource] {
     unsafe {
         let ptr = (pg::sift_crt_pg_resources() as usize as *mut c_void).cast::<CSiftResource>();
         let len = sift_r3_host_prog_resource_count() as usize;
-        core::slice::from_raw_parts(ptr, len)
+        slice::from_raw_parts(ptr, len)
     }
 }
 #[inline]
@@ -92,7 +94,7 @@ fn res_labels_slice() -> &'static [CResLabels] {
     unsafe {
         let ptr = (pg::sift_crt_pg_labels() as usize as *mut c_void).cast::<CResLabels>();
         let len = sift_r3_host_prog_resource_count() as usize;
-        core::slice::from_raw_parts(ptr, len)
+        slice::from_raw_parts(ptr, len)
     }
 }
 pub(super) unsafe fn datum_cstr(
@@ -271,7 +273,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         }));
         let mut inputs = [0u64; 128];
         let mut defaults = [0u64; 128];
-        st_try!(crate::crt::host::leaf::op::prog_phase_inputs(
+        st_try!(op::prog_phase_inputs(
             inputs.as_mut_ptr().cast(),
             defaults.as_mut_ptr().cast(),
             &mut *err,
@@ -280,7 +282,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         let labels = res_labels_slice();
         for (i, r) in resources.iter().enumerate() {
             let mut b = CBoundValue::unknown();
-            st_try!(crate::crt::host::leaf::op::prog_res_bound(
+            st_try!(op::prog_res_bound(
                 inputs.as_ptr().cast_mut().cast(),
                 (&raw mut b).cast(),
                 i as i64,
@@ -457,7 +459,9 @@ impl Fields {
             st_try!(self.lbl(1, dig, err));
             if epoch != 0 {
                 let cid = cstr_or_empty(
-                    ((super::pg_syms::sift_dsm_code_id() as usize as u64) as usize as *mut c_void)
+                    super::pg_syms::sift_dsm_code_id()
+                        .cast_mut()
+                        .cast::<c_void>()
                         .cast(),
                 );
                 let s = format!("{cid}/{epoch}\0");

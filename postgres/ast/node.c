@@ -298,15 +298,6 @@ uint64 sift_ap_scan_order(const CustomScan *p) {
 }
 uint64 sift_ap_struct_size(uint64 id) { return id < lengthof(ap_sizes) ? ap_sizes[id] : 0; }
 static int ap_path_cost_cmp(const ListCell *a, const ListCell *b) { return compare_path_costs((Path *) lfirst(a), (Path *) lfirst(b), TOTAL_COST); }
-static bool ap_collect_child_cb(Node *n, List **out) {
-	if (n != NULL)
-		*out = lappend(*out, n);
-	return false;
-}
-static Node * ap_collect_mut_cb(Node *n, List **out) {
-	*out = lappend(*out, n);
-	return n;
-}
 static Node * ap_mut_buf_cb(Node *n, ApTreeBuf *m) {
 	if (m->apply)
 		return m->n < m->cap ? (Node *) (uintptr_t) m->buf[m->n++] : n;
@@ -701,8 +692,6 @@ sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftEr
 	SIFT_HOST_CATCH();
 	return st;
 }
-AP_PG_CALL(sift_ap_mutate_expr_children, (Node * node, List **out, SiftErrBuf *err), List *kids = NIL;
-		   expression_tree_mutator(node, ap_collect_mut_cb, &kids); *out = kids)
 AP_PG_CALL(sift_ap_mutate_expr, (Node *node, void *callback, void *context, Node **out, SiftErrBuf *err),
 	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
 	*out = (Node *) expression_tree_mutator(node, ap_cb_mut, &cb); st = cb.st)
@@ -711,20 +700,13 @@ AP_PG_CALL(sift_ap_mutate_query_buffer, (Query *node, uint64 *buffer, size_t cap
 	ApTreeBuf tb = {buffer, 0, capacity, apply};
 	Node *result = (Node *) query_tree_mutator(node, ap_mut_buf_cb, &tb, apply ? flags : flags & ~QTW_DONT_COPY_QUERY);
 	*out = apply ? SIFT_U64_PTR(result) : tb.n)
-AP_PG_CALL(sift_ap_walk_query_children, (Query * node, int flags, List **out, SiftErrBuf *err), List *kids = NIL;
-		   query_tree_walker(node, ap_collect_child_cb, &kids, flags); *out = kids)
 AP_PG_CALL(sift_ap_walk_query, (Query *node, void *callback, void *context, int flags, uint64 *out, SiftErrBuf *err),
 	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
 	*out = query_tree_walker(node, ap_cb_walk, &cb, flags); st = cb.st)
-AP_PG_CALL(sift_ap_mutate_query_children, (Query * node, int flags, List **out, SiftErrBuf *err), List *kids = NIL;
-		   query_tree_mutator(node, ap_collect_mut_cb, &kids, flags & ~QTW_DONT_COPY_QUERY); *out = kids)
 AP_PG_CALL(sift_ap_mutate_query, (Query *node, void *callback, void *context, int flags, Node **out, SiftErrBuf *err),
 	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
 	*out = (Node *) query_tree_mutator(node, ap_cb_mut, &cb, flags); st = cb.st)
 AP_PG_CALL(sift_ap_raw_walk_query, (Query *node, void *callback, void *context, uint64 *out, SiftErrBuf *err), *out = query_tree_walker(node, (bool (*) (Node *, void *)) callback, context, 0))
-AP_PG_CALL(sift_ap_walk_rte_children, (RangeTblEntry * node, int flags, List **out, SiftErrBuf *err),
-		   List *kids = NIL;
-		   range_table_entry_walker(node, ap_collect_child_cb, &kids, flags); *out = kids)
 AP_PG_CALL(sift_ap_short_mutate, (Node *node, void *callback, void *context, PlannerInfo *root, int *count, Node **out, SiftErrBuf *err),
 	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
 	*out = sift_agg_short_mutator(node, (Node *(*) (Node *, void *)) ap_cb_mut, &cb, root, count); st = cb.st)
@@ -774,7 +756,6 @@ static char * ap_fmt_one(const char *fmt, const char *sarg, int iarg, bool is_st
 }
 AP_PG_CALL(sift_ap_quote_name, (const char *name, char **out, SiftErrBuf *err), *out = (char *) quote_identifier(name))
 AP_PG_CALL(sift_ap_format_string, (const char *fmt, const char *value, char **out, SiftErrBuf *err), *out = ap_fmt_one(fmt, value, 0, true))
-AP_PG_CALL(sift_ap_format_int, (const char *fmt, int value, char **out, SiftErrBuf *err), *out = ap_fmt_one(fmt, NULL, value, false))
 AP_PG_CALL(sift_ap_report_error, (int code, const char *msg, SiftErrBuf *err), ereport(ERROR, (errcode(code), errmsg("%s", msg))))
 void * sift_du_counters(void) {
 #ifdef SIFT_TESTING

@@ -2,6 +2,7 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
+#[cfg(feature = "testing")]
 use core::ptr;
 use std::ffi::CString;
 
@@ -11,7 +12,7 @@ use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_
 
 use super::pg_leaf::{
     debug1_str, sift_host_current_mcxt, sift_pg_damage_other_data, sift_pg_mcxt_allocated,
-    sift_pg_spill_op,
+    spill_append, spill_free, spill_init, spill_position, spill_read, spill_seal, spill_seek,
 };
 use super::spill_handoff::CSiftHandoffReader;
 
@@ -108,7 +109,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_init(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=0)`.
-    unsafe { sift_pg_spill_op(w, 0, f, mcxt, 0, ptr::null(), ptr::null_mut(), 0, err) }
+    unsafe { spill_init(w, f, mcxt, err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_append(
@@ -118,19 +119,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_append(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=1)`.
-    unsafe {
-        sift_pg_spill_op(
-            w,
-            1,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            bytes,
-            ptr::null_mut(),
-            len,
-            err,
-        )
-    }
+    unsafe { spill_append(w, bytes, len, err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_read(
@@ -141,36 +130,12 @@ pub(crate) unsafe fn sift_f2b_hook_spill_read(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=5)`.
-    unsafe {
-        sift_pg_spill_op(
-            r,
-            5,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            off,
-            ptr::null(),
-            dst,
-            len,
-            err,
-        )
-    }
+    unsafe { spill_read(r, off, dst, len, err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_free(w: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=6)`.
-    unsafe {
-        sift_pg_spill_op(
-            w,
-            6,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            ptr::null(),
-            ptr::null_mut(),
-            0,
-            err,
-        )
-    }
+    unsafe { spill_free(w, err) }
 }
 
 unsafe fn lz4_write_col(
@@ -184,17 +149,7 @@ unsafe fn lz4_write_col(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         if !spool.is_null() {
-            crate::try_status!(sift_pg_spill_op(
-                w.cast(),
-                4,
-                spool,
-                ptr::null_mut(),
-                0,
-                ptr::null(),
-                ptr::null_mut(),
-                0,
-                err,
-            ));
+            crate::try_status!(spill_position(w.cast(), spool, 0, err));
         }
         while left > 0 {
             let n = (left as usize).min(cap);
@@ -217,31 +172,11 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = w_ptr.cast::<CSiftScopeSpill>();
-        crate::try_status!(sift_pg_spill_op(
-            w_ptr,
-            2,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            ptr::null(),
-            ptr::null_mut(),
-            0,
-            err,
-        ));
+        crate::try_status!(spill_seal(w_ptr, err));
         let sp = &mut *w;
         if sp.need_seek {
             let dlen = sp.disk_len;
-            crate::try_status!(sift_pg_spill_op(
-                w_ptr,
-                3,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                dlen,
-                ptr::null(),
-                ptr::null_mut(),
-                0,
-                err,
-            ));
+            crate::try_status!(spill_seek(w_ptr, dlen, err));
         }
         if sp.nblks > 0 {
             let off_bytes = (u64::from(sp.nblks) + 1) * (size_of::<u64>() as u64);
@@ -301,17 +236,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
                 err,
             );
         }
-        crate::try_status!(sift_pg_spill_op(
-            r_ptr,
-            3,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            disk_len - ft_sz,
-            ptr::null(),
-            ptr::null_mut(),
-            0,
-            err,
-        ));
+        crate::try_status!(spill_seek(r_ptr, disk_len - ft_sz, err));
         let mut ft = Lz4Footer::default();
         crate::try_status!(sift_host_buffile_read_exact(
             f,

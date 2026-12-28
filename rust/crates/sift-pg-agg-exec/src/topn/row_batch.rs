@@ -3,11 +3,13 @@ use crate::abi::entry::sift_agg_rows_next;
 use crate::abi::par::{
     SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_KEY, SAGG_OUT_TOTAL, SIFT_WIN_BATCH_CAP,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExecDropSingleTupleTableSlot, ExecStoreMinimalTuple, MakeSingleTupleTableSlot,
-    TTSOpsMinimalTuple, c_try, datumCopy, exprType, fast, invariant_check, list_len, list_nth_ptr,
-    mcxt_parent, mcxt_switch, node_fields, p_u64, pg_op, pg_type_len_byval, plan_op, pwt_pg_entry,
-    sift_agg_spec_source_attno, table_open, table_slot_create, u64_p,
+    TTSOpsMinimalTuple, c_try, datumCopy, exprType, fast_clear, fast_relation, fast_store,
+    fast_tuple, invariant_check, list_len, list_nth_ptr, mcxt_parent, mcxt_switch, node_fields,
+    p_u64, pg_op, pg_type_len_byval, plan_op, pwt_pg_entry, sift_agg_spec_source_attno, table_open,
+    table_slot_create, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::win_topn::{
@@ -103,7 +105,7 @@ pub unsafe fn sift_topn_win_batch_next(
                     return Ok(false);
                 }
                 let mut tsf = [0u64; 4];
-                fast(17, p_u64(slot), p_u64(tsf.as_mut_ptr()), 0);
+                fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
                 let vals: *mut u64 = u64_p(tsf[0]);
                 let nulls: *mut bool = u64_p(tsf[1]);
                 let td: *mut c_void = u64_p(tsf[2]);
@@ -119,7 +121,7 @@ pub unsafe fn sift_topn_win_batch_next(
                             indexoid
                         ),
                     )?;
-                    fast(6, p_u64(slot), 1, 0);
+                    fast_store(opaque(slot));
                     return Ok(true);
                 }
                 if (*b).min_slot.is_null() {
@@ -136,7 +138,7 @@ pub unsafe fn sift_topn_win_batch_next(
                 let fill_res = (|| -> Result<(), SiftError> {
                     for item in ord.iter().take(n) {
                         let p = item.pos as usize;
-                        fast(6, p_u64(slot), 0, 0);
+                        fast_clear(opaque(slot));
                         let fetched = c_try(|| {
                             fetch_fn((*src).src, &raw const wins[p], attnos, nattrs, vals, nulls)
                         })?;
@@ -147,7 +149,7 @@ pub unsafe fn sift_topn_win_batch_next(
                                 indexoid
                             ),
                         )?;
-                        fast(6, p_u64(slot), 1, 0);
+                        fast_store(opaque(slot));
                         (*b).tups[p] = u64_p(pg_op(6, &[1, p_u64(slot)])?[0]);
                     }
                     Ok(())
@@ -251,7 +253,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                             let relid = rte[0] as u32;
                             let heap = c_try(|| table_open(relid, 1))?;
                             let mut rinfo = [0u64; 4];
-                            fast(21, p_u64(heap), p_u64(rinfo.as_mut_ptr()), 0);
+                            fast_relation(opaque(heap), opaque(rinfo.as_mut_ptr()));
                             let sl = c_try(|| table_slot_create(heap, ptr::null_mut()))?;
                             dims[d] = DimFetchState {
                                 heap,
@@ -534,7 +536,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
                 }
             }
             let mut tsf = [0u64; 4];
-            fast(17, p_u64(slot), p_u64(tsf.as_mut_ptr()), 0);
+            fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
             let vals: *mut u64 = u64_p(tsf[0]);
             let nulls: *mut bool = u64_p(tsf[1]);
             ptr::copy_nonoverlapping(bx.vals[bx.at].as_ptr(), vals, bx.nout);

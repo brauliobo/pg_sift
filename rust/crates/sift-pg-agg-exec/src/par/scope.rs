@@ -3,15 +3,17 @@ use crate::abi::par::{
     PG_TC_HASH_PROC_FINFO, SAGG_P_TWO_STAGE, SAGG_S_DONE, SIFT_PAR_ITEMS_MIN,
     SIFT_PAR_MIN_GRANULES_PER_W,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     CreateParallelContext, DestroyParallelContext, EnterParallelMode, EstimateSnapshotSpace,
     ExitParallelMode, InitializeParallelDSM, InstrStartParallelQuery, LaunchParallelWorkers,
     RegisterSnapshot, RestoreSnapshot, SerializeSnapshot, WaitForParallelWorkersToAttach,
     WaitForParallelWorkersToFinish, agg_exact_float, c_try, datumEstimateSpace, datumGetSize,
-    datumRestore, datumSerialize, fast, index_open, invariant_check, is_parallel_worker, list_len,
-    list_nth_ptr, mcxt_alloc_huge, mcxt_cur, mcxt_switch, nodeToString, p_u64, palloc,
-    par_worker_num, pg_op, pwt_pg_entry, shm_toc_allocate, shm_toc_insert, shm_toc_lookup,
-    sift_parallel_scan, stringToNode, table_open, u64_p,
+    datumRestore, datumSerialize, fast_mvcc, fast_relation, fast_size, fast_workers, index_open,
+    invariant_check, is_parallel_worker, list_len, list_nth_ptr, mcxt_alloc_huge, mcxt_cur,
+    mcxt_switch, nodeToString, p_u64, palloc, par_worker_num, pg_op, pwt_pg_entry,
+    shm_toc_allocate, shm_toc_insert, shm_toc_lookup, sift_parallel_scan, stringToNode, table_open,
+    u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftScopeMemberWeight, CSiftScopeWeights};
@@ -247,7 +249,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             }
             let idx = c_try(|| index_open((*sp).relid, 1))?;
             let mut rinfo = [0u64; 4];
-            fast(21, p_u64(idx), p_u64(rinfo.as_mut_ptr()), 0);
+            fast_relation(opaque(idx), opaque(rinfo.as_mut_ptr()));
             let heap = c_try(|| table_open(rinfo[0] as u32, 1))?;
             let ops = c_try(|| sift_store_ops_require((*sp).relid, false))?
                 .cast::<crate::abi::win_topn::CSiftStoreOps>();
@@ -355,7 +357,7 @@ pub unsafe fn sift_agg_par_run(
                 *why = c"it runs in a parallel worker".as_ptr();
                 return Ok(0);
             }
-            if fast(11, p_u64(snap), 0, 0) == 0 {
+            if fast_mvcc(opaque(snap)) == 0 {
                 *why = c"its snapshot is no MVCC snapshot".as_ptr();
                 return Ok(0);
             }
@@ -405,7 +407,7 @@ pub unsafe fn sift_agg_par_run(
                     let sl = CStr::from_ptr(ss).to_bytes_with_nul().len();
                     let rs = c_try(|| sift_agg_par_node_estimate_planned(pn, pcxt))?;
                     let mut pinfo = [0u64; 4];
-                    fast(22, p_u64(pcxt), p_u64(pinfo.as_mut_ptr()), 0);
+                    fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
                     let usage_sz = pg_op(3, &[2, 0])?[0] as usize;
                     let ub = (pinfo[0] as usize) * usage_sz;
                     let wt = (*(*src).spec).scope_weights.cast::<CSiftScopeWeights>();
@@ -418,7 +420,7 @@ pub unsafe fn sift_agg_par_run(
                     )?;
                     let _ = pg_op(3, &[0, p_u64(pcxt), rtk_sz as u64])?;
                     if !members.is_null() {
-                        let msz = fast(12, p_u64(members), 0, 0);
+                        let msz = fast_size(opaque(members));
                         let _ = pg_op(3, &[0, p_u64(pcxt), msz])?;
                     }
                     if !wt.is_null() {
@@ -430,7 +432,7 @@ pub unsafe fn sift_agg_par_run(
                     let nkeys = 5 + i32::from(!members.is_null()) + i32::from(!wt.is_null());
                     let _ = pg_op(3, &[1, p_u64(pcxt), nkeys as u64])?;
                     c_try(|| InitializeParallelDSM(pcxt))?;
-                    fast(22, p_u64(pcxt), p_u64(pinfo.as_mut_ptr()), 0);
+                    fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
                     let seg: *mut c_void = u64_p(pinfo[2]);
                     let toc: *mut c_void = u64_p(pinfo[3]);
                     if !seg.is_null() {
@@ -466,7 +468,7 @@ pub unsafe fn sift_agg_par_run(
                         }
                         c_try(|| shm_toc_insert(toc, 7, rt.cast()))?;
                         if !members.is_null() {
-                            let msz = fast(12, p_u64(members), 0, 0) as usize;
+                            let msz = fast_size(opaque(members)) as usize;
                             let mp = c_try(|| shm_toc_allocate(toc, msz))?;
                             ptr::copy_nonoverlapping(members.cast::<u8>(), mp.cast(), msz);
                             c_try(|| shm_toc_insert(toc, 3, mp))?;
@@ -511,7 +513,7 @@ pub unsafe fn sift_agg_par_run(
                             sift_agg_par_node_initialize(pn, pcxt, ch);
                             LaunchParallelWorkers(pcxt);
                         })?;
-                        fast(22, p_u64(pcxt), p_u64(pinfo.as_mut_ptr()), 0);
+                        fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
                         launched = pinfo[1] as i32;
                         if launched > 0 {
                             c_try(|| WaitForParallelWorkersToAttach(pcxt))?;

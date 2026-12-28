@@ -4,10 +4,11 @@ use crate::abi::par::{
     CSiftAggRecSink, CSiftMorsel, PG_LOG, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE,
     SAGG_S_NEW, SIFT_AGG_PAR_DSM_MAGIC, SIFT_PAR_TWO_STAGE_MAX_GROUPS,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     BarrierArriveAndWait, BufFileCreateFileSet, BufFileWrite, c_try, check_interrupts, elog_str,
-    fast, invariant_check, is_parallel_worker, mcxt_alloc0, mcxt_chunk_cx, mcxt_switch,
-    my_proc_pid, p_u64, palloc0, pwt_pg_entry, sift_agg_topk_run_finish, sift_agg_topk_run_new,
+    fast_grant, invariant_check, is_parallel_worker, mcxt_alloc0, mcxt_chunk_cx, mcxt_switch,
+    my_proc_pid, palloc0, pwt_pg_entry, sift_agg_topk_run_finish, sift_agg_topk_run_new,
     sift_agg_topk_run_next, sift_par_budget_join, sift_par_budget_leave, test_phase_gate,
 };
 use crate::abi::spec::CSiftAggSpec;
@@ -97,7 +98,7 @@ pub fn par_barrier_event() -> Result<u32, SiftError> {
 pub unsafe extern "C" fn sift_agg_par_worker_budget(hdr: *const CSiftAggParDsmHdr) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
-            let val = fast(20, p_u64(&raw const (*hdr).mem_budget), 0, 0);
+            let val = fast_grant(opaque(&raw const (*hdr).mem_budget));
             invariant_check(val != 0, "the aggregate layout admits every participant")?;
             Ok(val)
         })
@@ -237,11 +238,9 @@ pub unsafe fn par_guarded_run<F: FnOnce(*mut CSiftAggParRun) -> Result<(), SiftE
             let _ = cell.borrow_mut().pop();
         });
         if res.is_err() {
-            {
-                (*(*r).hdr).aborted.store(1, Ordering::Release);
-                let _ = par_leave_inner(r);
-                let _ = release_slot_inner(r);
-            }
+            (*(*r).hdr).aborted.store(1, Ordering::Release);
+            let _ = par_leave_inner(r);
+            let _ = release_slot_inner(r);
         }
         res
     }

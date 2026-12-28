@@ -1,11 +1,13 @@
 use crate::c::sift_host_limit_get;
 use crate::hooks::pg_fields;
 use crate::plan::node::ca::{self, Request};
+use crate::plan::node::snapshot;
 use crate::plan::node::{
     pg_gucs, pg_lappend, pg_lappend_int, pg_list_len, pg_list_nth, pg_list_nth_int, rs_void,
 };
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::{CSiftAggFirstKeys, CSiftAggFirstStats};
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -51,11 +53,7 @@ use std::collections::HashMap;
 sift_pg_base::pg_backend_local! {
     pub static FIRST_STATES: RefCell<HashMap<usize, Box<FirstExecState>>> = RefCell::new(HashMap::new());
 }
-fn target_att(
-    pathtarget: *mut c_void,
-    exprs: *mut sift_abi::PgList,
-    sref: u32,
-) -> Result<i16, SiftError> {
+fn target_att(pathtarget: *mut c_void, exprs: *mut PgList, sref: u32) -> Result<i16, SiftError> {
     let n = pg_list_len(exprs)?;
     for i in 0..n {
         let a = ca::Sortref {
@@ -82,7 +80,7 @@ pub fn sgc_meta(sgc: *mut c_void) -> Result<(u32, u32, u32, bool), SiftError> {
 }
 fn first_col(
     pathtarget: *mut c_void,
-    exprs: *mut sift_abi::PgList,
+    exprs: *mut PgList,
     sgc: *mut c_void,
 ) -> Result<Option<(i16, u32)>, SiftError> {
     let (sref, _, _, _) = sgc_meta(sgc)?;
@@ -97,10 +95,10 @@ fn first_col(
 fn first_keys(
     q: *mut c_void,
     pathtarget: *mut c_void,
-    exprs: *mut sift_abi::PgList,
+    exprs: *mut PgList,
 ) -> Result<Option<CSiftAggFirstKeys>, SiftError> {
-    let dist = pg_fields::distinct(q as *const _) as usize as *const c_void;
-    let sort = pg_fields::sort(q as *const _) as usize as *const c_void;
+    let dist = pg_fields::distinct(q as *const _).cast_const();
+    let sort = pg_fields::sort(q as *const _).cast::<c_void>();
     let nd = pg_list_len(dist.cast())?;
     let ns = pg_list_len(sort.cast())?;
     let max_cols = unsafe { sift_host_limit_get(c"first_cols".as_ptr(), 32) }.clamp(0, 32) as usize;
@@ -213,15 +211,15 @@ pub fn keys_unpack(l: *const c_void) -> Result<CSiftAggFirstKeys, SiftError> {
     Ok(k)
 }
 pub(crate) fn distinct_on_res(p: *const c_void) -> Result<Option<DistinctOn>, SiftError> {
-    let unique = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
+    let unique = snapshot::sort_keys(p.cast_mut(), false)?;
     if !unique.collations.is_null() {
         return Ok(Some(DistinctOn {
-            input: crate::plan::node::snapshot::plan_tree(p.cast_mut(), ptr::null_mut())?.left,
+            input: snapshot::plan_tree(p.cast_mut(), ptr::null_mut())?.left,
             first: CSiftAggFirstKeys::default(),
             unique: Some(unique),
         }));
     }
-    let plan = crate::plan::node::snapshot::plan_details(p.cast_mut())?;
+    let plan = snapshot::plan_details(p.cast_mut())?;
     if !plan.first {
         return Ok(None);
     }
@@ -251,13 +249,13 @@ fn worker_bound(
     lim_off: *mut c_void,
 ) -> Result<i32, SiftError> {
     let fl = native_ast::query_flags(q as *const _);
-    let sort = pg_fields::sort(q as *const _);
+    let sort = pg_fields::sort(q as *const _).cast::<c_void>();
     let is_select = (fl & 1) != 0;
     let has_rowmarks = ((fl >> 5) & 1) != 0;
     let has_srfs = ((fl >> 7) & 1) != 0;
     let is_with_ties = ((fl >> 8) & 1) != 0;
     let has_setops = ((fl >> 9) & 1) != 0;
-    if !is_select || sort == 0 || has_srfs || has_rowmarks || has_setops || is_with_ties {
+    if !is_select || sort.is_null() || has_srfs || has_rowmarks || has_setops || is_with_ties {
         return Ok(0);
     }
     let mut a = ca::PathTarget::default();

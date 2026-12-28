@@ -8,6 +8,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftStrView;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
@@ -69,8 +70,8 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     let sr = &mut *s;
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(
         9,
-        ptr::null_mut::<core::ffi::c_void>(),
-        ptr::null_mut::<core::ffi::c_void>(),
+        ptr::null_mut::<c_void>(),
+        ptr::null_mut::<c_void>(),
         sr.spec.cast_mut().cast(),
     );
     unsafe { a9.call(err) };
@@ -427,7 +428,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
                 oid1: JSONBOID,
                 index0: -1,
                 index1: -1,
-                value0: cp as usize as u64,
+                value0: (cp) as usize as u64,
                 ..Default::default()
             };
             if unsafe { mc.call(err) } != SiftStatus::Ok {
@@ -490,9 +491,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
             }
         }
         3 => {
-            let pp = unsafe {
-                &*p.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe>()
-            };
+            let pp = unsafe { &*p.cast::<agg_abi::CSiftAggPipe>() };
             let jexpr = unsafe { (*(*pp.spec).ext).jexpr };
             let nj = unsafe { pg_list_len(jexpr.cast()) };
             for i in 0..nj {
@@ -510,9 +509,9 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                         let mut chk = leaf::preaggregate::LeafBLateJexprMut::new(
                             pp.rslot[(att - 1) as usize],
                             true,
-                            ptr::null_mut::<core::ffi::c_void>(),
+                            ptr::null_mut::<c_void>(),
                             cb_i.cast_mut(),
-                            ptr::null_mut::<core::ffi::c_void>(),
+                            ptr::null_mut::<c_void>(),
                             c0.cast_mut(),
                         );
                         if unsafe { chk.call(err) } == SiftStatus::Ok && chk.index1 >= 0 {

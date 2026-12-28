@@ -9,6 +9,8 @@ use super::prog_sql::{
     explain_int, explain_open, explain_resource_inner, explain_text, explain_uint, io_byte_name,
     phases_slice, resources_slice,
 };
+use crate::crt::host::leaf::q;
+use crate::crt::host::sql_inspect;
 use crate::crt::progress::{
     CBoundValue, CProgressRow, CProgressSample, IO_COUNT, IO_PAGES, IO_TEMP_BLKS_WRITTEN,
     IO_WAL_BYTES, IO_WAL_RECORDS, PROGRESS_PARTICIPANTS, PROGRESS_SPILLING, PROGRESS_TRUNCATED,
@@ -244,8 +246,9 @@ fn emit_reading(
             }
             if s.state == PROGRESS_WAITING {
                 let wait_p = if s.wait_event != 0 {
-                    ((super::pg_syms::pgstat_get_wait_event((i64::from(s.wait_event)) as u32)
-                        as usize as u64) as usize as *mut c_void)
+                    super::pg_syms::pgstat_get_wait_event((i64::from(s.wait_event)) as u32)
+                        .cast_mut()
+                        .cast::<c_void>()
                         .cast::<c_char>()
                 } else {
                     c"AdvisoryLock".as_ptr()
@@ -319,7 +322,7 @@ fn emit_reading(
             super::crt_put_srf_row(out.rsi, &f.v, &f.nulls, err)
         })();
         pg::sift_crt_pg_switch_context(old.cast());
-        crate::crt::host::leaf::q::mcxt_reset(out.scratch);
+        q::mcxt_reset(out.scratch);
         st
     }
 }
@@ -537,7 +540,7 @@ unsafe fn row_visible(
         let my_db = sift_r3_host_my_db();
         let uid = super::pg_syms::GetUserId();
         let suid = super::pg_syms::GetSessionUserId();
-        let may_stats = crate::crt::host::leaf::q::may_read_stats() != 0;
+        let may_stats = q::may_read_stats() != 0;
         if r.db != my_db || (local && r.session != suid) || (r.role != uid && (local || !may_stats))
         {
             return Ok(false);
@@ -550,11 +553,11 @@ unsafe fn row_visible(
         if !ok {
             return Ok(false);
         }
-        let vis_rel = crate::crt::host::sql_inspect::may_inspect_rel_inner(r.rel, err)?;
+        let vis_rel = sql_inspect::may_inspect_rel_inner(r.rel, err)?;
         if !vis_rel {
             return Ok(false);
         }
-        crate::crt::host::sql_inspect::may_inspect_inner(r.heap, err)
+        sql_inspect::may_inspect_inner(r.heap, err)
     }
 }
 unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
@@ -634,9 +637,7 @@ pub(crate) unsafe fn sift_crt_resource_usage(
             &mut loss,
             &mut epoch,
         );
-        if out.status == SiftStatus::Ok
-            && (epoch == 0 || crate::crt::host::leaf::q::may_read_stats() != 0)
-        {
+        if out.status == SiftStatus::Ok && (epoch == 0 || q::may_read_stats() != 0) {
             out.status = (|| -> SiftStatus {
                 let mut f = Fields::new();
                 st_try!(f.init_id(epoch, c"registry", err));
@@ -734,7 +735,7 @@ unsafe fn progress_legacy_inner(
     if r.job == SIFT_JOB_NONE && r.phase != phase_count {
         return SiftStatus::Ok;
     }
-    let vis = match unsafe { crate::crt::host::sql_inspect::may_inspect_rel_inner(r.rel, err) } {
+    let vis = match unsafe { sql_inspect::may_inspect_rel_inner(r.rel, err) } {
         Ok(b) => b,
         Err(st) => return st,
     };

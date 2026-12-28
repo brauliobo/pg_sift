@@ -1,46 +1,58 @@
+use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_sys as pg;
-pub(crate) fn path_outer(p: *const c_void) -> u64 {
+pub(crate) fn path_outer(p: *const c_void) -> *mut c_void {
     unsafe {
         let param = pg::pg_path_param(p.cast());
         if param.is_null() {
-            0
+            ptr::null_mut::<c_void>()
         } else {
-            pg::pg_param_outer(param) as u64
+            pg::pg_param_outer(param).cast::<c_void>()
         }
     }
 }
 pub(crate) fn upper_target(p: *const c_void, i: u64) -> u64 {
     unsafe {
-        p.byte_add(pg::pg_layout().planner_upper)
-            .cast::<*mut c_void>()
-            .add(i as usize)
-            .read() as u64
+        u64_p(
+            p.byte_add(pg::pg_layout().planner_upper)
+                .cast::<*mut c_void>()
+                .add(i as usize)
+                .read(),
+        )
     }
 }
-pub(crate) fn simple_rel(p: *const c_void, i: i64) -> u64 {
+pub(crate) fn simple_rel(p: *const c_void, i: i64) -> *mut c_void {
     unsafe {
         if i < 0 || i >= i64::from(pg::pg_planner_rel_count(p.cast())) {
-            0
+            ptr::null_mut::<c_void>()
         } else {
-            pg::pg_planner_rels(p.cast()).add(i as usize).read() as u64
+            pg::pg_planner_rels(p.cast())
+                .add(i as usize)
+                .read()
+                .cast::<c_void>()
         }
     }
 }
-pub(crate) fn append_rel(p: *const c_void, i: u64) -> u64 {
+pub(crate) fn append_rel(p: *const c_void, i: u64) -> *mut c_void {
     unsafe {
         p.byte_add(pg::pg_layout().planner_append)
             .cast::<*mut *mut c_void>()
             .read()
             .add(i as usize)
-            .read() as u64
+            .read()
     }
 }
-pub(crate) fn partition_rel(p: *const c_void, i: u64) -> u64 {
-    unsafe { pg::pg_relopt_parts(p.cast()).add(i as usize).read() as u64 }
+pub(crate) fn partition_rel(p: *const c_void, i: u64) -> *mut c_void {
+    unsafe {
+        pg::pg_relopt_parts(p.cast())
+            .add(i as usize)
+            .read()
+            .cast::<c_void>()
+    }
 }
 pub(crate) fn group_entry(p: *const c_void) -> u64 {
     unsafe {
@@ -51,8 +63,8 @@ pub(crate) fn group_entry(p: *const c_void) -> u64 {
         )
     }
 }
-pub(crate) fn string_value(p: *const c_void) -> u64 {
-    unsafe { pg::pg_str_value(p.cast()) as u64 }
+pub(crate) fn string_value(p: *const c_void) -> *mut c_void {
+    unsafe { pg::pg_str_value(p.cast()).cast::<c_void>() }
 }
 pub(crate) fn integer_value(p: *const c_void) -> u64 {
     unsafe { pg::pg_int_value(p.cast()) as u64 }
@@ -107,8 +119,8 @@ pub(crate) fn scan_flags(p: *const c_void) -> u64 {
 unsafe extern "C" {
     fn sift_ap_part_count(p: *const c_void) -> u64;
 }
-pub(crate) fn part_count(p: *const c_void) -> u64 {
-    unsafe { sift_ap_part_count(p) }
+pub(crate) fn part_count(p: *const c_void) -> *mut c_void {
+    unsafe { sift_ap_part_count(p) as usize as *mut c_void }
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -183,8 +195,8 @@ pub(crate) fn interval(p: *const c_void) -> ApInterval {
 unsafe extern "C" {
     fn sift_ap_source(p: *const c_void, idx: i64) -> u64;
 }
-pub(crate) fn source(p: *const c_void, idx: i64) -> u64 {
-    unsafe { sift_ap_source(p, idx) }
+pub(crate) fn source(p: *const c_void, idx: i64) -> *mut c_void {
+    unsafe { sift_ap_source(p, idx) as usize as *mut c_void }
 }
 unsafe extern "C" {
     fn sift_ap_tid(p: *const c_void) -> u64;

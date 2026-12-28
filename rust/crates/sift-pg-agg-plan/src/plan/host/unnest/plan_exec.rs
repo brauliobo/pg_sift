@@ -1,8 +1,11 @@
-use super::{p2u, u2p};
+use super::u2p;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::{SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch};
+use crate::plan::host::client::{SiftApArgs, fd_batch, fd_get, fd_set};
+use crate::plan::host::exec;
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, operations, pg};
 use crate::plan::unnest::host::requests;
 use core::ptr;
@@ -30,41 +33,26 @@ impl requests::AllocatePlan {
 impl requests::PlannerInfo {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        read_fields!(
-            r.arg0,
-            parse = FD_PLANNERINFO_PARSE,
-            glob = FD_PLANNERINFO_GLOB,
-            br = FD_PLANNERINFO_ALL_BASERELS,
-            oj = FD_PLANNERINFO_OUTER_JOIN_RELS,
-            ji = FD_PLANNERINFO_JOIN_INFO_LIST,
-            pr = FD_PLANNERINFO_PARENT_ROOT,
-            pp = FD_PLANNERINFO_PLAN_PARAMS,
-            sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE
-        );
+        let parse = fd_ptr(r.arg0, FD_PLANNERINFO_PARSE);
+        let glob = fd_ptr(r.arg0, FD_PLANNERINFO_GLOB);
+        let br = fd_ptr(r.arg0, FD_PLANNERINFO_ALL_BASERELS);
+        let oj = fd_ptr(r.arg0, FD_PLANNERINFO_OUTER_JOIN_RELS);
+        let ji = fd_ptr(r.arg0, FD_PLANNERINFO_JOIN_INFO_LIST);
+        let pr = fd_ptr(r.arg0, FD_PLANNERINFO_PARENT_ROOT);
+        let pp = fd_ptr(r.arg0, FD_PLANNERINFO_PLAN_PARAMS);
+        let sz = fd_get(r.arg0, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
         let ip = fd_get(r.arg0, FD_PLANNERINFO_INIT_PLANS);
-        let [sr, sp] = if glob != 0 {
-            fd_batch(
-                u2p(glob),
-                [FD_PLANNERGLOBAL_SUBROOTS, FD_PLANNERGLOBAL_SUBPLANS],
-            )
+        let [sr, sp] = if !glob.is_null() {
+            fd_batch(glob, [FD_PLANNERGLOBAL_SUBROOTS, FD_PLANNERGLOBAL_SUBPLANS])
         } else {
             [0, 0]
         };
         r = Self::default();
         [
             r.arg0, r.arg1, r.arg2, r.arg3, r.arg4, r.arg5, r.arg6, r.arg7,
-        ] = [
-            u2p(parse),
-            u2p(sr),
-            u2p(sp),
-            u2p(br),
-            u2p(oj),
-            u2p(ji),
-            u2p(pr),
-            u2p(pp),
-        ];
+        ] = [parse, u2p(sr), u2p(sp), br, oj, ji, pr, pp];
         r.i32s[0] = sz as i32;
-        r.u64s[0] = glob;
+        r.u64s[0] = (glob) as usize as u64;
         r.u64s[1] = ip;
         Ok(r)
     }
@@ -74,13 +62,13 @@ impl requests::PlannerRelation {
         let mut r = self;
         match r.i32s[0] {
             0 => {
-                r.arg0 = u2p(inspect::simple_rel(r.arg0, i64::from(r.i32s[1])));
+                r.arg0 = inspect::simple_rel(r.arg0, i64::from(r.i32s[1]));
             }
             1 => {
                 let a = pg::planner_rte(r.arg0, u64::from(r.u32s[0]))?;
                 r.arg0 = a;
             }
-            3 => fd_set(r.arg0, FD_PLANNERINFO_INIT_PLANS, p2u(r.arg1)),
+            3 => fd_set_ptr(r.arg0, FD_PLANNERINFO_INIT_PLANS, r.arg1),
             _ => {
                 let a = pg::base_rel(r.arg0, i64::from(r.i32s[1]))?;
                 r.arg0 = a;
@@ -92,10 +80,21 @@ impl requests::PlannerRelation {
 impl requests::RelationPaths {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let [rid, rok, rk, ts, rw, tp, rids, lrel] = fd_batch(r.arg0, UNNEST_REL_STATS_FIELDS);
-        let [ji, bri, rt, ctp, pl] = fd_batch(r.arg0, UNNEST_REL_PATHS_FIELDS);
-        let rtex = if rt != 0 {
-            field_pointer(u2p(rt), FD_PATHTARGET_EXPRS)
+        let rid = fd_get(r.arg0, FD_RELOPTINFO_RELID);
+        let rok = fd_get(r.arg0, FD_RELOPTINFO_RELOPTKIND);
+        let rk = fd_get(r.arg0, FD_RELOPTINFO_RTEKIND);
+        let ts = fd_get(r.arg0, FD_RELOPTINFO_RELTABLESPACE);
+        let rw = fd_get(r.arg0, FD_RELOPTINFO_ROWS);
+        let tp = fd_get(r.arg0, FD_RELOPTINFO_TUPLES);
+        let rids = fd_ptr(r.arg0, FD_RELOPTINFO_RELIDS);
+        let lrel = fd_ptr(r.arg0, FD_RELOPTINFO_LATERAL_RELIDS);
+        let ji = fd_ptr(r.arg0, FD_RELOPTINFO_JOININFO);
+        let bri = fd_ptr(r.arg0, FD_RELOPTINFO_BASERESTRICTINFO);
+        let rt = fd_ptr(r.arg0, FD_RELOPTINFO_RELTARGET);
+        let ctp = fd_ptr(r.arg0, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH);
+        let pl = fd_ptr(r.arg0, FD_RELOPTINFO_PATHLIST);
+        let rtex = if !rt.is_null() {
+            field_pointer(rt, FD_PATHTARGET_EXPRS)
         } else {
             ptr::null_mut()
         };
@@ -106,16 +105,7 @@ impl requests::RelationPaths {
         r.f64s[1] = f64::from_bits(tp);
         [
             r.arg0, r.arg1, r.arg2, r.arg3, r.arg4, r.arg5, r.arg6, r.arg7,
-        ] = [
-            u2p(rids),
-            u2p(lrel),
-            u2p(ji),
-            u2p(bri),
-            u2p(rt),
-            rtex,
-            u2p(ctp),
-            u2p(pl),
-        ];
+        ] = [rids, lrel, ji, bri, rt, rtex, ctp, pl];
         Ok(r)
     }
 }
@@ -123,10 +113,8 @@ impl requests::SetRows {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let r = self;
         let bits = r.f64s[0].to_bits();
-        fd_set_batch(
-            r.arg0,
-            [(FD_RELOPTINFO_ROWS, bits), (FD_RELOPTINFO_TUPLES, bits)],
-        );
+        fd_set(r.arg0, FD_RELOPTINFO_ROWS, bits);
+        fd_set(r.arg0, FD_RELOPTINFO_TUPLES, bits);
         Ok(r)
     }
 }
@@ -136,7 +124,8 @@ impl requests::PathRows {
         if r.i32s[0] != 0 {
             fd_set(r.arg0, FD_PATH_ROWS, r.f64s[0].to_bits());
         } else {
-            let [tc, rw] = fd_batch(r.arg0, [FD_PATH_TOTAL_COST, FD_PATH_ROWS]);
+            let tc = fd_get(r.arg0, FD_PATH_TOTAL_COST);
+            let rw = fd_get(r.arg0, FD_PATH_ROWS);
             let dis = inspect::disabled(r.arg0);
             r = Self::default();
             r.f64s[0] = f64::from_bits(tc);
@@ -149,18 +138,15 @@ impl requests::PathRows {
 impl requests::PathInfo {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        read_fields!(
-            r.arg0,
-            oid = FD_INDEXOPTINFO_INDEXOID,
-            nc = FD_INDEXOPTINFO_NCOLUMNS,
-            ik = FD_INDEXOPTINFO_INDEXKEYS,
-            ip = FD_INDEXOPTINFO_INDEXPRS
-        );
+        let oid = fd_get(r.arg0, FD_INDEXOPTINFO_INDEXOID);
+        let nc = fd_get(r.arg0, FD_INDEXOPTINFO_NCOLUMNS);
+        let ik = fd_ptr(r.arg0, FD_INDEXOPTINFO_INDEXKEYS);
+        let ip = fd_ptr(r.arg0, FD_INDEXOPTINFO_INDEXPRS);
         r = Self::default();
         r.u32s[0] = oid as u32;
         r.i32s[0] = nc as i32;
-        r.arg0 = u2p(ik);
-        r.arg1 = u2p(ip);
+        r.arg0 = ik;
+        r.arg1 = ip;
         Ok(r)
     }
 }
@@ -188,11 +174,9 @@ impl requests::Sources {
 impl requests::SourceInfo {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let s = u2p(inspect::source(r.arg0, i64::from(r.i32s[0])));
-        let [oid, tbl] = fd_batch(
-            s,
-            [FD_SIFTAGGRELSOURCE_RELOID, FD_SIFTAGGRELSOURCE_IS_TABLE],
-        );
+        let s = inspect::source(r.arg0, i64::from(r.i32s[0]));
+        let oid = fd_get(s, FD_SIFTAGGRELSOURCE_RELOID);
+        let tbl = fd_get(s, FD_SIFTAGGRELSOURCE_IS_TABLE);
         r = Self::default();
         r.u32s[0] = oid as u32;
         r.i32s[0] = tbl as i32;
@@ -345,7 +329,7 @@ impl requests::Allocate {
             5 => pg::chunk_context(r.arg1),
             6 => pg::create_context(r.arg0, r.arg1)?,
             _ => {
-                let settings = crate::plan::host::snapshot::planner_settings();
+                let settings = snapshot::planner_settings();
                 settings.current_context
             }
         };
@@ -444,7 +428,7 @@ impl requests::Array {
 impl requests::VectorExpr {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        use crate::plan::host::exec::runtime;
+        use exec::runtime;
         runtime::vector_expr(&mut r)?;
         Ok(r)
     }
@@ -452,7 +436,7 @@ impl requests::VectorExpr {
 impl requests::PipeExec {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        use crate::plan::host::exec::runtime;
+        use exec::runtime;
         runtime::pipe_exec(&mut r)?;
         Ok(r)
     }
@@ -460,7 +444,7 @@ impl requests::PipeExec {
 impl requests::TupleExec {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        use crate::plan::host::exec::runtime;
+        use exec::runtime;
         runtime::tuple_exec(&mut r)?;
         Ok(r)
     }
@@ -468,7 +452,7 @@ impl requests::TupleExec {
 impl requests::RecordFunction {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        use crate::plan::host::exec::runtime;
+        use exec::runtime;
         runtime::record_function(&mut r)?;
         Ok(r)
     }
@@ -479,7 +463,7 @@ impl requests::JsonValue {
         let k = r.i32s[0];
         match k {
             0 => {
-                let v = pg::json_root(r.u64s[0], core::ptr::null_mut())?;
+                let v = pg::json_root(r.u64s[0], ptr::null_mut())?;
                 r = Self::default();
                 [r.arg0, r.arg1] = [v.root, v.numeric];
                 r.i32s[..2].copy_from_slice(&[v.count as i32, v.kind as i32]);
@@ -563,20 +547,3 @@ impl requests::JsonPath {
         Ok(r)
     }
 }
-const UNNEST_REL_STATS_FIELDS: [u16; 8] = [
-    FD_RELOPTINFO_RELID,
-    FD_RELOPTINFO_RELOPTKIND,
-    FD_RELOPTINFO_RTEKIND,
-    FD_RELOPTINFO_RELTABLESPACE,
-    FD_RELOPTINFO_ROWS,
-    FD_RELOPTINFO_TUPLES,
-    FD_RELOPTINFO_RELIDS,
-    FD_RELOPTINFO_LATERAL_RELIDS,
-];
-const UNNEST_REL_PATHS_FIELDS: [u16; 5] = [
-    FD_RELOPTINFO_JOININFO,
-    FD_RELOPTINFO_BASERESTRICTINFO,
-    FD_RELOPTINFO_RELTARGET,
-    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-    FD_RELOPTINFO_PATHLIST,
-];

@@ -1,6 +1,7 @@
 use crate::scope::store::chunk::part_pack::sift_f2b_hook_write_mark;
 use crate::scope::store::chunk::planes_io::{
-    bytes_read, le_u16, le_u32, le_u64, sift_f2b_hook_chunk_stats_add, sift_f2b_hook_cow_has_range,
+    bytes_read, count_member_cubes_reencoded, count_member_spans_rebuilt,
+    count_member_spans_reused, le_u16, le_u32, le_u64, sift_f2b_hook_cow_has_range,
     sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_meta,
 };
 use crate::scope::store::{
@@ -110,7 +111,7 @@ impl<'a> EmPackCtx<'a> {
         if !self.check_or_mark_old(&old_s, true)? {
             return Ok(false);
         }
-        sift_f2b_hook_chunk_stats_add(1, 1);
+        count_member_spans_reused(1);
         self.spans.push(CScopeEmSpan {
             raw_off,
             blob_off: off - self.packed_start,
@@ -175,7 +176,7 @@ impl<'a> EmPackCtx<'a> {
             encoded_len: len,
             entries: is_entries,
         });
-        sift_f2b_hook_chunk_stats_add(2, 1);
+        count_member_spans_rebuilt(1);
         Ok(())
     }
     fn find_source(&self, off: u64, len: u64) -> Option<u64> {
@@ -201,7 +202,7 @@ impl<'a> EmPackCtx<'a> {
             }
             self.emit_span(lo, n, None, 0)?;
             if is_cube {
-                sift_f2b_hook_chunk_stats_add(3, 1);
+                count_member_cubes_reencoded(1);
             }
             lo += u64::from(n);
         }

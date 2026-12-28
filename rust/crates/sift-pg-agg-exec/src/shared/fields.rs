@@ -2,12 +2,12 @@ use core::ffi::c_void;
 macro_rules! fields {
     ($read:ident, $name:ident, $count:literal) => {
         #[inline]
-        pub fn $read(node: u64) -> [u64; $count] {
+        pub fn $read(node: *const c_void) -> [u64; $count] {
             unsafe extern "C" {
                 fn $name(node: *const c_void, out: *mut u64);
             }
             let mut fields = [0; $count];
-            unsafe { $name(node as *const c_void, fields.as_mut_ptr()) };
+            unsafe { $name(node, fields.as_mut_ptr()) };
             fields
         }
     };

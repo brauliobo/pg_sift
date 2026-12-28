@@ -59,43 +59,10 @@ impl Default for CGrpArgs {
         }
     }
 }
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum GroupDriverOp {
-    FloatOverflow = 1,
-    WideOverflow = 2,
-    GenPlain = 6,
-    GenCombine = 7,
-    GenResetTmp = 8,
-    GidFoldSlice = 11,
-    CompactBatch = 12,
-    GenkeysApply = 17,
-    UpdateGenkeysLoop = 18,
-    HbytesPutStr = 19,
-    CodeUpsertSlot = 20,
-    CodeGrow = 21,
-    HtReserveBatch = 22,
-    HtUpsertBatch = 23,
-    StrBatchUpsert = 24,
-    WideUpsert = 25,
-    HtPresize = 27,
-    ScanSink = 28,
-    NewGroup = 29,
-    SetInitAlloc = 30,
-    FinishCParts = 31,
-    HeldAnyOverflow = 32,
-    RaiseOverflow = 33,
-    BulkNext = 34,
-    TablesNextStep = 35,
-    FreeHost = 36,
-    HashMemLimit = 37,
-    NewTail = 38,
-}
-use crate::plan::group::node::grp_host;
-#[inline]
-pub fn host_op(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
-    grp_host(op, a)
-}
+use crate::plan::group::node::{
+    host_float_overflow, host_gen_combine, host_hbytes_put_str, host_scan_sink,
+    host_update_genkeys_loop, host_wide_overflow,
+};
 #[inline]
 pub fn to_acc(a: &CAggAcc) -> Acc {
     Acc {
@@ -123,10 +90,10 @@ pub fn nan_mask(op_idx: usize) -> u8 {
 }
 #[inline]
 pub fn raise_fold_err(e: FoldErr) -> Result<(), SiftError> {
-    let mut a = CGrpArgs::default();
+    CGrpArgs::default();
     match e {
-        FoldErr::FloatOverflow => host_op(GroupDriverOp::FloatOverflow as u32, &mut a),
-        FoldErr::WideOverflow => host_op(GroupDriverOp::WideOverflow as u32, &mut a),
+        FoldErr::FloatOverflow => host_float_overflow(),
+        FoldErr::WideOverflow => host_wide_overflow(),
     }
 }
 pub unsafe extern "C" fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> bool {
@@ -208,7 +175,7 @@ pub unsafe fn group_append_key_str_run(
         u32_a: len,
         ..CGrpArgs::default()
     };
-    host_op(GroupDriverOp::HbytesPutStr as u32, &mut ha)
+    host_hbytes_put_str(&mut ha)
 }
 pub unsafe fn group_update_slice_run(
     g: *mut CSiftAggGroup,
@@ -251,7 +218,7 @@ pub unsafe fn group_update_set_run(
         i32_a: only,
         ..CGrpArgs::default()
     };
-    host_op(GroupDriverOp::UpdateGenkeysLoop as u32, &mut ha)
+    host_update_genkeys_loop(&mut ha)
 }
 pub unsafe fn group_merge_acc_run(
     g: *mut CSiftAggGroup,
@@ -282,7 +249,7 @@ pub unsafe fn group_merge_acc_run(
                 ptr_c: s.cast_mut().cast(),
                 ..CGrpArgs::default()
             };
-            return host_op(GroupDriverOp::GenCombine as u32, &mut ha);
+            return host_gen_combine(&mut ha);
         }
         if is_ext_call(call.kind, call.arg.typid) {
             return sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s));
@@ -314,7 +281,7 @@ pub unsafe fn group_scan_sink_run(
         g,
         ..CGrpArgs::default()
     };
-    host_op(GroupDriverOp::ScanSink as u32, &mut ha)
+    host_scan_sink(&mut ha)
 }
 pub unsafe fn sift_rs_group_fold_row(
     g: *mut CSiftAggGroup,
@@ -326,10 +293,8 @@ pub unsafe fn sift_rs_group_fold_row(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || group_fold_row_run(g, a, acc, v, v2, r);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || group_fold_row_run(g, a, acc, v, v2, r);
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_group_append_key_str(
@@ -339,10 +304,8 @@ pub unsafe fn sift_rs_group_append_key_str(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || group_append_key_str_run(g, p, len);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || group_append_key_str_run(g, p, len);
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_group_update_set(
@@ -354,10 +317,8 @@ pub unsafe fn sift_rs_group_update_set(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || group_update_set_run(g, only, bs, keyvec.cast(), argvec.cast());
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || group_update_set_run(g, only, bs, keyvec.cast(), argvec.cast());
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub unsafe fn sift_rs_group_merge_acc(
@@ -368,9 +329,7 @@ pub unsafe fn sift_rs_group_merge_acc(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        {
-            let _f = || group_merge_acc_run(g, a, d, s);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let _f = || group_merge_acc_run(g, a, d, s);
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }

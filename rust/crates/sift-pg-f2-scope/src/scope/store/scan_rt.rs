@@ -15,7 +15,7 @@ use crate::scope::store::Phase;
 use crate::scope::store::chunk::cow::sift_f2b_hook_scope_write;
 use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 #[cfg(feature = "testing")]
-use crate::scope::store::types::sift_pg_f2_gate;
+use crate::scope::store::types::gate_scope_lookup;
 #[cfg(feature = "testing")]
 use crate::scope::store::types::sift_pg_scan_pair_fold;
 use crate::scope::store::types::{
@@ -576,7 +576,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             unsafe { sift_pg_mem_used(mem) };
             #[cfg(feature = "testing")]
             if g == first && unsafe { (*p.sc).report_progress } {
-                status = unsafe { sift_pg_f2_gate(2, err) };
+                status = unsafe { gate_scope_lookup(err) };
                 if status != SiftStatus::Ok {
                     break;
                 }
@@ -614,7 +614,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             unsafe { sift_pg_mem_used(mem) };
             #[cfg(feature = "testing")]
             if g == first && unsafe { (*p.sc).report_progress } {
-                status = unsafe { sift_pg_f2_gate(2, err) };
+                status = unsafe { gate_scope_lookup(err) };
                 if status != SiftStatus::Ok {
                     break;
                 }

@@ -4,7 +4,9 @@ use crate::hooks::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
-use crate::plan::bridge::support::{cur_mcxt, err_internal, err_sqlstate, leaf_q, sift_agg_class};
+use crate::plan::bridge::support::{
+    column_is_keymap_type, cur_mcxt, err_internal, err_sqlstate, sift_agg_class,
+};
 use crate::plan::node::datum::sift_agg_type_native;
 use crate::plan::scope::col_keys::{
     sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal,
@@ -541,7 +543,7 @@ pub unsafe extern "C" fn sift_scope_keystore_needs(
 ) -> *mut c_void {
     crate::plan::bridge::support::pg_call(|| {
         for att in [member, key] {
-            if leaf_q(1, rel, att as usize as *const c_void, 13) != 0 {
+            if column_is_keymap_type(rel, att as usize as *const c_void) != 0 {
                 let mut a = planner::KeystoreNeed::default();
                 a.number1 = i64::from(att);
                 a.arg0 = keys;
@@ -580,7 +582,7 @@ pub unsafe extern "C" fn sift_scope_keystores(
             let rel = ra.arg3;
             let (member, key) = (ra.number2 as i16, ra.number3 as i16);
             for att in [member, key] {
-                if leaf_q(1, rel, att as usize as *const c_void, 13) != 0 {
+                if column_is_keymap_type(rel, att as usize as *const c_void) != 0 {
                     let mut na = planner::KeystoreNeed::default();
                     na.number1 = i64::from(att);
                     na.arg0 = keys;

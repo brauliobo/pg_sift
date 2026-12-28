@@ -7,6 +7,7 @@ use super::{
     pg_copy_object, pg_mcxt_delete, pg_mcxt_switch,
 };
 use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
+use crate::plan::host::invoke;
 use crate::plan::host::pg;
 use core::ffi::c_void;
 use core::ptr;
@@ -33,12 +34,12 @@ pub struct PlannerParams {
 }
 impl PlannerParams {
     pub(super) fn hybrid_plan(self, query: *mut c_void) -> Result<*mut c_void, SiftError> {
-        crate::plan::host::invoke::hybrid_plan(
+        invoke::hybrid_plan(
             ptr::null_mut(),
-            backend::p2u(query),
-            backend::p2u(self.query_string),
+            query,
+            self.query_string.cast_mut(),
             self.cursor_options as u64,
-            backend::p2u(self.bound_params),
+            self.bound_params,
         )
         .map(backend::u2p)
     }
@@ -114,7 +115,7 @@ pub fn cte_plan_query_rs(pp: PlannerParams) -> Result<*mut c_void, SiftError> {
     a.query = pp.parse;
     a.query_string = pp.query_string.cast_mut();
     a.params = pp.bound_params;
-    a.explain_state = pp.explain_state as usize as u64;
+    a.explain_state = pp.explain_state;
     a.cursor_options = pp.cursor_options as i64;
     a.execute()?;
     Ok(a.query)

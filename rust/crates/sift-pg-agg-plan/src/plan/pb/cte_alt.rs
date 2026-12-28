@@ -62,7 +62,7 @@ fn plan_adaptive_alt(
     a.alternative = caller.cast();
     a.stats = plain.cast_mut();
     a.extra = rewritten.cast_mut();
-    a.explain_state = pp.explain_state as usize as u64;
+    a.explain_state = pp.explain_state;
     a.cursor_options = pp.cursor_options as i64;
     let res = a.execute();
     let _ = pg_mcxt_delete(acx);

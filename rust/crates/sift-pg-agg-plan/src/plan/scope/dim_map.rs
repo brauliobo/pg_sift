@@ -14,7 +14,7 @@ use crate::plan::scope::dimension_filters::{
 use crate::plan::scope::keys_cube::{derived_dim_match, derived_dim_rewrite};
 use crate::plan::scope::periods::window::expr_grain;
 use crate::plan::scope::pg_leaf::{
-    expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, list_nth, list_nth_int, p2u,
+    expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, list_nth, list_nth_int,
     scope_pg_call, tag, u2p,
 };
 use core::ffi::{CStr, c_int, c_void};
@@ -146,7 +146,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(p: *mut CScopePlan) -> bool {
                 dj.dim = d;
                 dj.left = dr.left;
                 dj.check_dup = dr.check_dup;
-                dj.nout = list_len(p2u(dj.out_exprs))?;
+                dj.nout = list_len((dj.out_exprs) as usize as u64)?;
                 if !dr.left {
                     let flt = CScopeDimFilter {
                         dim: d,
@@ -227,8 +227,11 @@ pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
                     if re.is_null() {
                         return Ok(());
                     }
-                    dg.attr = list_len(p2u(plan.spec.dim_strs))?;
-                    plan.spec.dim_strs = u2p(lappend(p2u(plan.spec.dim_strs), p2u(re))?);
+                    dg.attr = list_len((plan.spec.dim_strs) as usize as u64)?;
+                    plan.spec.dim_strs = u2p(lappend(
+                        (plan.spec.dim_strs) as usize as u64,
+                        (re) as usize as u64,
+                    )?);
                 }
             }
             ok = true;
@@ -303,14 +306,14 @@ pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c
                 ngroup_dims: spec.ngroup_dims,
                 ngroup_key_dims: spec.ngroup_key_dims,
             };
-            let mut ints_list = 0u64;
+            let mut ints_list = ptr::null_mut::<c_void>();
             for v in pack_dims(&hdr, &fs, &gs, &js) {
                 ints_list = lappend_int(ints_list, v)?;
             }
-            let l1 = lappend(0, ints_list)?;
+            let l1 = lappend(0, (ints_list) as usize as u64)?;
             Ok(u2p(lappend(
-                lappend(l1, p2u(spec.dim_strs))?,
-                p2u(spec.join_filter_refs),
+                lappend(l1, (spec.dim_strs) as usize as u64)?,
+                (spec.join_filter_refs) as usize as u64,
             )?))
         })
     }
@@ -326,9 +329,9 @@ pub unsafe extern "C" fn sift_agg_scope_dim_unpack(packed: *const c_void, s: *mu
             if packed.is_null() {
                 return Ok(());
             }
-            let ints_list = list_nth(p2u(packed), 0)?;
-            spec.dim_strs = u2p(list_nth(p2u(packed), 1)?);
-            spec.join_filter_refs = u2p(list_nth(p2u(packed), 2)?);
+            let ints_list = list_nth((packed.cast_mut()) as usize as u64, 0)?;
+            spec.dim_strs = u2p(list_nth((packed.cast_mut()) as usize as u64, 1)?);
+            spec.join_filter_refs = u2p(list_nth((packed.cast_mut()) as usize as u64, 2)?);
             let n = list_len(ints_list)?.max(0) as usize;
             let mut buf = Vec::with_capacity(n);
             for i in 0..n {
@@ -424,7 +427,7 @@ pub unsafe fn sift_agg_scope_compile_dim_qual(p: *mut CScopePlan, clause: *mut c
     unsafe {
         let mut ok = false;
         let _: Result<(), sift_host::SiftError> = (|| {
-            if tag(p2u(clause))? == 5 {
+            if tag((clause) as usize as u64)? == 5 {
                 ok = sift_agg_scope_compile_dim_set(p.cast(), clause);
                 return Ok(());
             }
@@ -468,12 +471,12 @@ pub unsafe fn sift_agg_scope_compile_dim_group(p: *mut CScopePlan, g: *mut c_voi
             let ng = plan.spec.ngroup_dims.max(0) as usize;
             let dgs = opt_slice(plan.spec.dim_groups, ng);
             for dg in dgs {
-                if dg.join < 0 && expr_eq(p2u(dg.expr), p2u(g))? {
+                if dg.join < 0 && expr_eq(dg.expr, g)? {
                     ok = true;
                     return Ok(());
                 }
             }
-            if !expr_hashable_det(p2u(g))? {
+            if !expr_hashable_det(g)? {
                 return Ok(());
             }
             let mut kind = 0u8;
@@ -488,7 +491,7 @@ pub unsafe fn sift_agg_scope_compile_dim_group(p: *mut CScopePlan, g: *mut c_voi
                 (1u32 << (d as u32), false)
             };
             let slot = sift_agg_scope_add_dim_group(p);
-            let (ty, _, coll) = expr_type_mod_coll(p2u(g))?;
+            let (ty, _, coll) = expr_type_mod_coll((g) as usize as u64)?;
             plan.spec.ngroup_key_dims += 1;
             let dst = opt_slice_mut(plan.spec.dim_groups, (slot + 1) as usize);
             dst[slot as usize] = CScopeDimGroup {
@@ -512,16 +515,6 @@ pub unsafe fn sift_agg_scope_compile_dim_group(p: *mut CScopePlan, g: *mut c_voi
     }
 }
 pub unsafe fn sift_agg_scope_dim_join_paths(p: *mut CScopePlan) -> *mut c_void {
-    let mut paths = 0u64;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_ref() }) else {
-            return Ok(());
-        };
-        for k in 0..plan.ndim_rels {
-            let path = dim_build_join_path(p, k)?;
-            paths = lappend(paths, p2u(path))?;
-        }
-        Ok(())
-    })();
-    u2p(paths)
+    let count = unsafe { p.as_ref() }.map_or(0, |plan| plan.ndim_rels);
+    crate::plan::scope::lookup_graph::collect_paths(count, |index| dim_build_join_path(p, index))
 }

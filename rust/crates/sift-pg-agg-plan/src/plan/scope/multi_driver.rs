@@ -18,8 +18,8 @@ use crate::plan::scope::match_driver::{sift_agg_scope_pairs_joined, sift_agg_sco
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_free, bms_is_member, guc_snapshot, lappend, list_free, p2u, pg_alloc_typed, pg_free,
-    rel_at, scope_pg_call, u2p,
+    bms_free, bms_is_member, guc_snapshot, lappend, list_free, pg_alloc_typed, pg_free, rel_at,
+    scope_pg_call,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -36,12 +36,12 @@ const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 use crate::plan::consts::OID_INT8;
 #[inline]
 fn rel_joininfo_empty(rel: *const c_void) -> Result<bool, SiftError> {
-    Ok(scope_pg::relation(p2u(rel), 3)?[2] == 0)
+    Ok(scope_pg::relation_shape(rel.cast_mut())?.2 == 0)
 }
 #[inline]
 fn map_fact_lateral_ok(fact: *const c_void, map_rel: *const c_void) -> Result<bool, SiftError> {
-    let fact_rti = scope_pg::relation(p2u(fact), 0)?[0] as i32;
-    let lat = scope_pg::relation(p2u(map_rel), 0)?[2];
+    let fact_rti = scope_pg::relation_base(fact.cast_mut())?.0 as i32;
+    let lat = scope_pg::relation_base(map_rel.cast_mut())?.2;
     bms_is_member(fact_rti, lat)
 }
 #[inline]
@@ -65,7 +65,7 @@ impl ScratchPlan {
 impl Drop for ScratchPlan {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            let _ = pg_free(p2u(self.0));
+            let _ = pg_free(self.0.cast());
         }
     }
 }
@@ -86,7 +86,7 @@ fn attach_dim_rels_and_check_ji(
         let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
         for (di, &rti) in rs.iter().enumerate() {
             if (di as i32) != fi && (di as i32) != pi {
-                let dr = u2p(rel_at(p2u(root), rti)?);
+                let dr = rel_at(root.cast(), rti)?;
                 if !add_dim_rel(p, dr, out, extra, &mut dim_relids)? {
                     dims_ok = false;
                     break;
@@ -96,8 +96,8 @@ fn attach_dim_rels_and_check_ji(
         let ndims = (*p).ndim_rels;
         let ok = dims_ok
             && (!require_nonzero || ndims > 0)
-            && scope_facts_joininfo_ok(p2u(root), p2u(fact), p2u(dim_relids))?;
-        bms_free(p2u(dim_relids))?;
+            && scope_facts_joininfo_ok(root.cast(), fact, (dim_relids) as usize as u64)?;
+        bms_free((dim_relids) as usize as u64)?;
         Ok(ok)
     }
 }
@@ -110,7 +110,7 @@ fn compile_and_emit_summary(
     if !unsafe { sift_agg_scope_compile_summary_rel(p, extra, out) } {
         return Ok(false);
     }
-    let list = lappend(0, p2u(p))?;
+    let list = lappend(0, (p.cast::<c_void>()) as usize as u64)?;
     let res = add_path_parts(list, input_rel, out, extra);
     let _ = list_free(list);
     res?;
@@ -124,8 +124,8 @@ fn init_pair_plan(
     fi: i32,
     pi: i32,
 ) -> Result<Option<(*mut CScopePlan, *mut c_void, *mut c_void)>, SiftError> {
-    let fact = u2p::<c_void>(rel_at(p2u(root), rs[fi as usize])?);
-    let pairs = u2p::<c_void>(rel_at(p2u(root), rs[pi as usize])?);
+    let fact = rel_at(root.cast(), rs[fi as usize])?;
+    let pairs = rel_at(root.cast(), rs[pi as usize])?;
     if fact.is_null() || pairs.is_null() || !rel_joininfo_empty(pairs)? {
         return Ok(None);
     }
@@ -246,7 +246,7 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
             run_pair_search(
                 rs,
                 |rti| {
-                    let fp = u2p::<c_void>(rel_at(p2u(root), rti)?);
+                    let fp = rel_at(root.cast(), rti)?;
                     Ok(!fp.is_null() && fact_ok(root, fp)?)
                 },
                 |scratch, fi, pi| {
@@ -309,7 +309,7 @@ pub unsafe fn sift_agg_scope_try_map_each(
             run_pair_search(
                 &rtis,
                 |rti| {
-                    let fact = u2p::<c_void>(rel_at(p2u(root), rti)?);
+                    let fact = rel_at(root.cast(), rti)?;
                     Ok(!fact.is_null()
                         && fact_ok(root, fact)?
                         && map_fact_lateral_ok(fact, map_rel)?)
@@ -505,7 +505,7 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
             run_pair_search(
                 &rtis,
                 |rti| {
-                    let fact = u2p::<c_void>(rel_at(p2u(root), rti)?);
+                    let fact = rel_at(root.cast(), rti)?;
                     Ok(!fact.is_null()
                         && fact_ok(root, fact)?
                         && (map_rel.is_null() || map_fact_lateral_ok(fact, map_rel)?))

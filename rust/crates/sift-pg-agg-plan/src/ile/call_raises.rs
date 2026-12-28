@@ -10,12 +10,14 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_CASE_EXPR, TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_JSON_EXPR, TAG_NEXT_VALUE_EXPR,
-    TAG_VAR, expr_type, list_len, list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
+    TAG_VAR, expr_type, list_len, list_nth, node_tag, pg_free, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::RELKIND_FOREIGN_TABLE;
+use crate::plan::host::client;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, CHAROID, DATEOID, FIRST_NORMAL_OID, FLOAT4OID, FLOAT8OID,
     INT2OID, INT4OID, INT8OID, INTERVALOID, JSONBOID, JSONOID, NAMEOID, NUMERICOID, OIDOID,
@@ -147,7 +149,7 @@ fn path_call_raises(args: *mut c_void) -> Result<bool, SiftError> {
     let quiet = !silent.is_null()
         && node_tag(silent)? == TAG_CONST
         && (pg_fields::const_info(silent.cast()) >> 32) == 0
-        && (leaf::constant_value(ptr_u64(silent))? != 0);
+        && (leaf::constant_value(silent)? != 0);
     if no_object {
         return Ok(true);
     }
@@ -192,8 +194,8 @@ fn cal_unit_raises(
     args: *mut c_void,
     part: bool,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
+    rtable: *mut PgList,
+    queries: *mut PgList,
     ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     if !matches!(
@@ -245,8 +247,7 @@ fn cal_unit_raises(
         let Some(zs) = z_opt else {
             return Ok(false);
         };
-        let zok =
-            native::setting_bool(1, ptr_u64(zs), core::ptr::null_mut(), core::ptr::null_mut())?;
+        let zok = native::setting_bool(1, zs, ptr::null_mut(), ptr::null_mut())?;
         pg_free(zs)?;
         if !zok {
             return Ok(true);
@@ -262,9 +263,9 @@ fn cal_unit_raises(
         let min_ts = cw[4] as i64;
         let end_ts = cw[5] as i64;
         let mut lo_us = min_ts + 366_002i64 * USECS_PER_DAY;
-        let ts_arg = u64_ptr::<c_void>(pg_fields::strip(ts_raw.cast()));
+        let ts_arg = pg_fields::strip(ts_raw.cast());
         if idx < 20 && !ts_arg.is_null() && node_tag(ts_arg)? == TAG_FUNCEXPR {
-            let f_args = u64_ptr::<c_void>(pg_fields::func_args(ts_arg.cast()));
+            let f_args = pg_fields::func_args(ts_arg.cast());
             let fid = pg_fields::function(ts_arg.cast()) as u32;
             if list_len(f_args)? == 1 && (fid == F_TIMESTAMP_DATE || fid == F_TIMESTAMPTZ_DATE) {
                 lo_us = min_ts;
@@ -294,7 +295,7 @@ fn setting_raises(args: *mut c_void) -> Result<bool, SiftError> {
         return Ok(true);
     }
     let s = native::text_ptr(nm as *mut _)?;
-    let safe = native::setting_bool(0, ptr_u64(s), core::ptr::null_mut(), core::ptr::null_mut())?;
+    let safe = native::setting_bool(0, s, ptr::null_mut(), ptr::null_mut())?;
     pg_free(s)?;
     Ok(!safe)
 }
@@ -355,9 +356,9 @@ fn jsonb_array_input_raises(n: *mut c_void) -> Result<bool, SiftError> {
             if fid == F_JSONB_BUILD_OBJECT_ || fid == F_JSONB_BUILD_ARRAY_ {
                 return Ok(false);
             }
-            let variadic = native::expression_bool(ptr_u64(n), 17, 0)?;
+            let variadic = native::expression_bool(n, 17, 0)?;
             if !variadic && (fid == F_JSONB_BUILD_OBJECT_ANY || fid == F_JSONB_BUILD_ARRAY_ANY) {
-                let fargs = u64_ptr::<c_void>(pg_fields::func_args(n.cast()));
+                let fargs = pg_fields::func_args(n.cast());
                 for i in 0..list_len(fargs)? {
                     if jsonb_array_input_raises(list_nth(fargs, i)?)? {
                         return Ok(true);
@@ -386,10 +387,10 @@ fn build_array_raises(args: *mut c_void, is_jsonb: bool) -> Result<bool, SiftErr
 }
 fn series_ts_safe(
     d: *const c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
+    rtable: *mut PgList,
+    queries: *mut PgList,
 ) -> Result<bool, SiftError> {
-    let d = u64_ptr::<c_void>(pg_fields::strip(d.cast()));
+    let d = pg_fields::strip(d.cast());
     if d.is_null() || node_tag(d)? != TAG_VAR || rtable.is_null() {
         return Ok(false);
     }
@@ -400,17 +401,17 @@ fn series_ts_safe(
         return Ok(false);
     }
     let rte = list_nth(rtable.cast(), vno - 1)?;
-    let rw = fields::rte(ptr_u64(rte));
+    let rw = fields::rte((rte).cast());
     let fns = u64_ptr::<c_void>(rw[4]);
     if rw[0] != RTE_FUNCTION || list_len(fns)? != 1 {
         return Ok(false);
     }
-    let f = fields::range_function(ptr_u64(list_nth(fns, 0)?))[0] as *mut core::ffi::c_void;
+    let f = fields::range_function((list_nth(fns, 0)?).cast())[0] as *mut c_void;
     if node_tag(f)? != TAG_FUNCEXPR {
         return Ok(false);
     }
     let fid = pg_fields::function(f.cast()) as u32;
-    let fargs = u64_ptr::<c_void>(pg_fields::func_args(f.cast()));
+    let fargs = pg_fields::func_args(f.cast());
     if (fid != F_GENERATE_SERIES_TS && fid != F_GENERATE_SERIES_TSTZ) || list_len(fargs)? != 3 {
         return Ok(false);
     }
@@ -455,8 +456,8 @@ fn series_ts_op_safe(
     name: &str,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
+    rtable: *mut PgList,
+    queries: *mut PgList,
 ) -> Result<bool, SiftError> {
     if list_len(args)? != 2 {
         return Ok(false);
@@ -485,8 +486,8 @@ pub fn name_raises(
     name: &str,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut sift_abi::PgList,
-    queries: *mut sift_abi::PgList,
+    rtable: *mut PgList,
+    queries: *mut PgList,
     ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     if name.starts_with("pg_advisory_") || name.starts_with("pg_try_advisory_") {
@@ -631,13 +632,13 @@ pub fn node_raises_itself_impl(n: *mut c_void) -> Result<bool, SiftError> {
         TAG_COERCE_TO_DOMAIN | TAG_JSON_EXPR | TAG_JSON_CTOR_EXPR | TAG_XML_EXPR
         | TAG_TABLE_FUNC | TAG_NEXT_VALUE_EXPR => Ok(true),
         TAG_COERCE_VIA_IO => cast_raises_impl(n),
-        CALL_RAISES_TAG_ARRAY_EXPR => Ok(fields::array_expr(ptr_u64(n))[0] != 0),
+        CALL_RAISES_TAG_ARRAY_EXPR => Ok(fields::array_expr((n).cast())[0] != 0),
         TAG_SUBSCRIPTING_REF => {
-            let sw = fields::subscript(ptr_u64(n));
+            let sw = fields::subscript((n).cast());
             Ok(sw[0] != 0 || (leaf::subscript_handler(sw[1])? as u32) >= FIRST_NORMAL_OID)
         }
         TAG_JSON_IS_PRED => {
-            let ex = fields::json_predicate(ptr_u64(n))[0] as *mut core::ffi::c_void;
+            let ex = fields::json_predicate((n).cast())[0] as *mut c_void;
             let et = expr_type(ex)?;
             Ok((leaf::base_type(et)? as u32) == BYTEAOID)
         }
@@ -650,7 +651,7 @@ pub unsafe extern "C" fn agg_volatile_call_quiet(src: *const c_char, args: *mut 
     })
 }
 pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
-    let rw = fields::rte(ptr_u64(rte));
+    let rw = fields::rte((rte.cast_mut()).cast());
     if rw[0] != u64::from(RTE_RELATION) {
         return Ok(rw[0] == RTE_TABLEFUNC);
     }
@@ -666,7 +667,7 @@ pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
         let chs = native::children_ptr(u64::from(relid))?;
         let mut found = false;
         for i in 0..list_len(chs)? {
-            let ch = crate::plan::host::client::list_oid(chs.cast(), i as i64);
+            let ch = client::list_oid(chs.cast(), i as i64);
             if leaf::relation_kind(ch)? == RELKIND_FOREIGN_TABLE {
                 found = true;
                 break;

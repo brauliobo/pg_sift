@@ -1,6 +1,5 @@
-use super::GroupDriverOp;
 use super::batch::{pack_plan_set, presize_set_inner};
-use super::{CGrpArgs, exact_float, host_op};
+use super::{CGrpArgs, exact_float};
 use crate::c::sift_host_free;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{
@@ -17,6 +16,11 @@ use crate::hooks::{
 use crate::hooks::{
     sift_rs_group_rows_drain, sift_rs_group_rows_free, sift_rs_group_rows_held_next,
     sift_rs_group_rows_hold, sift_rs_group_rows_replay,
+};
+use crate::plan::group::node::{
+    host_bulk_next, host_finish_cparts, host_free_host, host_hash_mem_limit,
+    host_held_any_overflow, host_new_group, host_new_tail, host_raise_overflow,
+    host_set_init_alloc, host_tables_next_step,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -40,7 +44,7 @@ pub unsafe fn group_new_run(
     unsafe {
         if use_default_budget {
             let mut ba = CGrpArgs::default();
-            host_op(GroupDriverOp::HashMemLimit as u32, &mut ba)?;
+            host_hash_mem_limit(&mut ba)?;
             budget = ba.u64_a;
         }
         let mut na = CGrpArgs {
@@ -50,7 +54,7 @@ pub unsafe fn group_new_run(
             u64_a: budget,
             ..CGrpArgs::default()
         };
-        host_op(GroupDriverOp::NewGroup as u32, &mut na)?;
+        host_new_group(&mut na)?;
         let g = na.g;
         let old_cx = na.ptr_d;
         let res = (|| -> Result<(), SiftError> {
@@ -94,7 +98,7 @@ pub unsafe fn group_new_run(
                     set: set_ptr,
                     ..CGrpArgs::default()
                 };
-                host_op(GroupDriverOp::SetInitAlloc as u32, &mut sa)?;
+                host_set_init_alloc(&mut sa)?;
                 if sp.nsets == 0 && grp.ndist == 0 && st.nk > 0 {
                     st.ht.lock_at = sp.lock_k;
                 }
@@ -104,7 +108,7 @@ pub unsafe fn group_new_run(
                 ptr_a: spec.cast_mut().cast(),
                 ..CGrpArgs::default()
             };
-            host_op(GroupDriverOp::NewTail as u32, &mut fin)?;
+            host_new_tail(&mut fin)?;
             sift_rs_group_spill_own(g.cast());
             host_result!(sift_rs_group_mem_begin(g.cast()))?;
             for s in 0..(grp.nsets.max(0) as usize) {
@@ -132,7 +136,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 flag_a: false,
                 ..CGrpArgs::default()
             };
-            host_op(GroupDriverOp::FinishCParts as u32, &mut fa)?;
+            host_finish_cparts(&mut fa)?;
             host_result!(sift_rs_group_spill_if_over(g.cast()))?;
             host_result!(sift_rs_group_mem_check(g.cast(), true))?;
             if !grp.r#gen.is_null() {
@@ -141,7 +145,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                     flag_a: true,
                     ..CGrpArgs::default()
                 };
-                host_op(GroupDriverOp::FinishCParts as u32, &mut ga)?;
+                host_finish_cparts(&mut ga)?;
                 host_result!(sift_rs_group_mem_check(g.cast(), true))?;
             }
             grp.cur = 0;
@@ -158,7 +162,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 g,
                 ..CGrpArgs::default()
             };
-            host_op(GroupDriverOp::RaiseOverflow as u32, &mut ra)?;
+            host_raise_overflow(&mut ra)?;
             group_note_peak(g.cast());
             if grp.spilled {
                 host_result!(sift_rs_group_spill_open(g.cast()))?;
@@ -186,7 +190,7 @@ pub unsafe fn group_may_overflow_run(g: *const CSiftAggGroup) -> Result<bool, Si
         g: g.cast_mut(),
         ..CGrpArgs::default()
     };
-    host_op(GroupDriverOp::HeldAnyOverflow as u32, &mut ha)?;
+    host_held_any_overflow(&mut ha)?;
     Ok(ha.flag_a)
 }
 #[inline]
@@ -228,7 +232,7 @@ pub(crate) unsafe fn tables_next_inner(
                         u32_a: 0,
                         ..CGrpArgs::default()
                     };
-                    host_op(GroupDriverOp::TablesNextStep as u32, &mut ha)?;
+                    host_tables_next_step(&mut ha)?;
                     ha.ptr_c.cast::<CAggAcc>()
                 } else if st.nk == 0 {
                     if st.emitted || !st.plain_row {
@@ -275,7 +279,7 @@ pub(crate) unsafe fn tables_next_inner(
                             u32_a: 2,
                             ..CGrpArgs::default()
                         };
-                        host_op(GroupDriverOp::TablesNextStep as u32, &mut ka)?;
+                        host_tables_next_step(&mut ka)?;
                         sift_ht_ext_ptr(ht_ptr, slot_ptr).cast::<CAggAcc>()
                     }
                 };
@@ -292,7 +296,7 @@ pub(crate) unsafe fn tables_next_inner(
                     u32_a: 3,
                     ..CGrpArgs::default()
                 };
-                host_op(GroupDriverOp::TablesNextStep as u32, &mut da)?;
+                host_tables_next_step(&mut da)?;
                 return Ok(true);
             }
             let more = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -318,7 +322,7 @@ pub unsafe fn group_next_run(
                 ptr_b: isnull.cast(),
                 ..CGrpArgs::default()
             };
-            host_op(GroupDriverOp::BulkNext as u32, &mut ha)?;
+            host_bulk_next(&mut ha)?;
             Ok(ha.flag_b)
         } else {
             let held = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -362,7 +366,7 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
             g,
             ..CGrpArgs::default()
         };
-        host_op(GroupDriverOp::FreeHost as u32, &mut ha2)?;
+        host_free_host(&mut ha2)?;
         sift_mem_end((&raw mut grp.mt).cast());
         Ok(())
     }

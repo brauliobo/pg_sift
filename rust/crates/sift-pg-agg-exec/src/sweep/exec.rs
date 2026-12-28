@@ -1,9 +1,10 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::externs::sift_rs_own;
 use crate::abi::par::{CSiftParPartHdr, CSiftParPlan};
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, fast, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur,
-    mcxt_switch, p_u64, pwt_pg_entry,
+    c_try, fast_flags, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur,
+    mcxt_switch, pwt_pg_entry,
 };
 use crate::abi::pg_sys::ExplainPropertyBool;
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
@@ -571,7 +572,7 @@ pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            if (*stats).dist_stream_units == 0 || (fast(19, p_u64(es), 0, 0) & 2) == 0 {
+            if (*stats).dist_stream_units == 0 || (fast_flags(opaque(es)) & 2) == 0 {
                 return Ok(());
             }
             let mut ln = core::mem::zeroed::<CExplainLine>();

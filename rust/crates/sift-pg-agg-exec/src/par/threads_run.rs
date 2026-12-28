@@ -4,9 +4,11 @@ use crate::abi::par::{
     PG_DEBUG1, SIFT_CMP_GT, SIFT_CMP_LT, SIFT_PAR_GROUP_BY_KEY, SIFT_PAR_GROUP_LOW,
     SIFT_PAR_GROUP_TOPK_MAX, SIFT_PAR_ITEMS_MIN, SIFT_PAR_RING,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    agg_exact_float, c_try, elog_str, fast, invariant_check, list_len, mcxt_alloc, mcxt_alloc0,
-    mcxt_cur, mcxt_switch, ordering_op_properties, p_u64, palloc, pwt_pg_entry, sift_collate_is_c,
+    agg_exact_float, c_try, elog_str, fast_natts, invariant_check, list_len, mcxt_alloc,
+    mcxt_alloc0, mcxt_cur, mcxt_switch, ordering_op_properties, palloc, pwt_pg_entry,
+    sift_collate_is_c,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::{CParQual, CSiftParCfg};
@@ -304,7 +306,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
                 return Ok(ptr::null_mut());
             }
             let nq = list_len((*spec).vqual.cast());
-            let natts = fast(14, p_u64(idx), 0, 0) as i32;
+            let natts = fast_natts(opaque(idx)) as i32;
             let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg par scan".as_ptr()))?;
             let p = mcxt_alloc0(cx.cast(), size_of::<CSiftAggParScan>())?.cast::<CSiftAggParScan>();
             let mut base: CParShape = core::mem::zeroed();

@@ -67,7 +67,7 @@ use super::pg_leaf::{
     sift_f2b_hook_spill_finish_lz4, sift_f2b_hook_spill_free, sift_f2b_hook_spill_init,
     sift_f2b_hook_spill_open_lz4, sift_f2b_hook_spill_raw_len, sift_f2b_hook_spill_read,
     sift_f2b_hook_spill_set_prefix, sift_pg_fs_create as sift_f2b_hook_fs_create,
-    sift_pg_fs_open as sift_f2b_hook_fs_open, sift_pg_handoff_gate as sift_f2b_hook_handoff_gate,
+    sift_pg_fs_open as sift_f2b_hook_fs_open,
     sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated,
 };
 pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_write(
             len - take
         ))?;
         if inline_dir && sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast()) {
-            host_result!(sift_f2b_hook_handoff_gate(0))?;
+            host_result!(crate::scope::store::types::gate_scope_handoff())?;
         }
         Ok(())
     }
@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
                 w.lz4.as_mut_ptr().cast(),
                 &mut res.disk_len
             ))?;
-            host_result!(sift_f2b_hook_handoff_gate(1))?;
+            host_result!(crate::scope::store::types::gate_scope_handoff_end())?;
         }
         if !w.budget.is_null() && w.budget_held > 0 {
             let b = &mut *w.budget;

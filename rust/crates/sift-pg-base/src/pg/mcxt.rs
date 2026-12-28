@@ -3,7 +3,7 @@ use super::externs::{
     CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset,
     sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[inline]

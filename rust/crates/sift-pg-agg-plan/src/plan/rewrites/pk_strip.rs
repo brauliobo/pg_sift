@@ -3,7 +3,16 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::ile::safety;
+use crate::ile::safety_pred;
+use crate::ile::unique_key;
+use crate::plan::cte::leaf;
+use crate::plan::host::fields;
+use crate::plan::host::rewrite::catalog;
+use crate::plan::host::rewrite::throwing;
+use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
+use core::ptr;
 
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
@@ -32,19 +41,17 @@ use crate::plan::bridge::pg::rt_fetch;
 use crate::plan::bridge::pg::run_pg;
 use crate::plan::bridge::pg::tag_of;
 use crate::plan::bridge::pt::PlanRestHost;
-use crate::plan::bridge::rewrite::p2u;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing::pg_try;
 
 impl<'a> QueryLevel<'a> {
-    fn new(query: u64, parent: Option<&'a Self>) -> Self {
+    fn new(query: *mut c_void, parent: Option<&'a Self>) -> Self {
         Self {
             parent,
-            rtable: read::query_rtable(query),
+            rtable: read::query_rtable(query).cast(),
             depth: parent.map_or(0, |p| p.depth + 1),
         }
     }
@@ -55,16 +62,16 @@ impl<'a> QueryLevel<'a> {
 }
 
 fn col_use_walk(
-    n: u64,
+    n: *mut c_void,
     scope: &QueryLevel<'_>,
     rti: u32,
     attno: &mut i16,
     ok: &mut bool,
 ) -> Result<bool, SiftError> {
-    if n == 0 || !*ok {
+    if n.is_null() || !*ok {
         return Ok(false);
     }
-    if crate::plan::host::rewrite::throwing::is_const_list(n) {
+    if throwing::is_const_list(n) {
         return Ok(false);
     }
     let t = tag_of(n);
@@ -73,7 +80,13 @@ fn col_use_walk(
         let vatt = read::var_attno(n) as i16;
         let lvl = read::var_levelsup(n);
         if lvl == scope.depth && varno == rti {
-            if vatt <= 0 || !bms_is_empty(read::var_nulling(n)) || (*attno != 0 && vatt != *attno) {
+            if vatt <= 0
+                || !bms_is_empty(crate::plan::host::client::fd_get(
+                    n,
+                    fields::FD_VAR_VARNULLINGRELS,
+                ))
+                || (*attno != 0 && vatt != *attno)
+            {
                 *ok = false;
                 return Ok(true);
             }
@@ -81,15 +94,15 @@ fn col_use_walk(
         } else if let Some(level) = scope.ancestor(lvl) {
             let rt = level.rtable;
             if varno >= 1 && (varno as i32) <= list_len(rt) {
-                let jr = rt_fetch(varno, rt)?;
+                let jr = rt_fetch(varno, rt)?.cast::<c_void>();
                 if read::rte_kind(jr) == 3 {
-                    let jvars = nodes::rte_join(jr)[0];
+                    let jvars = nodes::rte_join(jr)[0] as usize as *mut c_void;
                     if vatt <= 0 || i32::from(vatt) > list_len(jvars) {
                         *ok = false;
                         return Ok(true);
                     }
                     return col_use_walk(
-                        list_nth(jvars, i32::from(vatt) - 1)?,
+                        list_nth(jvars, i32::from(vatt) - 1)?.cast(),
                         level,
                         rti,
                         attno,
@@ -108,7 +121,7 @@ fn col_use_walk(
         (scope, expr_kids(n, false)?)
     };
     for k in kids {
-        if col_use_walk(k, level, rti, attno, ok)? {
+        if col_use_walk(k as usize as *mut c_void, level, rti, attno, ok)? {
             return Ok(true);
         }
     }
@@ -121,74 +134,92 @@ fn replace_var_mut(
     e_rti: u32,
     collapsed_jrti: u32,
     e_att: i16,
-    rep: u64,
+    rep: *mut c_void,
     depth: &mut i32,
 ) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
-    if crate::plan::host::rewrite::throwing::is_const_list(n) {
+    if throwing::is_const_list(n as usize as *mut c_void) {
         return Ok(n);
     }
-    crate::plan::bridge::ast_helpers::mut_tree_with_depth(n, depth, &|nd, d| {
-        let lvl = read::var_levelsup(nd) as i32;
-        let varno = read::var_no(nd) as u32;
-        let vatt = read::var_attno(nd) as i16;
-        if lvl == d && varno == e_rti && vatt == e_att {
-            let r = copy_object(rep)?;
-            set::var_level(r, d as u64, read::var_location(nd));
-            return Ok(Some(r));
-        }
-        if lvl == d && collapsed_jrti != 0 && varno == collapsed_jrti && vatt > 0 {
-            let jr = rt_fetch(collapsed_jrti, read::query_rtable(top_q))?;
-            let jvars = nodes::rte_join(jr)[0];
-            let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?)?;
-            let _ = pg_try(47, &[r, d as i64 as u64, 0, 0, 0])?;
-            let mut sub_d = d;
-            return Ok(Some(replace_var_mut(
-                r,
-                top_q,
-                e_rti,
-                collapsed_jrti,
-                e_att,
-                rep,
-                &mut sub_d,
-            )?));
-        }
-        Ok(Some(copy_object(nd)?))
-    })
+    crate::plan::bridge::ast_helpers::mut_tree_with_depth(
+        n as usize as *mut c_void,
+        depth,
+        &|nd, d| {
+            let lvl = read::var_levelsup(nd as usize as *mut c_void) as i32;
+            let varno = read::var_no(nd as usize as *mut c_void) as u32;
+            let vatt = read::var_attno(nd as usize as *mut c_void) as i16;
+            if lvl == d && varno == e_rti && vatt == e_att {
+                let r = copy_object(rep)?;
+                set::var_level(
+                    r as usize as *mut c_void,
+                    d as u64,
+                    read::var_location(nd as usize as *mut c_void),
+                );
+                return Ok(Some(r));
+            }
+            if lvl == d && collapsed_jrti != 0 && varno == collapsed_jrti && vatt > 0 {
+                let jr = rt_fetch(
+                    collapsed_jrti,
+                    read::query_rtable(top_q as usize as *mut c_void).cast(),
+                )?
+                .cast::<c_void>();
+                let jvars = nodes::rte_join(jr)[0] as usize as *mut c_void;
+                let r = copy_object(list_nth(jvars, i32::from(vatt) - 1)?.cast())?;
+                let _ = throwing::increment_levels(r, d as i64 as u64, 0)?;
+                let mut sub_d = d;
+                return Ok(Some(replace_var_mut(
+                    r,
+                    top_q,
+                    e_rti,
+                    collapsed_jrti,
+                    e_att,
+                    rep,
+                    &mut sub_d,
+                )?));
+            }
+            Ok(Some(copy_object(nd as usize as *mut c_void)?))
+        },
+    )
 }
 
 struct QueryLevel<'a> {
     parent: Option<&'a QueryLevel<'a>>,
-    rtable: u64,
+    rtable: *mut c_void,
     depth: u64,
 }
 
 struct CteReadVisitor<'a> {
-    name: u64,
+    name: *mut c_void,
     scope: &'a QueryLevel<'a>,
-    read: &'a mut u64,
+    read: &'a mut *mut c_void,
     all: &'a mut bool,
 }
 
 impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
     #[inline(always)]
     fn visit(&mut self, x: u64) -> Result<WalkCtrl, SiftError> {
-        cte_read_visit(x, self.name, self.scope, self.read, self.all)
+        cte_read_visit(
+            crate::plan::join::pg::p_u64(x),
+            self.name,
+            self.scope,
+            self.read,
+            self.all,
+        )
     }
 }
 
 fn cte_read_query(
-    n: u64,
-    name: u64,
+    n: *mut c_void,
+    name: *mut c_void,
     parent: Option<&QueryLevel<'_>>,
-    read: &mut u64,
+    read: &mut *mut c_void,
     all: &mut bool,
 ) -> Result<(), SiftError> {
     let scope = QueryLevel::new(n, parent);
     crate::plan::cte::tree_walk::deep_walk_with(
-        n,
+        crate::plan::join::pg::u64_p(n),
         Some(QTW_IGNORE_JOINALIASES),
         TAG_VAR,
         true,
@@ -203,10 +234,10 @@ fn cte_read_query(
 }
 
 fn cte_read_visit(
-    n: u64,
-    name: u64,
+    n: *mut c_void,
+    name: *mut c_void,
     scope: &QueryLevel<'_>,
-    read: &mut u64,
+    read: &mut *mut c_void,
     all: &mut bool,
 ) -> Result<WalkCtrl, SiftError> {
     if *all {
@@ -225,15 +256,15 @@ fn cte_read_visit(
         if varno < 1 || (varno as i32) > list_len(rt) {
             return Ok(WalkCtrl::Skip);
         }
-        let rte = rt_fetch(varno, rt)?;
+        let rte = rt_fetch(varno, rt)?.cast::<c_void>();
         let rk = read::rte_kind(rte) as i32;
         if rk == layout.rte_join {
             *all |= vatt <= 0 || lvl > 0;
             if !*all {
-                let jvars = read::rte_joinaliasvars(rte);
+                let jvars = read::rte_joinaliasvars(rte).cast::<c_void>();
                 let target = list_nth(jvars, i32::from(vatt) - 1)?;
                 crate::plan::cte::tree_walk::deep_walk_with(
-                    target,
+                    crate::plan::join::pg::u64_p(target),
                     None,
                     TAG_VAR,
                     true,
@@ -265,23 +296,23 @@ fn cte_read_visit(
     })
 }
 
-fn cte_rte_walk(n: u64, depth: &mut u32, pairs: &mut u64) -> Result<bool, SiftError> {
+fn cte_rte_walk(n: u64, depth: &mut u32, pairs: &mut *mut c_void) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
-    if crate::plan::host::rewrite::throwing::is_const_list(n) {
+    if throwing::is_const_list(n as usize as *mut c_void) {
         return Ok(false);
     }
-    let t = tag_of(n);
+    let t = tag_of(n as usize as *mut c_void);
     if t == TAG_RTE {
-        if read::rte_kind(n) == 6 {
+        if read::rte_kind(n as usize as *mut c_void) == 6 {
             *pairs = lappend(*pairs, n)?;
             *pairs = lappend(*pairs, u64::from(*depth))?;
         }
         return Ok(false);
     }
     if t != TAG_QUERY {
-        for k in expr_kids(n, false)? {
+        for k in expr_kids(n as usize as *mut c_void, false)? {
             if cte_rte_walk(k, depth, pairs)? {
                 return Ok(true);
             }
@@ -290,7 +321,7 @@ fn cte_rte_walk(n: u64, depth: &mut u32, pairs: &mut u64) -> Result<bool, SiftEr
     }
     *depth += 1;
     let mut r = false;
-    for k in query_kids(n, false, QTW_EXAMINE_RTES_BEFORE)? {
+    for k in query_kids(n as usize as *mut c_void, false, QTW_EXAMINE_RTES_BEFORE)? {
         if cte_rte_walk(k, depth, pairs)? {
             r = true;
             break;
@@ -311,41 +342,39 @@ fn check_constraint_rs(
     opf: &mut u32,
     coll: &mut u32,
 ) -> Result<bool, SiftError> {
-    if !is_fk && !crate::ile::unique_key::att_not_null_impl(relid, i32::from(att))? {
+    if !is_fk && !unique_key::att_not_null_impl(relid, i32::from(att))? {
         return Ok(false);
     }
     if is_fk {
-        let at = pg_try(78, &[u64::from(relid), i64::from(att) as u64, 0, 0, 1])?[0] as u32;
-        let strat = pg_try(72, &[u64::from(eqop), u64::from(*opf), 0])?[0] as i32;
-        let eq_img = crate::ile::safety_pred::type_equal_image_impl(at, *coll)?;
+        let at = catalog::attribute_type(u64::from(relid), i64::from(att) as u64)?.0 as u32;
+        let strat = catalog::operator_strategy(u64::from(eqop), u64::from(*opf), 0)?.0 as i32;
+        let eq_img = safety_pred::type_equal_image_impl(at, *coll)?;
         if strat != BTEQUAL_STRATEGY_NUMBER || !eq_img {
             return Ok(false);
         }
-        if pg_try(78, &[0, 0, u64::from(at), 0, 1])?[1] != 0 {
-            let c1 = pg_try(80, &[u64::from(relid), i64::from(att) as u64])?[2] as u32;
-            let c2 = pg_try(80, &[u64::from(confrel), i64::from(confatt) as u64])?[2] as u32;
-            let det = pg_try(78, &[0, 0, 0, u64::from(c2), 1])?[2] != 0;
+        if catalog::type_collatable(u64::from(at))? != 0 {
+            let c1 = catalog::attribute_layout(u64::from(relid), i64::from(att) as u64)?.2 as u32;
+            let c2 =
+                catalog::attribute_layout(u64::from(confrel), i64::from(confatt) as u64)?.2 as u32;
+            let det = catalog::deterministic(u64::from(c2))? != 0;
             if c1 != c2 || c2 != *coll || !det || (eqcoll != 0 && eqcoll != c2) {
                 return Ok(false);
             }
         }
     }
-    let o = pg_try(
-        85,
-        &[
-            u64::from(is_fk),
-            u64::from(relid),
-            i64::from(att) as u64,
-            u64::from(confrel),
-            i64::from(confatt) as u64,
-            u64::from(eqop),
-            u64::from(*opf),
-            u64::from(*coll),
-        ],
+    let o = catalog::constraint_info(
+        u64::from(is_fk),
+        u64::from(relid),
+        i64::from(att) as u64,
+        u64::from(confrel),
+        i64::from(confatt) as u64,
+        u64::from(eqop),
+        u64::from(*opf),
+        u64::from(*coll),
     )?;
-    *opf = o[1] as u32;
-    *coll = o[2] as u32;
-    Ok(o[0] != 0)
+    *opf = o.1 as u32;
+    *coll = o.2 as u32;
+    Ok(o.0 != 0)
 }
 
 fn pk_ext_dispatch(
@@ -362,16 +391,26 @@ fn pk_ext_dispatch(
         let mut out = [0u64; 4];
         match op {
             400 => {
-                let scope = QueryLevel::new(a, None);
+                let scope = QueryLevel::new(a as usize as *mut c_void, None);
                 let mut attno = 0i16;
                 let mut ok = true;
                 let gep = group_exprs_ptr(a as *const sift_pg_sys::Query);
-                let ge = if !gep.is_null() { *gep as u64 } else { 0 };
-                if ge != 0 && col_use_walk(ge, &scope, b as u32, &mut attno, &mut ok)? {
+                let ge = if !gep.is_null() {
+                    (*gep).cast::<c_void>()
+                } else {
+                    ptr::null_mut::<c_void>()
+                };
+                if !ge.is_null() && col_use_walk(ge, &scope, b as u32, &mut attno, &mut ok)? {
                     ok = false;
                 } else {
-                    for k in query_kids(a, false, QTW_IGNORE_JOINALIASES)? {
-                        if col_use_walk(k, &scope, b as u32, &mut attno, &mut ok)? {
+                    for k in query_kids(a as usize as *mut c_void, false, QTW_IGNORE_JOINALIASES)? {
+                        if col_use_walk(
+                            k as usize as *mut c_void,
+                            &scope,
+                            b as u32,
+                            &mut attno,
+                            &mut ok,
+                        )? {
                             break;
                         }
                     }
@@ -380,13 +419,13 @@ fn pk_ext_dispatch(
                 out[1] = u64::from(attno as u16);
             }
             401 => {
-                let r0 = nodes::rte(a);
+                let r0 = nodes::rte(a as usize as *mut c_void);
                 let ts_null = ((r0[0] >> 20) & 1) == 0;
                 let rk = ((r0[0] >> 8) & 0xFF) as u8;
                 let inh = ((r0[0] >> 16) & 1) != 0;
                 let relid = r0[1] as u32;
                 let has_sub = if inh {
-                    pg_try(78, &[u64::from(relid), 0, 0, 0, 1])?[3] != 0
+                    catalog::attribute_type(u64::from(relid), 0)?.1 != 0
                 } else {
                     false
                 };
@@ -394,7 +433,7 @@ fn pk_ext_dispatch(
                     && if c == 0 {
                         rk == RELKIND_RELATION
                             && !(inh && has_sub)
-                            && !crate::ile::safety::relid_has_rls_impl(relid)?
+                            && !safety::relid_has_rls_impl(relid)?
                     } else {
                         (rk == RELKIND_RELATION || rk == RELKIND_PARTITIONED_TABLE)
                             && !(rk == RELKIND_RELATION && inh && has_sub)
@@ -403,10 +442,10 @@ fn pk_ext_dispatch(
                 out[1] = u64::from(relid);
             }
             402 => {
-                let eo = nodes::operator(a);
-                let l = list_nth(eo[3], 0)?;
-                let r = list_nth(eo[3], 1)?;
-                let strict = pg_try(70, &[eo[0]])?[1] != 0;
+                let eo = nodes::operator(a as usize as *mut c_void);
+                let l = list_nth(eo[3] as usize as *mut c_void, 0)?.cast::<c_void>();
+                let r = list_nth(eo[3] as usize as *mut c_void, 1)?.cast::<c_void>();
+                let strict = catalog::operator_info(eo[0])?[1] != 0;
                 out[0] = u64::from(
                     strict
                         && read::var_type(l) == read::var_type(r)
@@ -435,16 +474,13 @@ fn pk_ext_dispatch(
                     &mut opf,
                     &mut coll,
                 )?;
-                let nn = ok
-                    && crate::ile::unique_key::att_not_null_impl(
-                        a as u32,
-                        i32::from(in_u64[0] as i16),
-                    )?;
+                let nn =
+                    ok && unique_key::att_not_null_impl(a as u32, i32::from(in_u64[0] as i16))?;
                 out[0] = u64::from(ok);
                 out[1] = u64::from(nn);
             }
             405 => {
-                let (mut nl, mut nq) = (0u64, 0u64);
+                let (mut nl, mut nq) = (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>());
                 let nb = b as usize;
                 for i in 0..nb {
                     nl = lappend(nl, in_u64[i])?;
@@ -452,28 +488,35 @@ fn pk_ext_dispatch(
                 for i in 0..c as usize {
                     nq = lappend(nq, in_u64[nb + i])?;
                 }
-                set::from_items(a, nl);
-                set::from_quals(a, if nq != 0 { make_ands_explicit(nq)? } else { 0 });
+                set::from_items(a as usize as *mut c_void, nl);
+                set::from_quals(
+                    a as usize as *mut c_void,
+                    if !nq.is_null() {
+                        make_ands_explicit(nq)?
+                    } else {
+                        0
+                    },
+                );
             }
             406 => {
                 if c == 0 {
-                    set::join_args(a, b, in_u64[0]);
+                    set::join_args(a as usize as *mut c_void, b, in_u64[0]);
                 } else if c == 1 {
-                    let mut rem = 0u64;
+                    let mut rem = ptr::null_mut::<c_void>();
                     for &x in in_u64 {
                         rem = lappend(rem, x)?;
                     }
                     set::join_quals(
-                        a,
-                        if rem != 0 {
+                        a as usize as *mut c_void,
+                        if !rem.is_null() {
                             make_ands_explicit(rem)?
                         } else {
                             0
                         },
                     );
                 } else {
-                    let rarg = read::join_right(a);
-                    set::join_args(a, b, rarg);
+                    let rarg = read::join_right(a as usize as *mut c_void);
+                    set::join_args(a as usize as *mut c_void, b, (rarg) as usize as u64);
                 }
             }
             407 => {
@@ -481,47 +524,57 @@ fn pk_ext_dispatch(
                     in_u64[0] as u32,
                     in_u64[1] as i16,
                     in_u64[2] as u32,
-                    in_u64[3],
+                    in_u64[3] as usize as *mut c_void,
                 );
-                set::jointree(a, b);
+                set::jointree(a as usize as *mut c_void, b as usize as *mut c_void);
                 let flags = QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES;
                 let mut depth = 0i32;
-                let mut kids = query_kids(a, true, flags)?;
+                let mut kids = query_kids(a as usize as *mut c_void, true, flags)?;
                 for k in kids.remaining() {
                     *k = replace_var_mut(*k, a, e_rti, cjrti, e_att, av, &mut depth)?;
                 }
-                let _ = query_replace_kids(a, kids.remaining(), flags)?;
-                for &rte in crate::plan::cte::leaf::p_list_slice(read::query_rtable(a)) {
-                    if read::rte_kind(rte) == 3 {
-                        let jv = nodes::rte_join(rte)[0];
+                let _ = query_replace_kids(a as usize as *mut c_void, kids.remaining(), flags)?;
+                for &rte in leaf::p_list_slice(
+                    read::query_rtable(a as usize as *mut c_void).cast::<c_void>(),
+                ) {
+                    if read::rte_kind(rte as usize as *mut c_void) == 3 {
+                        let jv = nodes::rte_join(rte as usize as *mut c_void)[0];
                         if jv != 0 {
                             let njv = replace_var_mut(jv, a, e_rti, cjrti, e_att, av, &mut depth)?;
-                            set::join_alias_vars(rte, njv, u64::MAX);
+                            set::join_alias_vars(rte as usize as *mut c_void, njv, u64::MAX);
                         }
                     }
                 }
                 let gep = group_exprs_ptr(a as *const sift_pg_sys::Query);
                 if !gep.is_null() {
-                    let ge = *gep as u64;
-                    if ge != 0 {
-                        let nge = replace_var_mut(ge, a, e_rti, cjrti, e_att, av, &mut depth)?;
-                        *gep = nge as *mut sift_pg_sys::List;
+                    let ge = (*gep).cast::<c_void>();
+                    if !ge.is_null() {
+                        let nge = replace_var_mut(
+                            (ge) as usize as u64,
+                            a,
+                            e_rti,
+                            cjrti,
+                            e_att,
+                            av,
+                            &mut depth,
+                        )? as usize as *mut c_void;
+                        *gep = nge.cast();
                     }
                 }
                 if c != 0 {
                     let nt = make_null_test(copy_object(av)?, true, -1)?;
-                    let jt = read::query_jointree(a);
+                    let jt = read::query_jointree(a as usize as *mut c_void);
                     let q0 = read::from_quals(jt);
                     let nq = make_ands_explicit(lappend(make_ands_implicit(q0)?, nt)?)?;
-                    set::query_quals(a, nq);
+                    set::query_quals(a as usize as *mut c_void, nq);
                 }
             }
             408 => {
-                let name = nodes::cte(b)[0];
-                let (mut read, mut all) = (0u64, false);
-                cte_read_query(a, name, None, &mut read, &mut all)?;
+                let name = nodes::cte(b)[0] as usize as *mut c_void;
+                let (mut read, mut all) = (ptr::null_mut::<c_void>(), false);
+                cte_read_query(a as usize as *mut c_void, name, None, &mut read, &mut all)?;
                 out[0] = u64::from(all);
-                out[1] = read;
+                out[1] = (read) as usize as u64;
             }
             409 => {
                 let ct = nodes::cte(a);
@@ -534,17 +587,17 @@ fn pk_ext_dispatch(
             }
             410 => {
                 let mut depth = b as u32;
-                let mut pairs = 0u64;
+                let mut pairs = ptr::null_mut::<c_void>();
                 let _ = cte_rte_walk(a, &mut depth, &mut pairs)?;
-                out[0] = pairs;
+                out[0] = u64_p(pairs);
             }
             411 => {
-                let expr = read::tle_expr(a);
+                let expr = (read::tle_expr(a as usize as *mut c_void)).cast::<c_void>();
                 if c == 0 {
-                    out[0] = u64::from(pg_try(55, &[expr, 6, 0])?[0] == 0);
+                    out[0] = u64::from(throwing::returns_set(expr)? == 0);
                 } else {
                     let (et, etm, ec) = expr_type_mod_coll(expr)?;
-                    set::target_expr(a, make_null_const(et, etm, ec)?);
+                    set::target_expr(a as usize as *mut c_void, make_null_const(et, etm, ec)?);
                 }
             }
             _ => {}
@@ -554,13 +607,13 @@ fn pk_ext_dispatch(
 }
 
 pub unsafe extern "C" fn sift_agg_pk_strip(q: *mut c_void) -> bool {
-    if q.is_null() || (nodes::query(p2u(q))[0] & 1) == 0 {
+    if q.is_null() || (nodes::query(q)[0] & 1) == 0 {
         return false;
     }
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            PlanRestHost::run_query_entry(6, &pk_ext_dispatch, p2u(q))
+            PlanRestHost::run_query_entry(6, &pk_ext_dispatch, q)
         })
     }
 }

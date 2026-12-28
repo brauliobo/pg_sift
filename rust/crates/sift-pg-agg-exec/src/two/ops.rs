@@ -1,5 +1,6 @@
 use crate::abi::externs::{sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_refuse};
 use crate::abi::pg_leaves::c_try;
+use crate::abi::pg_leaves::{fast_tag, opaque};
 pub(super) use crate::abi::pg_sys::get_commutator;
 use crate::abi::pg_sys::{
     ExecDropSingleTupleTableSlot, get_opcode, lappend_int, list_member,
@@ -337,16 +338,16 @@ pub(super) unsafe fn inspect_path(
         let mut group_path: *mut c_void = Default::default();
         let mut inner_spec: *mut c_void = Default::default();
         let arm_kind: u64;
-        use crate::abi::pg_leaves::{fast, list_nth_ptr, node_fields, p_u64, u64_p};
+        use crate::abi::pg_leaves::{list_nth_ptr, node_fields, u64_p};
         use crate::host::{sift_agg_group_methods, sift_agg_spec_unpack};
         let mut p = arm_path;
-        if !p.is_null() && fast(10, p_u64(p), 0, 0) == 16 {
+        if !p.is_null() && fast_tag(opaque(p)) == 16 {
             p = u64_p(node_fields(16, p)?[3]);
         }
-        if !p.is_null() && fast(10, p_u64(p), 0, 0) == 17 {
+        if !p.is_null() && fast_tag(opaque(p)) == 17 {
             p = u64_p(node_fields(16, p)?[3]);
         }
-        let is_cp = !p.is_null() && fast(10, p_u64(p), 0, 0) == 15;
+        let is_cp = !p.is_null() && fast_tag(opaque(p)) == 15;
         let (methods, cpriv) = if is_cp {
             let f = node_fields(16, p)?;
             (u64_p::<c_void>(f[3]), u64_p::<c_void>(f[5]))
@@ -416,16 +417,14 @@ pub(super) unsafe fn inspect_path(
     }
 }
 pub(super) fn scope_cost(spec: &CSiftAggSpec, rows: f64) -> Result<(f64, f64, u32), SiftError> {
-    {
-        let ops = preagg_ops(spec)?;
-        let share = preagg_share(spec, ops)?;
-        let (cost, oid) = if share > 0.0 {
-            read_cost(spec, ops, rows, share)?
-        } else {
-            (0.0, 0)
-        };
-        Ok((share, cost, oid))
-    }
+    let ops = preagg_ops(spec)?;
+    let share = preagg_share(spec, ops)?;
+    let (cost, oid) = if share > 0.0 {
+        read_cost(spec, ops, rows, share)?
+    } else {
+        (0.0, 0)
+    };
+    Ok((share, cost, oid))
 }
 pub(super) unsafe fn stored_share(spec: &CSiftAggSpec) -> Result<(f64, f64), SiftError> {
     unsafe {

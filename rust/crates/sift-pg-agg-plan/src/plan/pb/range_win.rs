@@ -19,10 +19,13 @@ use crate::plan::consts::{
     RTE_RELATION_WORD as RTE_RELATION,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_WINDOWFUNC};
+use crate::plan::host::exec::bridge;
 use crate::plan::host::pg;
+use crate::plan::join::pg::u64_p;
 use crate::plan::scope::pg_leaf::PgOnlyHost;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::PgNode;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use sift_abi::pg::{
@@ -32,6 +35,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
+use sift_pg_agg_exec::win::stream_abi;
 use sift_vec::scope_plan::rewrite_keyrels::{ScopeKeys, ScopeRewrite, run_scope_rewrite};
 use std::collections::HashSet;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
@@ -278,8 +282,8 @@ fn win_clause_prefix_of(pref: *const c_void, full: *const c_void) -> Result<bool
     Ok(true)
 }
 pub(super) fn win_compat_order_rs(
-    wcs: *const sift_abi::PgList,
-    target_exprs: *const sift_abi::PgList,
+    wcs: *const PgList,
+    target_exprs: *const PgList,
     best_out: *mut *const c_void,
 ) -> Result<bool, SiftError> {
     let n = list_len(wcs.cast());
@@ -431,10 +435,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
                 ));
             }
             let [keys, dimensions, intervals, joins, groups] =
-                crate::plan::host::exec::bridge::allocate_groups(
-                    s.cast(),
-                    ec.as_ptr().cast_mut().cast(),
-                )?;
+                bridge::allocate_groups(s.cast(), ec.as_ptr().cast_mut().cast())?;
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
                 ev.len() as c_int,
@@ -454,10 +455,8 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
                 sq.execute()?;
             }
         }
-        let [columns, strategies, calls] = crate::plan::host::exec::bridge::allocate_columns(
-            s.cast(),
-            counts.as_ptr().cast_mut().cast(),
-        )?;
+        let [columns, strategies, calls] =
+            bridge::allocate_columns(s.cast(), counts.as_ptr().cast_mut().cast())?;
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
             v.len() as c_int,
@@ -577,7 +576,7 @@ impl ScopeRewrite for PgOnlyHost {
             target: target as *mut _,
         };
         request.execute()?;
-        Ok(request.scan as u64)
+        Ok(u64_p(request.scan))
     }
     fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, SiftError> {
         let mut request = backend::win_scope::range_win::WindowExpr {
@@ -585,7 +584,7 @@ impl ScopeRewrite for PgOnlyHost {
             expression: var as *mut _,
         };
         request.execute()?;
-        Ok(request.inner as u64)
+        Ok(u64_p(request.inner))
     }
     fn set_quals(&self, jointree: u64, quals: u64) {
         query::node_fields::set_quals(jointree as *mut _, quals as *mut _);
@@ -607,11 +606,11 @@ pub(super) fn win_datum_rs(
         use sift_pg_agg_exec::consts::SWIN_MAX;
         use sift_pg_agg_exec::consts::SWIN_MIN;
         use sift_pg_agg_exec::consts::SWIN_SUM;
-        use sift_pg_agg_exec::win::stream_abi::SWIN_CUME_DIST;
-        use sift_pg_agg_exec::win::stream_abi::SWIN_LAST_VALUE;
-        use sift_pg_agg_exec::win::stream_abi::SWIN_NTH_VALUE;
-        use sift_pg_agg_exec::win::stream_abi::SWIN_NTILE;
-        use sift_pg_agg_exec::win::stream_abi::SWIN_PERCENT_RANK;
+        use stream_abi::SWIN_CUME_DIST;
+        use stream_abi::SWIN_LAST_VALUE;
+        use stream_abi::SWIN_NTH_VALUE;
+        use stream_abi::SWIN_NTILE;
+        use stream_abi::SWIN_PERCENT_RANK;
         match fs.kind {
             SWIN_NTILE => Ok((v.as_i64() as i32) as u32 as u64),
             SWIN_PERCENT_RANK | SWIN_CUME_DIST => Ok(v.raw[0]),

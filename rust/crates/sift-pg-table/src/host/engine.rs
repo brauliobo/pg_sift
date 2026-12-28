@@ -1,5 +1,7 @@
 use core::ffi::{c_char, c_void};
 use sift_abi::ffi::CItemPointerData;
+use sift_pg_base::abi::sift_types;
+use sift_pg_core::sys::runtime::quarantine;
 host_table! {
 engine EngineHost;
 rs_unsafe fn isolation_uses_xact_snapshot() -> bool;
@@ -23,10 +25,10 @@ rs_safe fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), sift_
 rs_unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void;
 rs_unsafe fn quar_host_view(
     q_raw: *mut c_void,
-    view_out: *mut sift_pg_core::sys::runtime::quarantine::CQuarShmView,
+    view_out: *mut quarantine::CQuarShmView,
 );
 rs_unsafe fn sift_col_wbuf_lookup_ok(
-    def: *const sift_pg_base::abi::sift_types::SiftColDef,
+    def: *const sift_types::SiftColDef,
     p: *const c_void,
 ) -> bool;
 rs_unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *mut c_void;

@@ -3,10 +3,12 @@ use crate::abi::par::{
     SIFT_MIN_RADIX_PARTS, SIFT_PAR_SHM_ALIGN, SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_MAX_WORKERS,
     SIFT_RADIX_NO_CHUNK,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     BarrierArriveAndWait, MyProc, SharedFileSetAttach, SharedFileSetDeleteAll, SharedFileSetInit,
-    c_try, fast, invariant_check, p_u64, palloc, par_worker_num, pwt_pg_entry, shm_mq_attach,
-    shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender, sift_radix_parts, u64_p,
+    c_try, fast_lock_init, fast_worker, fast_workers, invariant_check, palloc, par_worker_num,
+    pwt_pg_entry, shm_mq_attach, shm_mq_create, shm_mq_set_receiver, shm_mq_set_sender,
+    sift_radix_parts, u64_p,
 };
 use crate::host::sift_morsel_init;
 use crate::host::sift_morsel_size;
@@ -126,7 +128,7 @@ unsafe fn coord_init(
         let np = c.n_participants;
         c_try(|| sift_morsel_init(mq.cast(), 1, &raw const one, np))?;
         for p in 0..(n_parts as usize) {
-            fast(3, 0, p_u64(&raw mut c.parts[p].rollover), 0);
+            fast_lock_init(opaque(&raw mut c.parts[p].rollover));
             c.parts[p].head.store(0, Ordering::Relaxed);
             c.parts[p].est_rows.store(0, Ordering::Relaxed);
             c.parts[p].spilled.store(0, Ordering::Relaxed);
@@ -247,13 +249,13 @@ pub unsafe extern "C" fn sift_par_leader_queues(
     unsafe {
         pwt_pg_entry(|| {
             let mut info = [0u64; 4];
-            fast(22, p_u64(pcxt), p_u64(info.as_mut_ptr()), 0);
+            fast_workers(opaque(pcxt), opaque(info.as_mut_ptr()));
             let launched = info[1] as i32;
             let h = palloc(size_of::<*mut c_void>() * (launched.max(1) as usize))?
                 .cast::<*mut c_void>();
             for w in 0..launched {
                 let q = queue_at(c, w);
-                let bgwh: *mut c_void = u64_p(fast(23, p_u64(pcxt), w as u64, 0));
+                let bgwh: *mut c_void = u64_p(fast_worker(opaque(pcxt), w as u64));
                 *h.add(w as usize) = c_try(|| shm_mq_attach(q, seg, bgwh))?;
             }
             Ok(h)

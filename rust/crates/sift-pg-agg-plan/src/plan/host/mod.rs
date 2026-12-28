@@ -3,6 +3,7 @@ pub mod cte;
 pub mod exec;
 pub mod externs;
 pub mod fields;
+#[macro_use]
 pub mod inlines;
 pub(crate) mod inspect;
 pub(crate) mod invoke;

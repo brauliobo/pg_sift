@@ -2,9 +2,10 @@ use crate::abi::par::{
     CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftMorsel, PG_DEBUG1, PG_LOG,
     SAGG_P_ROWS,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, check_interrupts, dsm_find_mapping, elog_str, fast, invariant_check, is_parallel_worker,
-    mcxt_switch, my_proc_pid, p_u64, phase_visit, pwt_pg_entry, sift_agg_par_dsm_init,
+    c_try, check_interrupts, dsm_find_mapping, elog_str, fast_workers, invariant_check,
+    is_parallel_worker, mcxt_switch, my_proc_pid, phase_visit, pwt_pg_entry, sift_agg_par_dsm_init,
     sift_agg_par_dsm_reinit, sift_par_budget_close, sift_par_budget_join, sift_par_budget_leave,
     test_phase_gate, u64_p,
 };
@@ -52,7 +53,7 @@ pub unsafe fn sift_agg_par_node_initialize(
         pwt_pg_entry(|| {
             let gr = granules_of(pn);
             let mut pinfo = [0u64; 4];
-            fast(22, p_u64(pcxt), p_u64(pinfo.as_mut_ptr()), 0);
+            fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
             let seg: *mut c_void = u64_p(pinfo[2]);
             let sh = &raw const (*pn).shape;
             let h = c_try(|| sift_agg_par_dsm_init(chunk, seg, sh, gr.as_ptr()))?;
@@ -174,7 +175,7 @@ unsafe fn par_launched_inner(
             return Ok(());
         }
         let mut pinfo = [0u64; 4];
-        fast(22, p_u64(o.launch), p_u64(pinfo.as_mut_ptr()), 0);
+        fast_workers(opaque(o.launch), opaque(pinfo.as_mut_ptr()));
         let c = (pinfo[1] as u32) + 1;
         let fx = (*b).reserved_bytes.load(Ordering::Relaxed) as usize;
         let ok = c_try(|| sift_par_budget_close(b.cast(), c))?;

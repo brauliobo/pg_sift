@@ -3,12 +3,14 @@ use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::expr::lower::sift_agg_cmp_op_of;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::explain::cstr_owned;
+use crate::plan::node::snapshot;
 use crate::plan::node::{
     SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_lappend, pg_list_len,
     pg_list_make2, pg_list_nth, rs_out, rs_void,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use core::slice;
 use sift_agg_vexpr::agg_root::{
     BoundSlot, agg_bound_merge, agg_range_is_empty, coalesce_fallback_rejects,
 };
@@ -111,14 +113,14 @@ struct BoundCtx {
     input: *mut c_void,
 }
 fn unwrap_rinfo(n: *const c_void) -> Result<*const c_void, SiftError> {
-    let a = crate::plan::node::snapshot::expression(n.cast_mut())?;
+    let a = snapshot::expression(n.cast_mut())?;
     Ok(a.clause)
 }
 fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<i64>, SiftError> {
     let tag = pg_fields::tag(e as *const _);
     let (d, isnull, t) = if tag == 2 {
         let pk = pg_fields::const_info(e as *const _);
-        let ca = crate::plan::node::snapshot::expression(e.cast_mut())?;
+        let ca = snapshot::expression(e.cast_mut())?;
         (
             ca.value as usize,
             (pk >> 32) != 0,
@@ -221,7 +223,7 @@ fn bound_of_op(
     n: &mut i32,
 ) -> Result<(), SiftError> {
     let opno = (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32;
-    let args = pg_fields::op_args(op as *const _) as usize as *const c_void;
+    let args = pg_fields::op_args(op as *const _).cast::<c_void>();
     if pg_list_len(args.cast())? != 2 {
         return Ok(());
     }
@@ -346,7 +348,7 @@ fn bounds_of_res(
         if bop == 2 && pg_list_len(args.cast())? == 1 {
             let de = pg_list_nth(args.cast(), 0)?;
             if pg_fields::tag(de as *const _) == 28 {
-                let dargs = pg_fields::op_args(de as *const _) as usize as *const c_void;
+                let dargs = pg_fields::op_args(de as *const _).cast::<c_void>();
                 let dopno = (pg_fields::operator(de as *const _) & 0xffff_ffff) as u32;
                 if pg_list_len(dargs.cast())? == 2 {
                     if let (Some(name), PG_CATALOG_NAMESPACE) = op_name_and_ns(dopno)? {
@@ -384,7 +386,7 @@ pub unsafe extern "C" fn sift_agg_bounds_of(
                 params,
                 input,
             };
-            let bslice = core::slice::from_raw_parts_mut(bound, SIFT_AGG_MAX_BOUNDS);
+            let bslice = slice::from_raw_parts_mut(bound, SIFT_AGG_MAX_BOUNDS);
             let nref = &mut *n;
             bounds_of_res(&c, clause, bslice, nref)
         });

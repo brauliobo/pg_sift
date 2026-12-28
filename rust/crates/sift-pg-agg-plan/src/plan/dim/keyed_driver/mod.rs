@@ -163,30 +163,6 @@ pub struct CDkArgs {
     pub pkey: CShmKeyedProbeKey,
     pub pval: CShmKeyedProbeVal,
 }
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum DimKeyedOp {
-    ShmFind = 1,
-    Readable = 2,
-    Stamp = 3,
-    ShmUpsert = 4,
-    ShmLookup = 5,
-    ShmInsert = 6,
-    ShmNoteBytes = 7,
-    LocalProbeFind = 8,
-    LocalProbeKeep = 9,
-    ExtractKey = 10,
-    StoreHit = 11,
-    RunInner = 12,
-    PublishGuards = 13,
-    CloseFallback = 14,
-    HashKey = 15,
-    SetupShmLocal = 16,
-    NextStart = 17,
-    NextOuter = 18,
-    NextFinish = 19,
-    FallbackOpen = 20,
-}
 pub unsafe fn keyed_local_drop(p: *mut c_void) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p.cast::<KeyedLocalCache>()) });

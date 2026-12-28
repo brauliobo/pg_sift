@@ -1,465 +1,802 @@
 use super::*;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{host_op, pack};
+use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
+use core::ffi::c_void;
+use core::ptr;
 fn star_join_parts() -> u64 {
-    crate::plan::host::snapshot::store_settings().block_limits >> 32
+    snapshot::store_settings().block_limits >> 32
 }
-pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
-    let [sub, i1, ..] = io.i;
-    let [a0, a1, a2, a3, a4, _] = io.a;
-    let mut ap = SiftApArgs::default();
-    match sub {
-        0 => scan_state(io, 0),
-        1 => {
-            let pl = field_pointer(u2p(a0), FD_PLANSTATE_PLAN);
-            match i1 {
-                2 => {
-                    let rd = fd_get(u2p(a0), FD_INDEXSCANSTATE_ISS_RELATIONDESC);
-                    let [iob, iqo, qual, idx] = fd_batch(pl, INDEX_QUALS_FIELDS);
-                    if rd == 0 || iob != 0 {
-                        return Ok(0);
-                    }
-                    io.out[1..4].copy_from_slice(&[iqo, qual, idx]);
-                    Ok(rd)
-                }
-                3 => {
-                    let [bmo, qual] =
-                        fd_batch(pl, [FD_BITMAPHEAPSCAN_BITMAPQUALORIG, FD_PLAN_QUAL]);
-                    io.out[1..3].copy_from_slice(&[bmo, qual]);
-                    Ok(fd_get(u2p(a0), FD_PLANSTATE_LEFTTREE))
-                }
-                4 => {
-                    let rd = fd_get(u2p(a0), FD_INDEXONLYSCANSTATE_IOSS_RELATIONDESC);
-                    let [iob, itl, iq, rq] = fd_batch(pl, INDEX_ONLY_QUALS_FIELDS);
-                    if rd == 0 || iob != 0 {
-                        return Ok(0);
-                    }
-                    io.out[1..4].copy_from_slice(&[itl, iq, rq]);
-                    Ok(rd)
-                }
-                _ => Ok(fd_get(pl, FD_PLAN_QUAL)),
-            }
-        }
-        2 => {
-            pack!(ap, p = [u2p(a0)], i = [1]);
-            let r = op_e(operations::star_exec, 2, ap)?;
-            io.out[1..3].copy_from_slice(&[p2u(r.p[0]), r.u[1]]);
-            Ok(r.u[0])
-        }
-        3 => {
-            let tuple_attr = inspect::tuple_attr(u2p(a1), i1 - 1);
-            let v = pg::make_var(
-                1,
-                i1,
-                tuple_attr.ty,
-                tuple_attr.typmod as i64,
-                tuple_attr.collation,
-                0,
-            )?;
-            invoke::call!(sift_agg_input_add_value, int_ptr_ptr, a0, p2u(v))
-        }
-        4 => match i1 {
-            0 => {
-                let ops =
-                    invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, a0, u64::from(a1 != 0))?;
-                if ops == 0 {
-                    return Ok(0);
-                }
-                let nm = fd_get(u2p(ops), FD_SIFTSTOREOPS_NAME);
-                io.out[1] = u64::from(
-                    nm != 0 && unsafe { CStr::from_ptr(u2p(nm).cast()) }.to_bytes() == b"f1",
-                );
-                Ok(1)
-            }
-            1 => {
-                let ap = pg::index_open(a0, 1)?;
-                let ix = ap;
-                let mut r2 = SiftApArgs::default();
-                r2.p[0] = ix;
-                r2.i[0] = 2;
-                let r = op_e(operations::star_exec, 2, r2)?;
-                io.out[1] = r.u[2];
-                Ok(p2u(ix))
-            }
-            2 => invoke::call!(sift_agg_input_init_rel, void_ptr_ptr, a2, a3).map(|_| 0),
-            3 => invoke::call!(sift_agg_input_init_table, void_ptr_ptr, a2, a3).map(|_| 0),
-            4 => {
-                pg::index_close(u2p(a2), 1)?;
-                Ok(0)
-            }
-            _ => {
-                pg::table_close(u2p(a2), 1)?;
-                Ok(0)
-            }
-        },
-        5 => {
-            let opened = if a1 != 0 {
-                pg::table_open(a0, 1)?
-            } else {
-                pg::index_open(a0, 1)?
+pub fn index_open(a0: u64) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let mut out = [ptr::null_mut::<c_void>(); 4];
+
+    out[0] = {
+        let ap = pg::index_open(a0, 1)?;
+        let ix = ap;
+        let mut r2 = SiftApArgs::default();
+        r2.p[0] = ix;
+        r2.i[0] = 2;
+        let r = op_e(operations::star_exec, 2, r2)?;
+        out[1] = r.u[2] as usize as *mut c_void;
+        ix
+    };
+    Ok((out[0], out[1]))
+}
+pub fn index_close(a2: *mut c_void) -> Result<(), SiftError> {
+    pg::index_close(a2, 1)?;
+    Ok(())
+}
+pub fn relation_info(a0: *mut c_void) -> Result<u64, SiftError> {
+    let relation_info = inspect::relation_info(a0);
+    Ok(relation_info.oid)
+}
+pub fn relation_indexes(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let ap = pg::relation_indexes(a0)?;
+    Ok(ap)
+}
+pub fn index_oid_at(a0: *mut c_void, i1: i64) -> Result<u64, SiftError> {
+    Ok(crate::plan::host::client::list_oid(a0.cast(), i1))
+}
+pub fn store_ops_for_oid(a0: u64, a1: u64) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+
+    out[0] = {
+        let ops = invoke::ptr_u32_bool(
+            sift_store_ops_for_oid as *mut c_void,
+            a0,
+            u64::from(a1 != 0),
+        )?;
+        if ops.is_null() {
+            return {
+                out[0] = 0;
+                Ok((out[0], out[1]))
             };
-            let r = opened;
-            let snap = fd_get(u2p(a2), FD_ESTATE_ES_SNAPSHOT);
-            invoke::call!(
-                sift_agg_source_enter,
-                void_ptr_bool_ptr,
-                p2u(r),
-                u64::from(a1 != 0),
-                snap
-            )?;
-            io.out[1] = invoke::call!(sift_agg_rel_open, ptr_ptr_ptr_ptr_bool, a2, a3, a4, 0)?;
-            Ok(p2u(r))
         }
-        6 => {
-            let atts = pg::ast_varattnos(u2p(a0), a1)?;
-            Ok(p2u(if a2 != 0 {
-                pg::bms_add_members(u2p(a2), atts)?
-            } else {
-                atts
-            }))
-        }
-        7 => {
-            let ap = pg::index_predicate(u2p(a0))?;
-            Ok(p2u(ap))
-        }
-        8 => {
-            let ap = pg::relation_indexes(u2p(a0))?;
-            Ok(p2u(ap))
-        }
-        9 => Ok(crate::plan::host::client::list_oid(u2p(a0).cast(), i1)),
-        10 => {
-            let relation_info = inspect::relation_info(u2p(a0));
-            Ok(relation_info.oid)
-        }
-        11 => invoke::call!(sift_agg_input_bind, void_ptr_ptr, a0, a1).map(|_| 0),
-        12 => {
-            host_op!(ap, join_exec, u = [14], p = [u2p(a0), u2p(a1)])?;
-            Ok(ap.u[0])
-        }
-        13 => {
-            host_op!(ap, join_exec, u = [15, a1, a2], p = [u2p(a0)], i = [1])?;
-            Ok(0)
-        }
-        14 => {
-            host_op!(ap, join_exec, u = [15], p = [u2p(a0)])?;
-            Ok(0)
-        }
-        15 => Ok(fd_get(u2p(a0), FD_PLANSTATE_STATE)),
-        16 => Ok(fd_get(u2p(a0), FD_ESTATE_ES_PARAM_LIST_INFO)),
-        17 => Ok(fd_get(
-            field_pointer(u2p(a0), FD_PLANSTATE_PLAN),
-            FD_INDEXONLYSCAN_INDEXID,
-        )),
-        _ => Ok(fd_get(u2p(a0), FD_ESTATE_ES_QUERY_CXT)),
-    }
+        let nm = fd_ptr(ops, FD_SIFTSTOREOPS_NAME);
+        out[1] =
+            u64::from(!nm.is_null() && unsafe { CStr::from_ptr(nm.cast()) }.to_bytes() == b"f1");
+        1
+    };
+    Ok((out[0], out[1]))
 }
-pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
-    let [sub, i1, ..] = io.i;
-    let [a0, a1, a2, a3, a4, a5] = io.a;
+pub fn estate_es_query_cxt(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(fd_ptr(a0, FD_ESTATE_ES_QUERY_CXT))
+}
+pub fn planstate_state(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(fd_ptr(a0, FD_PLANSTATE_STATE))
+}
+pub fn planstate_plan_fields(a0: *mut c_void) -> Result<u64, SiftError> {
+    let pl = field_pointer(a0, FD_PLANSTATE_PLAN);
+    Ok(fd_get(pl, FD_PLAN_QUAL))
+}
+pub fn index_predicate(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let ap = pg::index_predicate(a0)?;
+    Ok(ap)
+}
+pub fn bitmap_node_info(a0: *mut c_void) -> Result<(u64, u64, u64), SiftError> {
+    let mut out = [0u64; 4];
     let mut ap = SiftApArgs::default();
-    match sub {
-        0 => {
-            pack!(
-                ap,
-                p = [a0, a2, a3, a5].map(u2p),
-                u[1] = [a1, a4],
-                i = [4, i1]
-            );
-            Ok(op_e(operations::star_exec, 2, ap)?.u[0])
-        }
-        1 => {
-            if i1 == 0 {
-                let [context, slot, copy, scan] = lazy::first_row(u2p(a0), u2p(a1))?;
-                io.out[1..4].copy_from_slice(&[p2u(slot), p2u(copy), p2u(scan)]);
-                return Ok(p2u(context));
-            }
-            pack!(ap, p = [u2p(a0), u2p(a1)], i = [13, i1]);
-            let r = op_e(operations::star_exec, 3, ap)?;
-            if i1 == 1 {
-                Ok(r.u[0])
-            } else {
-                io.out[1] = p2u(r.p[0]);
-                Ok(0)
-            }
-        }
-        2 => match i1 {
-            0 => {
-                let [qcx, css] = fd_batch(u2p(a0), [FD_SIFTAGGSTARRUN_QCX, FD_SIFTAGGSTARRUN_CSS]);
-                let old = pg::switch(u2p(qcx));
-                let pl = field_pointer(u2p(css), FD_PLANSTATE_PLAN);
-                let es = fd_get(u2p(css), FD_PLANSTATE_STATE);
-                let cp = crate::plan::host::client::list_ptr(
-                    field_pointer(pl, FD_CUSTOMSCAN_CUSTOM_PLANS).cast(),
-                    a1 as i64,
-                );
-                let ap = pg::init_node(u2p(cp), u2p(es), 0)?;
-                let ps = ap;
-                let cps = field_pointer(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS);
-                let nw = pg::append(cps, ps)?;
-                fd_set(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS, p2u(nw));
-                let _ = pg::switch(old);
-                Ok(p2u(ps))
-            }
-            1 => {
-                let css = fd_get(u2p(a0), FD_SIFTAGGSTARRUN_CSS);
-                Ok(fd_get(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS))
-            }
-            2..=5 => {
-                let pss = fd_addr(u2p(a0), FD_SIFTAGGSTARRUN_PS);
-                let ps = arr_rw(pss, 8, a1, false, 0);
-                if ps == 0 {
-                    return Ok(0);
-                }
-                match i1 {
-                    2 => Ok(u64::from(fd_get(u2p(ps), FD_PLANSTATE_CHGPARAM) != 0)),
-                    3 => {
-                        let [es, pl] = fd_batch(u2p(ps), [FD_PLANSTATE_STATE, FD_PLANSTATE_PLAN]);
-                        let pst = fd_get(u2p(es), FD_ESTATE_ES_PLANNEDSTMT);
-                        Ok(u64::from(
-                            invoke::call!(sift_agg_subplan_is_quiet, bool_ptr_ptr, pst, pl)? == 0,
-                        ))
-                    }
-                    4 => {
-                        let pl = fd_get(u2p(ps), FD_PLANSTATE_PLAN);
-                        Ok(fd_get(u2p(pl), FD_PLAN_TOTAL_COST))
-                    }
-                    _ => {
-                        let pl = fd_get(u2p(ps), FD_PLANSTATE_PLAN);
-                        if pl == 0 {
-                            return Ok(0);
-                        }
-                        let [pw, pr] = fd_batch(u2p(pl), [FD_PLAN_PLAN_WIDTH, FD_PLAN_PLAN_ROWS]);
-                        io.out[1] = (pw as i64).max(0) as u64;
-                        Ok(pr)
-                    }
-                }
-            }
-            _ => {
-                fd_set(u2p(a1), FD_SIFTAGGPIPE_HELD, a2 & 0xFFFF_FFFF);
-                Ok(0)
-            }
-        },
-        3 => match i1 {
-            0 => invoke::call!(sift_star_shape_of, void_ptr_int_u64_ptr, a0, a1, a2, a3).map(|_| 0),
-            1 => invoke::call!(sift_star_dim_free, void_ptr, a0).map(|_| 0),
-            2 => invoke::call!(sift_star_dim_finish, void_ptr, a0).map(|_| 0),
-            3 => invoke::call!(sift_star_dim_add, bool_ptr_ptr, a0, a1),
-            4 => invoke::call!(sift_star_dim_add_key, bool_ptr_ptr, a0, a1),
-            5 => Ok(crate::plan::host::inlines::sift_star_dim_peak_extra(u2p(
-                a0,
-            ))),
-            6 => Ok(u64::from(
-                crate::plan::host::inlines::sift_star_dense_shape(u2p(a0)),
-            )),
-            7 => invoke::call!(
-                sift_star_take_row,
-                bool_ptr_int_ptr_ptr_bool_ptr,
-                a0,
-                a1,
-                a2,
-                a3,
-                u64::from(a4 != 0),
-                a5
-            ),
-            8 => invoke::call!(sift_star_intersect_empty, bool_ptr, a0),
-            _ => {
-                let src = if a1 != 0 { 0u64 } else { 2u64 };
-                if a1 != 0 {
-                    invoke::call!(
-                        sift_star_intersect_pushes,
-                        int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr,
-                        a0,
-                        src,
-                        1,
-                        a2,
-                        a3,
-                        a4,
-                        a5,
-                        io.i[2] as u64
-                    )
-                } else {
-                    invoke::call!(
-                        sift_star_intersect_pushes,
-                        int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr,
-                        a0,
-                        src,
-                        0,
-                        a2,
-                        0,
-                        a3,
-                        a4,
-                        a5
-                    )
-                }
-            }
-        },
-        4 => match i1 {
-            0 => invoke::call!(sift_star_radix_new, ptr_ptr, a0),
-            1 => invoke::call!(sift_star_radix_free, void_ptr, a0).map(|_| 0),
+    out[0] = {
+        pack!(ap, p = [a0], i = [1]);
+        let r = op_e(operations::star_exec, 2, ap)?;
+        out[1..3].copy_from_slice(&[(r.p[0]) as usize as u64, r.u[1]]);
+        r.u[0]
+    };
+    Ok((out[0], out[1], out[2]))
+}
+pub fn tuple_attr(a0: *mut c_void, a1: *mut c_void, i1: i64) -> Result<u64, SiftError> {
+    let tuple_attr = inspect::tuple_attr(a1, i1 - 1);
+    let v = pg::make_var(
+        1,
+        i1,
+        tuple_attr.ty,
+        tuple_attr.typmod as i64,
+        tuple_attr.collation,
+        0,
+    )?;
+    invoke::int_ptr_ptr(sift_agg_input_add_value as *mut c_void, a0, v)
+}
+pub fn input_init_rel(a2: *mut c_void, a3: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr(sift_agg_input_init_rel as *mut c_void, a2, a3)?;
+    Ok(())
+}
+pub fn input_init_table(a2: *mut c_void, a3: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr(sift_agg_input_init_table as *mut c_void, a2, a3)?;
+    Ok(())
+}
+pub fn input_bind(a0: *mut c_void, a1: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr(sift_agg_input_bind as *mut c_void, a0, a1)?;
+    Ok(())
+}
+pub fn estate_es_param_list_info(a0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(fd_get(a0, FD_ESTATE_ES_PARAM_LIST_INFO))
+}
+pub fn table_open(
+    a0: u64,
+    a1: u64,
+    a2: *mut c_void,
+    a3: *mut c_void,
+    a4: *mut c_void,
+) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let mut out = [ptr::null_mut::<c_void>(); 4];
+
+    out[0] = {
+        let opened = if a1 != 0 {
+            pg::table_open(a0, 1)?
+        } else {
+            pg::index_open(a0, 1)?
+        };
+        let r = opened;
+        let snap = fd_ptr(a2, FD_ESTATE_ES_SNAPSHOT);
+        invoke::void_ptr_bool_ptr(
+            sift_agg_source_enter as *mut c_void,
+            r,
+            u64::from(a1 != 0),
+            snap,
+        )?;
+        out[1] = invoke::ptr_ptr_ptr_ptr_bool(sift_agg_rel_open as *mut c_void, a2, a3, a4, 0)?;
+        r
+    };
+    Ok((out[0], out[1]))
+}
+pub fn join_exec(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+    let mut ap = SiftApArgs::default();
+    host_op!(ap, join_exec, u = [14], p = [a0, a1])?;
+    Ok(ap.u[0])
+}
+pub fn star_leaves_join_exec(a0: *mut c_void, a1: u64, a2: u64) -> Result<(), SiftError> {
+    let mut ap = SiftApArgs::default();
+    host_op!(ap, join_exec, u = [15, a1, a2], p = [a0], i = [1])?;
+    Ok(())
+}
+pub fn heap_scan_parts(
+    a0: *mut c_void,
+) -> Result<
+    (
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+        *mut sift_abi::PgNode,
+    ),
+    SiftError,
+> {
+    let mut out = [ptr::null_mut::<c_void>(); 4];
+
+    out[0] = scan_state(a0, 0).map(|part| {
+        out = part;
+        part[0]
+    })?;
+    Ok((
+        out[0].cast::<sift_abi::PgNode>(),
+        out[1].cast::<sift_abi::PgNode>(),
+        out[2].cast::<sift_abi::PgNode>(),
+        out[3].cast::<sift_abi::PgNode>(),
+    ))
+}
+fn unordered_index_scan(
+    plan: *mut c_void,
+    relation: u64,
+    order: u16,
+    fields: [u16; 3],
+    out: &mut [u64; 4],
+) -> u64 {
+    if relation == 0 || fd_get(plan, order) != 0 {
+        return 0;
+    }
+    out[1..].copy_from_slice(&fields.map(|field| fd_get(plan, field)));
+    relation
+}
+pub fn star_leaves_planstate_plan_fields(
+    a0: *mut c_void,
+    i1: i64,
+) -> Result<(u64, u64, u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+
+    let value: Result<u64, SiftError> = {
+        let pl = field_pointer(a0, FD_PLANSTATE_PLAN);
+        match i1 {
             2 => {
-                invoke::call!(
-                    sift_star_radix_put,
-                    void_ptr_ptr_ptr_bool,
-                    a0,
-                    a1,
-                    a2,
-                    u64::from(a3 != 0)
-                )?;
-                Ok(0)
+                let relation = fd_get(a0, FD_INDEXSCANSTATE_ISS_RELATIONDESC);
+                let fields = [
+                    FD_INDEXSCAN_INDEXQUALORIG,
+                    FD_PLAN_QUAL,
+                    FD_INDEXSCAN_INDEXID,
+                ];
+                Ok(unordered_index_scan(
+                    pl,
+                    relation,
+                    FD_INDEXSCAN_INDEXORDERBY,
+                    fields,
+                    &mut out,
+                ))
             }
-            3 => invoke::call!(sift_star_radix_spill_dim, void_ptr_ptr_u32, a0, a1, a2).map(|_| 0),
-            4 => {
-                let mut ok = false;
-                let r = invoke::call!(
-                    sift_star_radix_fit,
-                    bool_ptr_u32_ptr_ptr_u32_bool_ptr_ptr,
-                    a0,
-                    a1,
-                    a2,
-                    a3,
-                    star_join_parts(),
-                    u64::from(a4 != 0),
-                    a5,
-                    p2u(&raw mut ok)
-                )?;
-                io.out[1] = u64::from(ok);
-                Ok(r)
-            }
-            5 => {
-                let mut ok = false;
-                let r = invoke::call!(
-                    sift_star_radix_load,
-                    bool_ptr_u32_ptr_ptr_bool_bool_bool_ptr,
-                    a0,
-                    a1,
-                    a2,
-                    a3,
-                    u64::from((a4 & 1) != 0),
-                    u64::from((a4 & 2) != 0),
-                    u64::from((a4 & 4) != 0),
-                    p2u(&raw mut ok)
-                )?;
-                io.out[1] = u64::from(ok);
-                Ok(r)
-            }
-            6 => {
-                let cb = unsafe { sift_ap_s1_cb(4) };
-                invoke::call!(
-                    sift_star_radix_stream_nulls,
-                    void_ptr_ptr_int_ptr_ptr,
-                    a0,
-                    a1,
-                    a2,
-                    p2u(cb),
-                    a3
-                )?;
-                Ok(0)
-            }
-            _ => {
-                let [ps, nn] = fd_batch(u2p(a0), [FD_SIFTSTARRADIX_PARTS, FD_SIFTSTARRADIX_NNULL]);
-                io.out[1] = u64::from(ps != 0);
-                Ok(nn)
-            }
-        },
-        5 => match i1 {
-            0 => invoke::call!(sift_agg_found_serves, bool_ptr_ptr, a0, a1),
-            1 => invoke::call!(
-                sift_agg_found_open,
-                ptr_ptr_ptr_int_ptr_ptr_ptr,
-                a0,
-                a1,
-                a2,
-                a3,
-                a4,
-                a5
-            ),
-            2 => invoke::call!(sift_agg_found_flat_map, ptr_ptr_ptr, a0, a1),
             3 => {
-                invoke::found_column(a0, a1)?;
-                Ok(0)
+                let bmo = fd_get(pl, FD_BITMAPHEAPSCAN_BITMAPQUALORIG);
+                let qual = fd_get(pl, FD_PLAN_QUAL);
+                out[1..3].copy_from_slice(&[bmo, qual]);
+                Ok(fd_get(a0, FD_PLANSTATE_LEFTTREE))
             }
-            4 => invoke::call!(sift_dimcache_keyed_open, ptr_ptr_ptr, a0, a1),
-            6 => invoke::call!(sift_dimcache_keyed_close, void_ptr, a0).map(|_| 0),
-            7 => invoke::call!(sift_dimcache_try, ptr_ptr_ptr_ptr_ptr, a0, a1, a2, a3),
-            8 => invoke::call!(sift_dimcache_find, bool_ptr_u64_ptr, a0, a1, a2),
-            9 => invoke::call!(sift_dimcache_stamped, bool_ptr, a0),
-            10 => invoke::call!(sift_dimcache_read_cx, ptr_ptr, a0),
-            _ => invoke::call!(sift_dimcache_keep, bool_ptr_ptr, a0, a1),
-        },
-        _ => match i1 {
-            0 => {
-                let mut ld = false;
-                let r = invoke::call!(
-                    sift_agg_shared_dim_open,
-                    ptr_ptr_ptr_ptr_ptr_ptr,
-                    a0,
-                    a1,
-                    a2,
-                    a3,
-                    p2u(&raw mut ld)
-                )?;
-                io.out[1] = u64::from(ld);
-                Ok(r)
-            }
-            1 => invoke::call!(sift_agg_shared_dim_abort, void_ptr, a0).map(|_| 0),
-            2 => invoke::call!(sift_agg_shared_dim_cx, ptr_ptr, a0),
-            3 => invoke::call!(sift_agg_shared_dim_publish, void_ptr_ptr, a0, a1).map(|_| 0),
             4 => {
-                invoke::call!(
-                    sift_mem_init,
-                    void_ptr_ptr_ptr_bool_u32_u32_u32,
-                    a0,
-                    p2u(c"agg_lookup".as_ptr()),
-                    a1,
-                    0,
-                    1,
-                    1,
-                    2
-                )?;
-                Ok(0)
+                let relation = fd_get(a0, FD_INDEXONLYSCANSTATE_IOSS_RELATIONDESC);
+                let fields = [
+                    FD_INDEXONLYSCAN_INDEXTLIST,
+                    FD_INDEXONLYSCAN_INDEXQUAL,
+                    FD_INDEXONLYSCAN_RECHECKQUAL,
+                ];
+                Ok(unordered_index_scan(
+                    pl,
+                    relation,
+                    FD_INDEXONLYSCAN_INDEXORDERBY,
+                    fields,
+                    &mut out,
+                ))
             }
-            5 => invoke::call!(sift_mem_used, u64_ptr, a0).map(|_| 0),
-            6 => {
-                if a0 != 0 {
-                    invoke::call!(sift_mem_trim_os, void)?;
-                } else {
-                    invoke::call!(sift_mem_release_os, void_u64, a1)?;
-                }
-                Ok(0)
-            }
-            7 => {
-                crate::plan::host::inlines::sift_agg_budget_update(u2p(a0), 2, u2p(a1).cast(), a2);
-                Ok(0)
-            }
-            8 => Ok(crate::plan::host::inlines::sift_agg_budget_room(
-                u2p(a0),
-                a1,
-            )),
-            9 => invoke::call!(sift_agg_pipe_finish, void_ptr, a0).map(|_| 0),
-            10 => lazy::bind_pipe(u2p(a0), u2p(a2), u2p(a3), a1, a4, a5).map(|_| 0),
-            11 => Ok(star_join_parts()),
-            12 => {
-                let ap = pg::hash_limit()?;
-                Ok(ap)
-            }
-            _ => {
-                pack!(ap, p = [u2p(a0)], i = [2]);
-                Ok(op_e(operations::star_exec, 2, ap)?.d[0].to_bits())
-            }
-        },
+            _ => Ok(fd_get(pl, FD_PLAN_QUAL)),
+        }
+    };
+    out[0] = value?;
+    Ok((out[0], out[1], out[2], out[3]))
+}
+pub fn star_leaves_planstate_plan_fields_17(a0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(fd_get(
+        field_pointer(a0, FD_PLANSTATE_PLAN),
+        FD_INDEXONLYSCAN_INDEXID,
+    ))
+}
+pub fn varattnos(a0: *mut c_void, a1: u64) -> Result<*mut c_void, SiftError> {
+    let atts = pg::ast_varattnos(a0, a1)?;
+    Ok(atts)
+}
+pub fn star_leaves_varattnos(
+    a0: *mut c_void,
+    a1: u64,
+    a2: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let atts = pg::ast_varattnos(a0, a1)?;
+    Ok(if !a2.is_null() {
+        pg::bms_add_members(a2, atts)?
+    } else {
+        atts
+    })
+}
+pub fn close_scan(a0: *mut c_void) -> Result<(), SiftError> {
+    let mut ap = SiftApArgs::default();
+    host_op!(ap, join_exec, u = [15], p = [a0])?;
+    Ok(())
+}
+pub fn close_source(relation: *mut c_void, is_table: bool) -> Result<(), SiftError> {
+    if is_table {
+        pg::table_close(relation, 1)?;
+    } else {
+        pg::index_close(relation, 1)?;
+    }
+    Ok(())
+}
+pub fn scope_probe_members(
+    a0: *mut c_void,
+    a1: u64,
+    a2: *mut c_void,
+    a3: *mut c_void,
+    a4: u64,
+    a5: *mut c_void,
+    i1: i64,
+) -> Result<u64, SiftError> {
+    let mut ap = SiftApArgs::default();
+    pack!(
+        ap,
+        p = [a0, a2, a3, a5].map(|p| p.cast::<c_void>()),
+        u[1] = [a1, a4],
+        i = [4, i1]
+    );
+    Ok(op_e(operations::star_exec, 2, ap)?.u[0])
+}
+pub fn star_shape_of(a0: *mut c_void, a1: u64, a2: u64, a3: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr_int_u64_ptr(sift_star_shape_of as *mut c_void, a0, a1, a2, a3)?;
+    Ok(())
+}
+pub fn star_dim_add_key(a0: *mut c_void, a1: *mut c_void) -> Result<(), SiftError> {
+    invoke::bool_ptr_ptr(sift_star_dim_add_key as *mut c_void, a0, a1)?;
+    Ok(())
+}
+pub fn star_dim_finish(a0: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_star_dim_finish as *mut c_void, a0)?;
+    Ok(())
+}
+pub fn list_ptr(a0: *mut c_void, a1: u64) -> Result<*mut c_void, SiftError> {
+    let qcx = fd_ptr(a0, FD_SIFTAGGSTARRUN_QCX);
+    let css = fd_ptr(a0, FD_SIFTAGGSTARRUN_CSS);
+    let old = pg::switch(qcx);
+    let pl = field_pointer(css, FD_PLANSTATE_PLAN);
+    let es = fd_ptr(css, FD_PLANSTATE_STATE);
+    let cp = crate::plan::host::client::list_ptr(
+        field_pointer(pl, FD_CUSTOMSCAN_CUSTOM_PLANS).cast(),
+        a1 as i64,
+    )
+    .cast::<c_void>();
+    let ap = pg::init_node(cp, es, 0)?;
+    let ps = ap;
+    let cps = field_pointer(css, FD_CUSTOMSCANSTATE_CUSTOM_PS);
+    let nw = pg::append(cps, ps)?;
+    fd_set_ptr(css, FD_CUSTOMSCANSTATE_CUSTOM_PS, nw);
+    let _ = pg::switch(old);
+    Ok(ps)
+}
+pub fn found_flat_map(a0: u64, a1: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(invoke::ptr_ptr_ptr(
+        sift_agg_found_flat_map as *mut c_void,
+        a0 as usize as *mut c_void,
+        a1,
+    )?)
+}
+pub fn star_dim_add(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr_ptr(
+        sift_star_dim_add as *mut c_void,
+        a0,
+        a1,
+    )?)
+}
+pub fn first_row(
+    a0: *mut c_void,
+    a1: *mut c_void,
+) -> Result<(*mut c_void, *mut c_void, *mut c_void, *mut c_void), SiftError> {
+    let [context, slot, copy, scan] = lazy::first_row(a0, a1)?;
+    Ok((context, slot, copy, scan))
+}
+pub fn scan_next_row(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+    let mut ap = SiftApArgs::default();
+    pack!(ap, p = [a0, a1], i = [13, 1]);
+    let r = op_e(operations::star_exec, 3, ap)?;
+    Ok(r.u[0])
+}
+pub fn scan_end(a0: *mut c_void, a1: *mut c_void) -> Result<(), SiftError> {
+    let mut ap = SiftApArgs::default();
+    pack!(ap, p = [a0, a1], i = [13, 2]);
+    let r = op_e(operations::star_exec, 3, ap)?;
+    r.p[0];
+    Ok(())
+}
+pub fn star_radix_free(a0: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_star_radix_free as *mut c_void, a0)?;
+    Ok(())
+}
+pub fn found_open(
+    a0: *mut c_void,
+    a1: *mut c_void,
+    a2: u64,
+    a3: *mut c_void,
+    a4: *mut c_void,
+    a5: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(invoke::ptr_ptr_ptr_int_ptr_ptr_ptr(
+        sift_agg_found_open as *mut c_void,
+        a0,
+        a1,
+        a2,
+        a3,
+        a4,
+        a5,
+    )?)
+}
+pub fn starradix_parts_fields(a0: *mut c_void) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+
+    out[0] = {
+        let ps = fd_get(a0, FD_SIFTSTARRADIX_PARTS);
+        let nn = fd_get(a0, FD_SIFTSTARRADIX_NNULL);
+        out[1] = u64::from(ps != 0);
+        nn
+    };
+    Ok((out[0], out[1]))
+}
+pub fn dimcache_keyed_open(a0: *mut c_void, a1: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(invoke::ptr_ptr_ptr(
+        sift_dimcache_keyed_open as *mut c_void,
+        a0,
+        a1,
+    )?)
+}
+pub fn dimcache_try(
+    a0: *mut c_void,
+    a1: *mut c_void,
+    a2: *mut c_void,
+    a3: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(invoke::ptr_ptr_ptr_ptr_ptr(
+        sift_dimcache_try as *mut c_void,
+        a0,
+        a1,
+        a2,
+        a3,
+    )?)
+}
+pub fn dimcache_find(a0: *mut c_void, a1: u64, a2: *mut c_void) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr_u64_ptr(
+        sift_dimcache_find as *mut c_void,
+        a0,
+        a1,
+        a2,
+    )?)
+}
+pub fn dimcache_stamped(a0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr(sift_dimcache_stamped as *mut c_void, a0)?)
+}
+pub fn shared_dim_open(
+    a0: *mut c_void,
+    a1: *mut c_void,
+    a2: *mut c_void,
+    a3: *mut c_void,
+) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+
+    out[0] = {
+        let mut ld = false;
+        let r = invoke::ptr_ptr_ptr_ptr_ptr_ptr(
+            sift_agg_shared_dim_open as *mut c_void,
+            a0,
+            a1,
+            a2,
+            a3,
+            (&raw mut ld).cast(),
+        )?;
+        out[1] = u64::from(ld);
+        (r) as usize as u64
+    };
+    Ok((out[0], out[1]))
+}
+pub fn shared_dim_abort(a0: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_agg_shared_dim_abort as *mut c_void, a0)?;
+    Ok(())
+}
+pub fn dimcache_read_cx(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(invoke::ptr_ptr(sift_dimcache_read_cx as *mut c_void, a0)?)
+}
+pub fn shared_dim_cx(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(invoke::ptr_ptr(sift_agg_shared_dim_cx as *mut c_void, a0)?)
+}
+pub fn star_take_row(
+    a0: *mut c_void,
+    a1: u64,
+    a2: *mut c_void,
+    a3: *mut c_void,
+    a4: u64,
+    a5: *mut c_void,
+) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr_int_ptr_ptr_bool_ptr(
+        sift_star_take_row as *mut c_void,
+        a0,
+        a1,
+        a2,
+        a3,
+        u64::from(a4 != 0),
+        a5,
+    )?)
+}
+pub fn star_radix_new(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(invoke::ptr_ptr(sift_star_radix_new as *mut c_void, a0)?)
+}
+pub fn add_dimension_row(dim: *mut c_void, row: *mut c_void) -> Result<bool, SiftError> {
+    Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut c_void, dim, row)? != 0)
+}
+pub fn add_keyed_dimension_row(dim: *mut c_void, row: *mut c_void) -> Result<bool, SiftError> {
+    Ok(invoke::bool_ptr_ptr(sift_star_dim_add_key as *mut c_void, dim, row)? != 0)
+}
+pub fn aggstarrun_ps_fields(a0: *mut c_void, a1: u64) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+
+    out[0] = {
+        let pss = fd_addr(a0, FD_SIFTAGGSTARRUN_PS);
+        let ps = arr_rw(pss, 8, a1, false, 0) as usize as *mut c_void;
+        if ps.is_null() {
+            return {
+                out[0] = 0;
+                Ok((out[0], out[1]))
+            };
+        }
+        let pl = fd_ptr(ps, FD_PLANSTATE_PLAN);
+        if pl.is_null() {
+            return {
+                out[0] = 0;
+                Ok((out[0], out[1]))
+            };
+        }
+        let pw = fd_get(pl, FD_PLAN_PLAN_WIDTH);
+        let pr = fd_get(pl, FD_PLAN_PLAN_ROWS);
+        out[1] = (pw as i64).max(0) as u64;
+        pr
+    };
+    Ok((out[0], out[1]))
+}
+pub fn star_run_star_join_parts() -> Result<u64, SiftError> {
+    Ok(star_join_parts())
+}
+pub fn star_radix_spill_dim(a0: *mut c_void, a1: *mut c_void, a2: u64) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr_u32(sift_star_radix_spill_dim as *mut c_void, a0, a1, a2)?;
+    Ok(())
+}
+pub fn star_dim_free(a0: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_star_dim_free as *mut c_void, a0)?;
+    Ok(())
+}
+pub fn dimcache_keyed_close(a0: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_dimcache_keyed_close as *mut c_void, a0)?;
+    Ok(())
+}
+pub fn dimcache_keep(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr_ptr(
+        sift_dimcache_keep as *mut c_void,
+        a0,
+        a1,
+    )?)
+}
+pub fn shared_dim_publish(a0: *mut c_void, a1: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr(sift_agg_shared_dim_publish as *mut c_void, a0, a1)?;
+    Ok(())
+}
+pub fn star_dim_peak_extra(a0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(crate::plan::host::inlines::sift_star_dim_peak_extra(a0))
+}
+pub fn budget_update(a0: *mut c_void, a1: *mut c_void, a2: u64) -> Result<(), SiftError> {
+    crate::plan::host::inlines::sift_agg_budget_update(a0, 2, a1.cast(), a2);
+    Ok(())
+}
+fn dimension_state(run: *mut c_void, dim: u64) -> *mut c_void {
+    arr_rw(fd_addr(run, FD_SIFTAGGSTARRUN_PS), 8, dim, false, 0) as usize as *mut c_void
+}
+pub fn subplan_is_quiet(run: *mut c_void, dim: u64) -> Result<u64, SiftError> {
+    let state = dimension_state(run, dim);
+    if state.is_null() {
+        return Ok(0);
+    }
+    let planned = fd_ptr(fd_ptr(state, FD_PLANSTATE_STATE), FD_ESTATE_ES_PLANNEDSTMT);
+    let plan = fd_ptr(state, FD_PLANSTATE_PLAN);
+    let quiet = invoke::bool_ptr_ptr(sift_agg_subplan_is_quiet as *mut c_void, planned, plan)?;
+    Ok(u64::from(quiet == 0))
+}
+pub fn star_run_aggstarrun_ps_fields(run: *mut c_void, dim: u64) -> Result<u64, SiftError> {
+    Ok(fd_get(
+        fd_ptr(dimension_state(run, dim), FD_PLANSTATE_PLAN),
+        FD_PLAN_TOTAL_COST,
+    ))
+}
+pub fn mem_used(a0: *mut c_void) -> Result<(), SiftError> {
+    invoke::u64_ptr(sift_mem_used as *mut c_void, a0)?;
+    Ok(())
+}
+pub fn star_radix_load(
+    a0: *mut c_void,
+    a1: u64,
+    a2: *mut c_void,
+    a3: *mut c_void,
+    a4: u64,
+) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+
+    out[0] = {
+        let mut ok = false;
+        let r = invoke::bool_ptr_u32_ptr_ptr_bool_bool_bool_ptr(
+            sift_star_radix_load as *mut c_void,
+            a0,
+            a1,
+            a2,
+            a3,
+            u64::from((a4 & 1) != 0),
+            u64::from((a4 & 2) != 0),
+            u64::from((a4 & 4) != 0),
+            (&raw mut ok).cast(),
+        )?;
+        out[1] = u64::from(ok);
+        r
+    };
+    Ok((out[0], out[1]))
+}
+pub fn star_radix_put(
+    a0: *mut c_void,
+    a1: *mut c_void,
+    a2: *mut c_void,
+    a3: u64,
+) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr_ptr_bool(
+        sift_star_radix_put as *mut c_void,
+        a0,
+        a1,
+        a2,
+        u64::from(a3 != 0),
+    )?;
+    Ok(())
+}
+pub fn hash_limit() -> Result<u64, SiftError> {
+    let ap = pg::hash_limit()?;
+    Ok(ap)
+}
+pub fn star_dense_shape(a0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(u64::from(
+        crate::plan::host::inlines::sift_star_dense_shape(a0),
+    ))
+}
+pub fn budget_room(a0: *mut c_void, a1: u64) -> Result<u64, SiftError> {
+    Ok(crate::plan::host::inlines::sift_agg_budget_room(a0, a1))
+}
+pub fn star_radix_fit(
+    a0: *mut c_void,
+    a1: u64,
+    a2: *mut c_void,
+    a3: *mut c_void,
+    a4: u64,
+    a5: *mut c_void,
+) -> Result<(u64, u64), SiftError> {
+    let mut out = [0u64; 4];
+
+    out[0] = {
+        let mut ok = false;
+        let r = invoke::bool_ptr_u32_ptr_ptr_u32_bool_ptr_ptr(
+            sift_star_radix_fit as *mut c_void,
+            a0,
+            a1,
+            a2,
+            a3,
+            star_join_parts(),
+            u64::from(a4 != 0),
+            a5,
+            (&raw mut ok).cast(),
+        )?;
+        out[1] = u64::from(ok);
+        r
+    };
+    Ok((out[0], out[1]))
+}
+pub fn star_intersect_empty(a0: *mut c_void) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr(
+        sift_star_intersect_empty as *mut c_void,
+        a0,
+    )?)
+}
+pub fn mem_init(a0: *mut c_void, a1: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr_ptr_bool_u32_u32_u32(
+        sift_mem_init as *mut c_void,
+        a0,
+        c"agg_lookup".as_ptr().cast_mut().cast(),
+        a1,
+        0,
+        1,
+        1,
+        2,
+    )?;
+    Ok(())
+}
+pub fn found_serves(a0: *mut c_void, a1: *mut c_void) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr_ptr(
+        sift_agg_found_serves as *mut c_void,
+        a0,
+        a1,
+    )?)
+}
+pub fn heap_live_rows(a0: *mut c_void) -> Result<u64, SiftError> {
+    let mut ap = SiftApArgs::default();
+    pack!(ap, p = [a0], i = [2]);
+    Ok(op_e(operations::star_exec, 2, ap)?.d[0].to_bits())
+}
+pub fn star_run_aggstarrun_ps_fields_2_2(a0: *mut c_void, a1: u64) -> Result<u64, SiftError> {
+    let mut out = [0u64; 4];
+
+    out[0] = {
+        let pss = fd_addr(a0, FD_SIFTAGGSTARRUN_PS);
+        let ps = arr_rw(pss, 8, a1, false, 0) as usize as *mut c_void;
+        if ps.is_null() {
+            return {
+                out[0] = 0;
+                Ok(out[0])
+            };
+        }
+        u64::from(!fd_ptr(ps, FD_PLANSTATE_CHGPARAM).is_null())
+    };
+    Ok(out[0])
+}
+pub fn found_column(a0: *mut c_void, a1: *mut c_void) -> Result<(), SiftError> {
+    invoke::found_column(a0, a1)?;
+    Ok(())
+}
+pub fn aggstarrun_css_fields(a0: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let css = fd_ptr(a0, FD_SIFTAGGSTARRUN_CSS);
+    Ok(fd_ptr(css, FD_CUSTOMSCANSTATE_CUSTOM_PS))
+}
+pub fn pipe_finish(a0: *mut c_void) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_agg_pipe_finish as *mut c_void, a0)?;
+    Ok(())
+}
+pub fn set_aggpipe_held(a1: *mut c_void, a2: u64) -> Result<(), SiftError> {
+    fd_set(a1, FD_SIFTAGGPIPE_HELD, a2 & 0xFFFF_FFFF);
+    Ok(())
+}
+pub fn s1_cb(a0: *mut c_void, a1: *mut c_void, a2: u64, a3: *mut c_void) -> Result<(), SiftError> {
+    let cb = unsafe { sift_ap_s1_cb(4) };
+    invoke::void_ptr_ptr_int_ptr_ptr(
+        sift_star_radix_stream_nulls as *mut c_void,
+        a0,
+        a1,
+        a2,
+        cb,
+        a3,
+    )?;
+    Ok(())
+}
+pub fn bind_pipe(
+    a0: *mut c_void,
+    a1: u64,
+    a2: *mut c_void,
+    a3: *mut c_void,
+    a4: u64,
+    a5: u64,
+) -> Result<(), SiftError> {
+    lazy::bind_pipe(a0, a2, a3, a1, a4, a5)?;
+    Ok(())
+}
+pub fn star_intersect_pushes(
+    a0: *mut c_void,
+    a2: *mut c_void,
+    a3: *mut c_void,
+    a4: *mut c_void,
+    a5: *mut c_void,
+) -> Result<u64, SiftError> {
+    let src = { 2u64 };
+    invoke::int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr(
+        sift_star_intersect_pushes as *mut c_void,
+        a0,
+        src,
+        0,
+        a2,
+        ptr::null_mut(),
+        a3,
+        a4,
+        a5,
+    )
+}
+pub fn mem_trim_os(a0: u64, a1: u64) -> Result<(), SiftError> {
+    if a0 != 0 {
+        invoke::void(sift_mem_trim_os as *mut c_void)?;
+    } else {
+        invoke::void_u64(sift_mem_release_os as *mut c_void, a1)?;
+    }
+    Ok(())
+}
+pub fn intersect_pushes(
+    a0: *mut c_void,
+    a1: *mut c_void,
+    a2: *mut c_void,
+    a3: *mut c_void,
+    a4: *mut c_void,
+    a5: *mut c_void,
+    i2: i64,
+) -> Result<u64, SiftError> {
+    let src = if !a1.is_null() { 0u64 } else { 2u64 };
+    if !a1.is_null() {
+        invoke::int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr(
+            sift_star_intersect_pushes as *mut c_void,
+            a0,
+            src,
+            1,
+            a2,
+            a3,
+            a4,
+            a5,
+            (i2 as u64) as usize as *mut c_void,
+        )
+    } else {
+        invoke::int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr(
+            sift_star_intersect_pushes as *mut c_void,
+            a0,
+            src,
+            0,
+            a2,
+            ptr::null_mut(),
+            a3,
+            a4,
+            a5,
+        )
     }
 }
-const INDEX_QUALS_FIELDS: [u16; 4] = [
-    FD_INDEXSCAN_INDEXORDERBY,
-    FD_INDEXSCAN_INDEXQUALORIG,
-    FD_PLAN_QUAL,
-    FD_INDEXSCAN_INDEXID,
-];
-const INDEX_ONLY_QUALS_FIELDS: [u16; 4] = [
-    FD_INDEXONLYSCAN_INDEXORDERBY,
-    FD_INDEXONLYSCAN_INDEXTLIST,
-    FD_INDEXONLYSCAN_INDEXQUAL,
-    FD_INDEXONLYSCAN_RECHECKQUAL,
-];

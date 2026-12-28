@@ -1,11 +1,13 @@
 use crate::abi::par::SIFT_TOURN_MAX_KEYS;
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecInitExpr,
     FreeExprContext, FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple,
-    TTSOpsVirtual, TupleDescInitEntry, TupleDescInitEntryCollation, c_try, check_interrupts, fast,
-    fmgr_info, get_equality_op_for_ordering_op, get_opcode, invariant_check, mcxt_switch,
-    node_fields, p_u64, pg_op, plan_op, pull_var_clause, pwt_pg_entry, sift_agg_offset_value,
-    sift_tupdesc_finalize, table_open, u64_p,
+    TTSOpsVirtual, TupleDescInitEntry, TupleDescInitEntryCollation, c_try, check_interrupts,
+    fast_clear, fast_phase, fast_relation, fast_scan, fast_store, fast_tuple, fmgr_info,
+    get_equality_op_for_ordering_op, get_opcode, invariant_check, mcxt_switch, node_fields, p_u64,
+    pg_op, plan_op, pull_var_clause, pwt_pg_entry, sift_agg_offset_value, sift_tupdesc_finalize,
+    table_open, u64_p,
 };
 use crate::abi::win_topn::{
     CSiftAggGpu, CSiftAggTopNDevice, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinBatch,
@@ -270,9 +272,9 @@ unsafe fn key_row_init(
 unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
         let row = st.row;
-        fast(6, p_u64(row), 0, 0);
+        fast_clear(opaque(row));
         let mut rsf = [0u64; 4];
-        fast(17, p_u64(row), p_u64(rsf.as_mut_ptr()), 0);
+        fast_tuple(opaque(row), opaque(rsf.as_mut_ptr()));
         let rvals: *mut u64 = u64_p(rsf[0]);
         let rnulls: *mut bool = u64_p(rsf[1]);
         let fetch_fn = (*st.sort_src).fetch.unwrap_or_else(|| unreachable!());
@@ -280,10 +282,10 @@ unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut c_void) -> Result<b
         if !c_try(|| fetch_fn(ss, tag, ra, nr, rvals, rnulls))? {
             return Ok(false);
         }
-        fast(6, p_u64(row), 1, 0);
+        fast_store(opaque(row));
         let _ = plan_op(11, &[0, p_u64(st.keycx)])?;
         let mut isf = [0u64; 4];
-        fast(17, p_u64(input), p_u64(isf.as_mut_ptr()), 0);
+        fast_tuple(opaque(input), opaque(isf.as_mut_ptr()));
         let ivals: *mut u64 = u64_p(isf[0]);
         let inulls: *mut bool = u64_p(isf[1]);
         let nkeys = (*st.spec).nkeys as usize;
@@ -309,7 +311,7 @@ unsafe fn topn_sort_rows(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut csf = [0u64; 9];
-        fast(18, p_u64(st.node), p_u64(csf.as_mut_ptr()), 0);
+        fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
         let params: *mut c_void = u64_p(csf[7]);
         let spec = &*st.spec;
         let old = mcxt_switch(st.cx);
@@ -397,7 +399,7 @@ unsafe fn topn_sort_rows(
         let next_fn = (*st.sort_src).next.unwrap_or_else(|| unreachable!());
         let ss = st.sort_src;
         let mut isf = [0u64; 4];
-        fast(17, p_u64(st.sort_in), p_u64(isf.as_mut_ptr()), 0);
+        fast_tuple(opaque(st.sort_in), opaque(isf.as_mut_ptr()));
         let ivals: *mut u64 = u64_p(isf[0]);
         let inulls: *mut bool = u64_p(isf[1]);
         while c_try(|| next_fn(ss, &raw mut b))? {
@@ -416,7 +418,7 @@ unsafe fn topn_sort_rows(
                         break;
                     }
                     let input = st.sort_in;
-                    fast(6, p_u64(input), 0, 0);
+                    fast_clear(opaque(input));
                     let tag = *b.tag.add(r);
                     if !row_keys(st, tag, input)? {
                         continue;
@@ -425,7 +427,7 @@ unsafe fn topn_sort_rows(
                         *ivals.add(spec.nkeys as usize) = tag;
                         *inulls.add(spec.nkeys as usize) = false;
                     }
-                    fast(6, p_u64(input), 1, 0);
+                    fast_store(opaque(input));
                     let srt = st.sort;
                     c_try(|| sift_bsort_put_slot(srt.cast(), input.cast()))?;
                 }
@@ -476,7 +478,7 @@ pub unsafe fn topn_sorted_next(
             let _ = pg_op(6, &[0, p_u64(st.last), p_u64(st.sorted)])?;
         }
         let mut tsf = [0u64; 4];
-        fast(17, p_u64(slot), p_u64(tsf.as_mut_ptr()), 0);
+        fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
         let vals: *mut u64 = u64_p(tsf[0]);
         let nulls: *mut bool = u64_p(tsf[1]);
         if st.npayload > 0 {
@@ -508,7 +510,7 @@ pub unsafe fn topn_sorted_next(
                 *nulls.add(i) = g[1] != 0;
             }
         }
-        fast(6, p_u64(slot), 1, 0);
+        fast_store(opaque(slot));
         Ok(slot)
     }
 }
@@ -524,7 +526,7 @@ unsafe fn topn_device(
             return Ok(());
         }
         let mut rinfo = [0u64; 4];
-        fast(21, p_u64(index), p_u64(rinfo.as_mut_ptr()), 0);
+        fast_relation(opaque(index), opaque(rinfo.as_mut_ptr()));
         let heap = c_try(|| table_open(rinfo[0] as u32, 1))?;
         let mut dev = CSiftAggTopNDevice {
             cand: ptr::null(),
@@ -573,9 +575,9 @@ pub unsafe fn topn_rewind(st: &mut TopNState) -> Result<(), SiftError> {
 }
 pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Result<(), SiftError> {
     unsafe {
-        fast(5, 16, 0, 0);
+        fast_phase(16);
         let mut csf = [0u64; 9];
-        fast(18, p_u64(st.node), p_u64(csf.as_mut_ptr()), 0);
+        fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
         let ec: *mut c_void = u64_p(csf[3]);
         let qcx: *mut HostMemCtx = u64_p(csf[5]);
         let snap: *mut HostSnap = u64_p(csf[6]);
@@ -659,7 +661,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
         st.tourn = topn_tournament(st.cx, &*(spec), &raw mut st.src)?;
         c_try(|| sift_topn_win_batch_init(&raw mut st.win_batch, st.cx))?;
         if report {
-            let ft_res = fast(5, 17, 0, 0) as i32;
+            let ft_res = fast_phase(17) as i32;
             sift_progress_value(ft_res, 0);
             st.resources = sift_progress_finish(if instr { st.cx.cast() } else { ptr::null_mut() });
         }

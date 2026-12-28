@@ -1,9 +1,5 @@
-use crate::pipe::callbacks;
-#[cfg(feature = "host-pg")]
-use crate::scan::direct as scan_direct;
 use core::ffi::c_void;
 use core::ptr;
-use sift_host::SiftError;
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCoreBArgs {
     pub p0: *mut c_void,
@@ -41,22 +37,4 @@ impl Default for SiftCoreBArgs {
             b1: false,
         }
     }
-}
-#[inline]
-pub fn cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    if let Some(res) = callbacks::try_cb_scan(op, a) {
-        return res;
-    }
-    #[cfg(feature = "host-pg")]
-    if let Some(res) = scan_direct::try_cb_scan_state(op, a) {
-        return res;
-    }
-    Err(SiftError::invariant(format!("unknown cb_scan op {op}")))
-}
-#[inline]
-pub fn cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    if let Some(res) = callbacks::try_cb_sql_stream(op, a) {
-        return res;
-    }
-    crate::pipe::sql_host::execute(op, a)
 }

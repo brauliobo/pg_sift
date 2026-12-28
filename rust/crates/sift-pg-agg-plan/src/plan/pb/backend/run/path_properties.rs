@@ -1,5 +1,9 @@
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
-use crate::plan::host::inlines::{copy_string, read_fields};
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::client::fd_set_ptr;
+use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb::backend::run::*;
 pub(crate) struct WhyRow {
@@ -58,53 +62,47 @@ impl RefusalNote {
     pub(crate) fn execute(self) -> Result<*mut c_void, SiftError> {
         let old = pg::switch(self.context.cast());
         let nt = pg::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
-        let arm = invoke::call!(pnstrdup, ptr_ptr_u64, p2u(self.name), self.name_len)?;
-        let rsn = invoke::call!(pnstrdup, ptr_ptr_u64, p2u(self.reason), self.reason_len)?;
+        let arm =
+            invoke::ptr_ptr_u64(pnstrdup as *mut core::ffi::c_void, self.name, self.name_len)?;
+        let rsn = invoke::ptr_ptr_u64(
+            pnstrdup as *mut core::ffi::c_void,
+            self.reason,
+            self.reason_len,
+        )?;
         let cand = if self.candidate.is_null() {
-            0
+            core::ptr::null_mut::<core::ffi::c_void>()
         } else {
-            p2u(copy_string(self.candidate)?)
+            copy_string(self.candidate)?
         };
         let (coid, cam) = (self.oid, self.am);
-        let copy_name = |oid, lookup| -> Result<u64, SiftError> {
+        let copy_name = |oid, lookup| -> Result<*mut c_void, SiftError> {
             if oid == 0 {
-                return Ok(0);
+                return Ok(core::ptr::null_mut());
             }
-            let name = u2p(invoke::ptr_u32(lookup, oid)?);
+            let name = invoke::ptr_u32(lookup, oid)?;
             if name.is_null() {
-                Ok(0)
+                Ok(core::ptr::null_mut())
             } else {
-                Ok(p2u(copy_string(name)?))
+                Ok(copy_string(name)?)
             }
         };
         let cname = copy_name(coid, get_rel_name as *mut c_void)?;
         let cam_n = copy_name(cam, get_am_name as *mut c_void)?;
-        fd_set_batch(
+        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_ARM, arm);
+        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_SLUG, self.slug);
+        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_REASON, rsn);
+        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE, cand);
+        fd_set(nt, FD_SIFTREFUSALNOTE_CANDIDATE_OID, coid);
+        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE_NAME, cname);
+        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE_AM, cam_n);
+        fd_set(nt, FD_SIFTREFUSALNOTE_CUBE_ORDINAL, self.ordinal as u64);
+        fd_set(nt, FD_SIFTREFUSALNOTE_SCAN_COST, self.scan.to_bits());
+        fd_set(nt, FD_SIFTREFUSALNOTE_NORMAL_COST, self.normal.to_bits());
+        fd_set(nt, FD_SIFTREFUSALNOTE_COVERAGE, self.coverage.to_bits());
+        fd_set(
             nt,
-            [
-                (FD_SIFTREFUSALNOTE_ARM, arm),
-                (FD_SIFTREFUSALNOTE_SLUG, p2u(self.slug)),
-                (FD_SIFTREFUSALNOTE_REASON, rsn),
-                (FD_SIFTREFUSALNOTE_CANDIDATE, cand),
-            ],
-        );
-        fd_set_batch(
-            nt,
-            [
-                (FD_SIFTREFUSALNOTE_CANDIDATE_OID, coid),
-                (FD_SIFTREFUSALNOTE_CANDIDATE_NAME, cname),
-                (FD_SIFTREFUSALNOTE_CANDIDATE_AM, cam_n),
-                (FD_SIFTREFUSALNOTE_CUBE_ORDINAL, self.ordinal as u64),
-            ],
-        );
-        fd_set_batch(
-            nt,
-            [
-                (FD_SIFTREFUSALNOTE_SCAN_COST, self.scan.to_bits()),
-                (FD_SIFTREFUSALNOTE_NORMAL_COST, self.normal.to_bits()),
-                (FD_SIFTREFUSALNOTE_COVERAGE, self.coverage.to_bits()),
-                (FD_SIFTREFUSALNOTE_LINKED_RATIO, self.linked_ratio.to_bits()),
-            ],
+            FD_SIFTREFUSALNOTE_LINKED_RATIO,
+            self.linked_ratio.to_bits(),
         );
         let lst = pg::append(self.list.cast(), nt)?;
         let _ = pg::switch(old);
@@ -129,11 +127,15 @@ impl RefusalNotice {
     }
 }
 pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
-    invoke::call!(sift_stats_refusal, void_u32_int, why as u64, (-1i64) as u64)?;
+    invoke::void_u32_int(
+        sift_stats_refusal as *mut core::ffi::c_void,
+        why as u64,
+        (-1i64) as u64,
+    )?;
     Ok(())
 }
 pub(crate) fn scope_context(previous: *mut c_void) -> Result<*mut c_void, SiftError> {
-    invoke::call!(sift_xact_touch, void)?;
+    invoke::void(sift_xact_touch as *mut core::ffi::c_void)?;
     let g0 = crate::plan::host::snapshot::planner_settings();
     let cur = g0.current_context;
     if cur != previous {
@@ -142,32 +144,34 @@ pub(crate) fn scope_context(previous: *mut c_void) -> Result<*mut c_void, SiftEr
     Ok(cur)
 }
 pub(crate) fn touch_transaction() -> Result<(), SiftError> {
-    invoke::call!(sift_xact_touch, void)?;
+    invoke::void(sift_xact_touch as *mut core::ffi::c_void)?;
     Ok(())
 }
 pub(crate) fn extra_children(plan: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(invoke::call!(
-        sift_plan_extra_children,
-        ptr_ptr,
-        p2u(plan)
-    )?))
+    Ok(invoke::ptr_ptr(
+        sift_plan_extra_children as *mut core::ffi::c_void,
+        plan,
+    )?)
 }
 pub(crate) fn scope_placed(plan: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let [rt, pi] = fd_batch(plan, [FD_PLANNEDSTMT_RTABLE, FD_PLANNEDSTMT_PERMINFOS]);
-    invoke::call!(ExecCheckPermissions, bool_ptr_ptr_bool, rt, pi, 1)?;
-    Ok(u2p(invoke::call!(
-        sift_agg_scope_placed,
-        ptr_ptr,
-        p2u(plan)
-    )?))
+    let rt = fd_ptr(plan, FD_PLANNEDSTMT_RTABLE);
+    let pi = fd_ptr(plan, FD_PLANNEDSTMT_PERMINFOS);
+    invoke::bool_ptr_ptr_bool(ExecCheckPermissions as *mut core::ffi::c_void, rt, pi, 1)?;
+    Ok(invoke::ptr_ptr(
+        sift_agg_scope_placed as *mut core::ffi::c_void,
+        plan,
+    )?)
 }
 pub(crate) fn tuple_count(store: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::call!(tuplestore_tuple_count, u64_ptr, p2u(store))?)
+    Ok(invoke::u64_ptr(
+        tuplestore_tuple_count as *mut core::ffi::c_void,
+        store,
+    )?)
 }
 pub(crate) fn scope_unread(plan: *mut c_void) -> Result<(*mut c_void, bool), SiftError> {
     let p = plan;
-    let planned = invoke::call!(sift_agg_scope_planned, bool_ptr, p2u(p))?;
-    let unread = u2p(invoke::call!(sift_agg_scope_unread, ptr_ptr, p2u(p))?);
+    let planned = invoke::bool_ptr(sift_agg_scope_planned as *mut core::ffi::c_void, p)?;
+    let unread = invoke::ptr_ptr(sift_agg_scope_unread as *mut core::ffi::c_void, p)?;
     Ok((unread, planned != 0))
 }
 pub(crate) fn begin_explain(
@@ -178,17 +182,15 @@ pub(crate) fn begin_explain(
     Ok((r.p[0], r.p[1]))
 }
 pub(crate) fn note_candidate(note: *mut c_void) -> Result<(*mut c_void, u32), SiftError> {
-    let [sl, co] = fd_batch(
-        note,
-        [FD_SIFTREFUSALNOTE_SLUG, FD_SIFTREFUSALNOTE_CANDIDATE_OID],
-    );
-    Ok((u2p(sl), co as u32))
+    let sl = fd_ptr(note, FD_SIFTREFUSALNOTE_SLUG);
+    let co = fd_get(note, FD_SIFTREFUSALNOTE_CANDIDATE_OID);
+    Ok((sl, co as u32))
 }
 pub(crate) fn scope_planned(plan: *mut c_void, whole: bool) -> Result<bool, SiftError> {
     let planned = if whole {
-        invoke::call!(sift_agg_scope_planned, bool_ptr, p2u(plan))?
+        invoke::bool_ptr(sift_agg_scope_planned as *mut core::ffi::c_void, plan)?
     } else {
-        invoke::call!(sift_agg_scope_scan_planned, bool_ptr, p2u(plan))?
+        invoke::bool_ptr(sift_agg_scope_scan_planned as *mut core::ffi::c_void, plan)?
     };
     Ok(planned != 0)
 }
@@ -210,7 +212,7 @@ pub(crate) fn clear_memo(
     slot: *mut c_void,
     stride: usize,
 ) -> Result<(), SiftError> {
-    invoke::call!(sift_cache_delete_context, void_ptr, p2u(context))?;
+    invoke::void_ptr(sift_cache_delete_context as *mut core::ffi::c_void, context)?;
     unsafe { ptr::write_bytes(slot.cast::<u8>(), 0, stride) };
     Ok(())
 }
@@ -290,55 +292,51 @@ pub(crate) fn materialize_scope(
 ) -> Result<(), SiftError> {
     let vw = unsafe { &*view.cast::<SiftRsScopeSpecView>() };
     let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
-    let kn = p2u(copy_string(vw.key_name.cast_mut().cast())?);
-    let fk = p2u(copy_string(vw.fk.cast_mut().cast())?);
-    let txt = p2u(copy_string(vw.raw_text.cast_mut().cast())?);
+    let kn = copy_string(vw.key_name.cast_mut().cast())?;
+    let fk = copy_string(vw.fk.cast_mut().cast())?;
+    let txt = copy_string(vw.raw_text.cast_mut().cast())?;
     fill_scope_rel(fd_addr(sp, FD_SIFTSCOPESPEC_REL), &vw.rel)?;
     let jn = if vw.has_joined {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
         fill_scope_rel(r, &vw.joined)?;
-        p2u(r)
+        r
     } else {
-        0
+        core::ptr::null_mut::<core::ffi::c_void>()
     };
     let via = if vw.has_via {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
         fill_scope_rel(r, &vw.via)?;
-        p2u(r)
+        r
     } else {
-        0
+        core::ptr::null_mut::<core::ffi::c_void>()
     };
-    fd_set_batch(
+    fd_set_ptr(sp, FD_SIFTSCOPESPEC_KEY_NAME, kn);
+    fd_set_ptr(sp, FD_SIFTSCOPESPEC_FK, fk);
+    fd_set_ptr(sp, FD_SIFTSCOPESPEC_JOINED, jn);
+    fd_set_ptr(sp, FD_SIFTSCOPESPEC_VIA, via);
+    fd_set_ptr(sp, FD_SIFTSCOPESPEC_COLS, columns);
+    fd_set(
         sp,
-        [
-            (FD_SIFTSCOPESPEC_KEY_NAME, kn),
-            (FD_SIFTSCOPESPEC_FK, fk),
-            (FD_SIFTSCOPESPEC_JOINED, jn),
-            (FD_SIFTSCOPESPEC_VIA, via),
-        ],
+        FD_SIFTSCOPESPEC_MAX_MULTIPLICITY,
+        vw.max_multiplicity.to_bits(),
     );
-    fd_set_batch(
-        sp,
-        [
-            (FD_SIFTSCOPESPEC_COLS, p2u(columns)),
-            (
-                FD_SIFTSCOPESPEC_MAX_MULTIPLICITY,
-                vw.max_multiplicity.to_bits(),
-            ),
-            (FD_SIFTSCOPESPEC_TEXT, txt),
-        ],
-    );
+    fd_set_ptr(sp, FD_SIFTSCOPESPEC_TEXT, txt);
     let n = fd_get(all, FD_SIFTSCOPESPECS_N);
-    arr_rw(fd_addr(all, FD_SIFTSCOPESPECS_S), 8, n, true, p2u(sp));
+    arr_rw(
+        fd_addr(all, FD_SIFTSCOPESPECS_S),
+        8,
+        n,
+        true,
+        (sp) as usize as u64,
+    );
     fd_set(all, FD_SIFTSCOPESPECS_N, n + 1);
     Ok(())
 }
 pub(crate) fn scope_pairs(index: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(invoke::call!(
-        sift_scope_am_pairs,
-        ptr_ptr,
-        p2u(index)
-    )?))
+    Ok(invoke::ptr_ptr(
+        sift_scope_am_pairs as *mut core::ffi::c_void,
+        index,
+    )?)
 }
 pub(crate) fn scope_message(
     query: *mut c_void,
@@ -356,21 +354,19 @@ pub(crate) fn scope_message(
     }
 }
 pub(crate) fn column_scope(index: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(invoke::call!(
-        sift_col_options_scope,
-        ptr_ptr,
-        p2u(index)
-    )?))
+    Ok(invoke::ptr_ptr(
+        sift_col_options_scope as *mut core::ffi::c_void,
+        index,
+    )?)
 }
 pub(crate) fn table_scope(index: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(invoke::call!(
-        sift_table_scope_option,
-        ptr_ptr,
-        p2u(index)
-    )?))
+    Ok(invoke::ptr_ptr(
+        sift_table_scope_option as *mut core::ffi::c_void,
+        index,
+    )?)
 }
 pub(crate) fn register_cache(kind: *mut c_void) -> Result<(), SiftError> {
-    invoke::call!(sift_cache_register, void_ptr, p2u(kind))?;
+    invoke::void_ptr(sift_cache_register as *mut core::ffi::c_void, kind)?;
     Ok(())
 }
 pub(crate) fn memo_matches(slot: *mut c_void, context: *mut c_void) -> Result<bool, SiftError> {
@@ -384,13 +380,12 @@ pub(crate) fn parallel_workers(
 ) -> Result<i32, SiftError> {
     let p0 = fd_get(rel.cast(), FD_RELOPTINFO_PAGES) as u32 as f64;
     let p1 = fd_get(index, FD_INDEXOPTINFO_PAGES) as u32 as f64;
-    Ok(invoke::call!(
-        compute_parallel_worker,
-        int_ptr_f64_f64_int,
-        p2u(rel),
+    Ok(invoke::int_ptr_f64_f64_int(
+        compute_parallel_worker as *mut core::ffi::c_void,
+        rel.cast(),
         (-1.0f64).to_bits(),
         p1.max(p0).to_bits(),
-        limit as u64
+        limit as u64,
     )? as i32)
 }
 pub(crate) fn partial_path(
@@ -402,22 +397,12 @@ pub(crate) fn partial_path(
     total: f64,
 ) -> Result<(), SiftError> {
     let par = pg::make_or_copy(21, serial)?;
-    crate::plan::host::client::fd_set_batch(
-        par,
-        [
-            (FD_PATH_PARALLEL_AWARE, 1),
-            (FD_PATH_PARALLEL_SAFE, 1),
-            (FD_PATH_PARALLEL_WORKERS, workers as u64),
-            (FD_PATH_ROWS, rows.to_bits()),
-        ],
-    );
-    crate::plan::host::client::fd_set_batch(
-        par,
-        [
-            (FD_PATH_STARTUP_COST, startup.to_bits()),
-            (FD_PATH_TOTAL_COST, total.to_bits()),
-        ],
-    );
+    crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_AWARE, 1);
+    crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_SAFE, 1);
+    crate::plan::host::client::fd_set(par, FD_PATH_PARALLEL_WORKERS, workers as u64);
+    crate::plan::host::client::fd_set(par, FD_PATH_ROWS, rows.to_bits());
+    crate::plan::host::client::fd_set(par, FD_PATH_STARTUP_COST, startup.to_bits());
+    crate::plan::host::client::fd_set(par, FD_PATH_TOTAL_COST, total.to_bits());
     pg::add_partial_path(rel.cast(), par)?;
     Ok(())
 }
@@ -425,51 +410,57 @@ pub(crate) fn secured(
     root: *mut c_void,
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
-    Ok(invoke::call!(rel_secured, bool_ptr_ptr, p2u(root), p2u(rel))? != 0)
+    Ok(invoke::bool_ptr_ptr(rel_secured as *mut core::ffi::c_void, root, rel.cast())? != 0)
 }
 pub(crate) fn has_score(
     root: *mut c_void,
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
-    Ok(invoke::call!(score_exprs, ptr_ptr_ptr, p2u(root), p2u(rel))? != 0)
+    Ok(!invoke::ptr_ptr_ptr(score_exprs as *mut core::ffi::c_void, root, rel.cast())?.is_null())
 }
 pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {
     use crate::plan::bridge::pt::PtRestHost;
     use crate::plan::pb::rules_cte;
     use sift_cost::plan_tail::{all_rewrite, shared_reduce};
-    let q = p2u(query);
+    let q = query;
     let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
             &PtRestHost::new(&rules_cte::all_rewrite_ext),
-            q,
+            q as usize as u64,
         )?),
         1 => u64::from(all_rewrite::run_having_to_where(
             &PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4])),
-            q,
+            q as usize as u64,
         )?),
-        2 => invoke::call!(sift_agg_having_filter_push, bool_ptr, q)?,
-        3 => invoke::call!(sift_agg_distinct_key_presence, bool_ptr, q)?,
-        4 => invoke::call!(sift_agg_cte_lineage_rewrite, bool_ptr, q)?,
-        5 => invoke::call!(sift_agg_inline_laterals, bool_ptr, q)?,
-        6 => invoke::call!(sift_agg_inline_mappings, bool_ptr, q)?,
-        7 => invoke::call!(sift_agg_place_dimension_unnests, bool_ptr, q)?,
-        8 => invoke::call!(sift_agg_flat_decorrelate, bool_ptr, q)?,
-        9 => invoke::call!(sift_agg_mark_join_unnest, bool_ptr_bool, q, 1)?,
-        10 => invoke::call!(sift_agg_exists_lookup_rewrite, bool_ptr, q)?,
-        11 => invoke::call!(sift_agg_invert_parents, bool_ptr, q)?,
-        12 => invoke::call!(sift_agg_left_join_partials, bool_ptr, q)?,
-        14 => invoke::call!(sift_agg_lateral_union, bool_ptr, q)?,
+        2 => invoke::bool_ptr(sift_agg_having_filter_push as *mut core::ffi::c_void, q)?,
+        3 => invoke::bool_ptr(sift_agg_distinct_key_presence as *mut core::ffi::c_void, q)?,
+        4 => invoke::bool_ptr(sift_agg_cte_lineage_rewrite as *mut core::ffi::c_void, q)?,
+        5 => invoke::bool_ptr(sift_agg_inline_laterals as *mut core::ffi::c_void, q)?,
+        6 => invoke::bool_ptr(sift_agg_inline_mappings as *mut core::ffi::c_void, q)?,
+        7 => invoke::bool_ptr(
+            sift_agg_place_dimension_unnests as *mut core::ffi::c_void,
+            q,
+        )?,
+        8 => invoke::bool_ptr(sift_agg_flat_decorrelate as *mut core::ffi::c_void, q)?,
+        9 => invoke::bool_ptr_bool(sift_agg_mark_join_unnest as *mut core::ffi::c_void, q, 1)?,
+        10 => invoke::bool_ptr(sift_agg_exists_lookup_rewrite as *mut core::ffi::c_void, q)?,
+        11 => invoke::bool_ptr(sift_agg_invert_parents as *mut core::ffi::c_void, q)?,
+        12 => invoke::bool_ptr(sift_agg_left_join_partials as *mut core::ffi::c_void, q)?,
+        14 => invoke::bool_ptr(sift_agg_lateral_union as *mut core::ffi::c_void, q)?,
         15 => u64::from(shared_reduce::run_shared_fact_reduce(
             &PtRestHost::new(&rules_cte::shared_reduce_ext),
-            q,
+            q as usize as u64,
         )?),
-        16 => invoke::call!(sift_agg_union_partials, bool_ptr, q)?,
-        17 => invoke::call!(sift_agg_window_cut, bool_ptr, q)?,
-        18 => invoke::call!(sift_agg_first_value_distinct, bool_ptr, q)?,
-        19 => invoke::call!(sift_agg_key_push, bool_ptr, q)?,
-        20 => invoke::call!(sift_agg_pk_strip, bool_ptr, q)?,
-        22 => invoke::call!(sift_agg_distinct_semi_scope, bool_ptr, q)?,
-        99 => invoke::call!(sift_cte_prune_materialized_outputs, bool_ptr, q)?,
+        16 => invoke::bool_ptr(sift_agg_union_partials as *mut core::ffi::c_void, q)?,
+        17 => invoke::bool_ptr(sift_agg_window_cut as *mut core::ffi::c_void, q)?,
+        18 => invoke::bool_ptr(sift_agg_first_value_distinct as *mut core::ffi::c_void, q)?,
+        19 => invoke::bool_ptr(sift_agg_key_push as *mut core::ffi::c_void, q)?,
+        20 => invoke::bool_ptr(sift_agg_pk_strip as *mut core::ffi::c_void, q)?,
+        22 => invoke::bool_ptr(sift_agg_distinct_semi_scope as *mut core::ffi::c_void, q)?,
+        99 => invoke::bool_ptr(
+            sift_cte_prune_materialized_outputs as *mut core::ffi::c_void,
+            q,
+        )?,
         _ => 0,
     };
     Ok(changed != 0)
@@ -478,7 +469,11 @@ pub(crate) fn outer_ref(node: *mut c_void) -> Result<bool, SiftError> {
     crate::ile::safety_pred::outer_refs_node_impl(node, 0)
 }
 pub(crate) fn planner_replaces(node: *mut c_void) -> Result<bool, SiftError> {
-    Ok(invoke::call!(sift_cte_planner_replaces, bool_ptr_ptr, p2u(node), 0)? != 0)
+    Ok(invoke::bool_ptr_ptr(
+        sift_cte_planner_replaces as *mut core::ffi::c_void,
+        node,
+        core::ptr::null_mut(),
+    )? != 0)
 }
 pub(crate) fn sort_expression(
     clause: *mut c_void,
@@ -493,11 +488,10 @@ pub(crate) fn window_vars(node: *mut c_void) -> Result<*mut c_void, SiftError> {
     )?)
 }
 pub(crate) fn safe_quals(quals: *mut c_void, flags: u8) -> Result<bool, SiftError> {
-    Ok(invoke::call!(
-        sift_cte_quals_ec_safe,
-        bool_ptr_u8,
-        p2u(quals),
-        u64::from(flags)
+    Ok(invoke::bool_ptr_u8(
+        sift_cte_quals_ec_safe as *mut core::ffi::c_void,
+        quals,
+        u64::from(flags),
     )? != 0)
 }
 pub(crate) fn and_clauses(quals: *mut c_void) -> Result<*mut c_void, SiftError> {
@@ -507,18 +501,17 @@ pub(crate) fn contains_window(node: *mut c_void) -> Result<bool, SiftError> {
     Ok(pg::ast_window(node)? != 0)
 }
 pub(crate) fn inlined(cte: *mut c_void) -> Result<bool, SiftError> {
-    Ok(invoke::call!(sift_cte_inlined, bool_ptr, p2u(cte))? != 0)
+    Ok(invoke::bool_ptr(sift_cte_inlined as *mut core::ffi::c_void, cte)? != 0)
 }
 pub(crate) fn folded_query(
     cache: *mut c_void,
     query: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(invoke::call!(
-        sift_cte_folded_query_cached,
-        ptr_ptr_ptr,
-        p2u(cache),
-        p2u(query)
-    )?))
+    Ok(invoke::ptr_ptr_ptr(
+        sift_cte_folded_query_cached as *mut core::ffi::c_void,
+        cache,
+        query,
+    )?)
 }
 pub(crate) fn window_target(
     list: *mut c_void,
@@ -529,61 +522,57 @@ pub(crate) fn window_target(
     if te.is_null() {
         return WinTleInfo::default();
     }
-    read_fields!(
-        te,
-        ex = FD_TARGETENTRY_EXPR,
-        rj = FD_TARGETENTRY_RESJUNK,
-        sgr = FD_TARGETENTRY_RESSORTGROUPREF
-    );
+    let ex = fd_ptr(te, FD_TARGETENTRY_EXPR);
+    let rj = fd_get(te, FD_TARGETENTRY_RESJUNK);
+    let sgr = fd_get(te, FD_TARGETENTRY_RESSORTGROUPREF);
     WinTleInfo {
         found: true,
         resjunk: rj != 0,
         ressortgroupref: sgr as u32,
-        expr: crate::plan::bridge::pg_ast::from_ptr(u2p(ex)),
+        expr: crate::plan::bridge::pg_ast::from_ptr(ex),
     }
 }
 pub(crate) fn shift_plan(context: *mut c_void) -> Result<[u64; 4], SiftError> {
     let ap = SiftApArgs::default().ptrs((context,)).with_u(&[0, 0, 3]);
     let p = op_d(4, 0, ap)?.p[0];
-    read_fields!(
-        p,
-        rt = FD_AGGPLAN_ROOT,
-        rl = FD_AGGPLAN_REL,
-        out = FD_AGGPLAN_OUT
-    );
-    let [parse, pr] = fd_batch(u2p(rt), [FD_PLANNERINFO_PARSE, FD_PLANNERINFO_PARENT_ROOT]);
-    let bri = fd_get(u2p(rl), FD_RELOPTINFO_BASERESTRICTINFO);
-    let oex = if out != 0 {
-        let rtg = fd_get(u2p(out), FD_RELOPTINFO_RELTARGET);
-        fd_get(u2p(rtg), FD_PATHTARGET_EXPRS)
+    let rt = fd_ptr(p, FD_AGGPLAN_ROOT);
+    let rl = fd_ptr(p, FD_AGGPLAN_REL);
+    let out = fd_ptr(p, FD_AGGPLAN_OUT);
+    let parse = fd_get(rt, FD_PLANNERINFO_PARSE);
+    let pr = fd_ptr(rt, FD_PLANNERINFO_PARENT_ROOT);
+    let bri = fd_get(rl, FD_RELOPTINFO_BASERESTRICTINFO);
+    let oex = if !out.is_null() {
+        let rtg = fd_ptr(out, FD_RELOPTINFO_RELTARGET);
+        fd_get(rtg, FD_PATHTARGET_EXPRS)
     } else {
         0
     };
-    Ok([parse, bri, oex, u64::from(pr != 0)])
+    Ok([parse, bri, oex, u64::from(!pr.is_null())])
 }
 pub(crate) fn in_date_range(
-    value: u64,
+    value: *mut core::ffi::c_void,
     bounds: &[i32],
-    low: u64,
-    high: u64,
+    low: *mut core::ffi::c_void,
+    high: *mut core::ffi::c_void,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::call!(
-        agg_date_in_range,
-        bool_ptr_i32_i32_bool_ptr_ptr,
+    Ok(invoke::bool_ptr_i32_i32_bool_ptr_ptr(
+        agg_date_in_range as *mut core::ffi::c_void,
         value,
         bounds[0] as u64,
         bounds[1] as u64,
         0,
         low,
-        high
+        high,
     )?)
 }
-pub(crate) fn append_quals(left: u64, right: u64) -> Result<u64, SiftError> {
-    Ok(invoke::call!(
-        agg_append_and_quals,
-        ptr_ptr_ptr,
+pub(crate) fn append_quals(
+    left: *mut core::ffi::c_void,
+    right: *mut core::ffi::c_void,
+) -> Result<*mut core::ffi::c_void, SiftError> {
+    Ok(invoke::ptr_ptr_ptr(
+        agg_append_and_quals as *mut core::ffi::c_void,
         left,
-        right
+        right,
     )?)
 }
 pub(crate) fn place_keys(

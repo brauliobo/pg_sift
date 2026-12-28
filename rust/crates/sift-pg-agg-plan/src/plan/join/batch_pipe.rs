@@ -1,9 +1,10 @@
 use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
+use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     CSiftBatchFilter, ExprCbHeader, bms_add, bms_members, mcxt_delete, mcxt_reset, p_u64, pc_u64,
-    pg_call, pg_cfi, pg_node_tag, pg_var_info, u64_p, u64_pm,
+    pg_call, pg_cfi, pg_node_tag, pg_var_info,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -14,8 +15,9 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
 use sift_col_api::agg_join::host_ops::batch_active_word;
 use sift_host::SiftError;
-use sift_pg_agg_abi::f1_abi_ws::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
+use sift_pg_base::guard;
 pub const SIFT_PIPE_MAX_COLS: usize = 64;
 /// C-ABI mirror of `SiftBatchProducer` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -142,24 +144,32 @@ fn batch_reg_lookup(
         ptr::null()
     })
 }
-pub fn batch_register(
-    estate: u64,
-    ps: u64,
-    kind: *const c_char,
-    next: u64,
-    reset: u64,
-    ctx: u64,
+pub fn register_batches(
+    estate: *mut sift_abi::PgExecutorState,
+    state: *mut c_void,
+    kind: &core::ffi::CStr,
+    first: usize,
+    context: *mut c_void,
 ) -> Result<(), SiftError> {
-    if batch_reg_insert(
-        p_u64(estate),
-        p_u64(ps),
-        kind,
-        pc_u64(next),
-        pc_u64(reset),
-        p_u64(ctx),
-    ) {
-        let qcx = join_host::structs::tail::executor(estate, 0)?[0];
-        join_host::complex::tail::execute(qcx, estate, 8, &[0])?[0];
+    let none = ptr::null_mut();
+    let callbacks = crate::plan::host::join::ext::tail::callback(none, none, 2, &[])?;
+    let (next, reset) = (callbacks[first], callbacks[first + 1]);
+    batch_register(estate, state, kind.as_ptr(), next, reset, context)?;
+    crate::plan::host::join::structs::tail::update_state(state, context, 2)?;
+    Ok(())
+}
+pub fn batch_register(
+    estate: *mut sift_abi::PgExecutorState,
+    ps: *mut c_void,
+    kind: *const c_char,
+    next: *mut c_void,
+    reset: *mut c_void,
+    ctx: *mut c_void,
+) -> Result<(), SiftError> {
+    if batch_reg_insert(estate, ps, kind, next, reset, ctx) {
+        let qcx =
+            join_host::structs::tail::executor((estate).cast(), 0)?[0] as usize as *mut c_void;
+        join_host::complex::tail::release_group_on_reset(qcx, estate.cast())?;
     }
     Ok(())
 }
@@ -171,16 +181,7 @@ pub extern "C" fn sift_batch_register(
     reset: *const c_void,
     ctx: *mut c_void,
 ) {
-    pg_call(|| {
-        batch_register(
-            u64_pm(estate),
-            u64_pm(ps),
-            kind,
-            u64_p(next),
-            u64_p(reset),
-            u64_pm(ctx),
-        )
-    });
+    pg_call(|| batch_register(estate, ps, kind, next.cast_mut(), reset.cast_mut(), ctx));
 }
 pub fn sift_batch_unregister(estate: *mut sift_abi::PgExecutorState, ps: *mut c_void) {
     if estate.is_null() || ps.is_null() {
@@ -194,15 +195,15 @@ pub fn sift_batch_unregister(estate: *mut sift_abi::PgExecutorState, ps: *mut c_
         }
     });
 }
-fn unwrap_passthrough(mut ps: u64) -> Result<u64, SiftError> {
-    while ps != 0 {
+fn unwrap_passthrough(mut ps: *mut c_void) -> Result<*mut c_void, SiftError> {
+    while !ps.is_null() {
         let ps0 = join_host::structs::tail::plan_state(ps)?;
         if ((ps0[0] >> 16) & 1) == 0 {
             break;
         }
         let ps1 = join_host::structs::tail::state_exprs(ps, 0)?;
         let sub = join_host::structs::tail::state_children(ps)?[2];
-        if ps1[1] == 0 && ps1[2] == 0 && sub != 0 {
+        if ps1[1].is_null() && ps1[2].is_null() && !sub.is_null() {
             ps = sub;
             continue;
         }
@@ -210,32 +211,36 @@ fn unwrap_passthrough(mut ps: u64) -> Result<u64, SiftError> {
     }
     Ok(ps)
 }
-pub fn batch_lookup(estate: u64, ps: u64) -> Result<*const CSiftBatchProducer, SiftError> {
+pub fn batch_lookup(
+    estate: *mut sift_abi::PgExecutorState,
+    ps: *mut c_void,
+) -> Result<*const CSiftBatchProducer, SiftError> {
     let target = unwrap_passthrough(ps)?;
-    Ok(batch_reg_lookup(p_u64(estate), p_u64(target)))
+    Ok(batch_reg_lookup(estate, target))
 }
-pub fn pipe_batch_init(b: &mut CSiftPipeBatch, cx: u64, desc: u64) -> Result<(), SiftError> {
+pub fn pipe_batch_init(
+    b: &mut CSiftPipeBatch,
+    cx: *mut c_void,
+    desc: *mut c_void,
+) -> Result<(), SiftError> {
     unsafe { ptr::write_bytes(b as *mut CSiftPipeBatch, 0, 1) };
-    let natts = if desc != 0 {
+    let natts = if !desc.is_null() {
         (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize
     } else {
         0
     };
-    b.desc = p_u64(desc);
+    b.desc = desc;
     b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as c_int;
-    b.sel = p_u64(join_host::memory(cx, size_of::<CSiftBatchSel>() as u64, 4, &[64])?[0]);
-    b.batch_cx = p_u64(join_host::memory(cx, u64_p(c"sift pipe batch".as_ptr()), 3, &[0])?[0]);
+    b.sel = join_host::aligned(cx, size_of::<CSiftBatchSel>() as u64)?.cast();
+    b.batch_cx = join_host::create_context(cx, c"sift pipe batch".as_ptr().cast_mut().cast())?;
     if b.ncols == 0 {
         return Ok(());
     }
-    b.valid = p_u64(
-        join_host::memory(
-            cx,
-            (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64,
-            5,
-            &[],
-        )?[0],
-    );
+    b.valid = join_host::context_zero(
+        cx,
+        (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64,
+    )?
+    .cast();
     for c in 0..b.ncols as usize {
         let a = join_host::structs::tail::attribute(desc, c as u64)?;
         let typid = a[0] as u32;
@@ -245,20 +250,13 @@ pub fn pipe_batch_init(b: &mut CSiftPipeBatch, cx: u64, desc: u64) -> Result<(),
         let vt = if !native {
             SVEC_DATUM
         } else {
-            join_host::ext::result_type(u64::from(typid), 0, 0)?[0] as u32
+            join_host::ext::result_type(u64::from(typid), 0, core::ptr::null_mut())?[0] as u32
         };
-        let csz = join_host::ext::result_type(0, u64::from(vt), 0)?[1] as usize;
+        let csz = join_host::ext::result_type(0, u64::from(vt), core::ptr::null_mut())?[1] as usize;
         b.typid[c] = typid;
         b.typlen[c] = attlen;
         b.typbyval[c] = attbyval;
-        b.data[c] = p_u64(
-            join_host::memory(
-                cx,
-                (SIFT_VEC_LEN * csz + SIFT_VEC_PAD) as u64,
-                4,
-                &[SIFT_VEC_ALIGN as u64],
-            )?[0],
-        );
+        b.data[c] = join_host::aligned(cx, (SIFT_VEC_LEN * csz + SIFT_VEC_PAD) as u64)?;
         let vptr = unsafe { b.valid.add(c * SIFT_VEC_WORDS) };
         b.col[c] = CSiftVec {
             data: b.data[c],
@@ -283,7 +281,7 @@ pub fn batch_put_value(
     typid: u32,
     typbyval: bool,
     typlen: i16,
-    cx: u64,
+    cx: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let idx = usize::from(r);
@@ -291,17 +289,17 @@ pub fn batch_put_value(
             let val = if typbyval {
                 d
             } else {
-                let old = join_host::memory(cx, 0, 2, &[])?[0];
-                let copied = join_host::memory(d, 0, 0, &[i64::from(typlen) as u64])?[0];
-                join_host::memory(old, 0, 2, &[])?[0];
+                let old = join_host::switch_context(cx)?[0];
+                let copied = join_host::copy_datum(d, 0, i64::from(typlen) as u64)?;
+                join_host::switch_context(old)?[0];
                 copied
             };
             *data.cast::<usize>().add(idx) = val as usize;
         } else if vtype == SVEC_STRVIEW {
-            let old = join_host::memory(cx, 0, 2, &[])?[0];
-            let dt = join_host::complex::tail::execute(d, 0, 5, &[])?;
-            let src = pc_u64::<u8>(dt[0]);
-            let len = dt[1] as u32;
+            let old = join_host::switch_context(cx)?[0];
+            let dt = join_host::complex::tail::packed_bytes(d)?;
+            let src = pc_u64::<u8>(dt.0);
+            let len = dt.1 as u32;
             let mut sv = CSiftStrView {
                 len,
                 prefix: [0u8; 4],
@@ -316,7 +314,8 @@ pub fn batch_put_value(
                     ptr::copy_nonoverlapping(src.add(4), sv.u.tail.as_mut_ptr(), len as usize - 4);
                 }
             } else {
-                let copy = p_u64::<u8>(join_host::memory(0, u64::from(len), 5, &[])?[0]);
+                let copy =
+                    join_host::context_zero(core::ptr::null_mut(), u64::from(len))?.cast::<u8>();
                 ptr::copy_nonoverlapping(src, copy, len as usize);
                 ptr::copy_nonoverlapping(copy, sv.prefix.as_mut_ptr(), 4);
                 sv.u = CSiftStrViewTail {
@@ -324,22 +323,22 @@ pub fn batch_put_value(
                 };
             }
             *data.cast::<CSiftStrView>().add(idx) = sv;
-            join_host::memory(old, 0, 2, &[])?[0];
+            join_host::switch_context(old)?[0];
         } else {
-            join_host::ext::tail::result(u64::from(typid), u64_pm(data), 0, &[u64::from(r), d])?[0];
+            join_host::ext::tail::result_put(u64::from(typid), data, u64::from(r), d)?;
         }
         Ok(())
     }
 }
-pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: u64) -> Result<(), SiftError> {
+pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let r = b.nrows;
         if usize::from(r) >= SIFT_VEC_LEN {
             return Err(SiftError::invariant("pipe batch overflow"));
         }
-        let sl = join_host::complex::tail::execute(slot, 1, 3, &[])?;
-        let vals = pc_u64::<usize>(sl[0]);
-        let nulls = pc_u64::<bool>(sl[1]);
+        let sl = join_host::complex::tail::slot_values(slot, 1)?;
+        let vals = sl.0.cast::<usize>();
+        let nulls = sl.1.cast::<bool>();
         let ri = usize::from(r);
         for c in 0..b.ncols.max(0) as usize {
             let (is_null, val) = (*nulls.add(c), *vals.add(c) as u64);
@@ -353,7 +352,7 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: u64) -> Result<(), S
                     b.typid[c],
                     b.typbyval[c],
                     b.typlen[c],
-                    u64_pm(b.batch_cx),
+                    b.batch_cx.cast(),
                 )?;
             }
         }
@@ -366,7 +365,7 @@ pub unsafe extern "C" fn sift_pipe_batch_append_slot(
     b: *mut CSiftPipeBatch,
     slot: *mut sift_abi::HostSlot,
 ) {
-    pg_call(|| pipe_batch_append_slot(unsafe { &mut *b }, u64_pm(slot)));
+    pg_call(|| pipe_batch_append_slot(unsafe { &mut *b }, slot.cast()));
 }
 fn fill_slot_col(
     b: &CSiftPipeBatch,
@@ -375,44 +374,48 @@ fn fill_slot_col(
     vals: *mut usize,
     nulls: *mut bool,
 ) -> Result<(), SiftError> {
-    let d = join_host::complex::tail::lookup(
-        u64_p(&b.col[c]),
+    let d = join_host::complex::tail::vec_datum_res(
+        (&raw const b.col[c]).cast_mut().cast(),
         u64::from(row),
-        5,
-        &[u64::from(b.typid[c]), 0],
+        u64::from(b.typid[c]),
+        0,
     )?;
     unsafe {
-        *vals.add(c) = d[0] as usize;
-        *nulls.add(c) = d[1] != 0;
+        *vals.add(c) = d.0 as usize;
+        *nulls.add(c) = d.1 != 0;
     }
     Ok(())
 }
-pub fn pipe_batch_slot_at(b: &CSiftPipeBatch, row: u16, slot: u64) -> Result<(), SiftError> {
-    join_host::finish_slot(slot, 0, 1, &[])?[0];
-    let sl = join_host::complex::tail::execute(slot, 0, 3, &[])?;
-    let (vals, nulls) = (p_u64::<usize>(sl[0]), p_u64::<bool>(sl[1]));
+pub fn pipe_batch_slot_at(
+    b: &CSiftPipeBatch,
+    row: u16,
+    slot: *mut c_void,
+) -> Result<(), SiftError> {
+    join_host::clear_slot(slot)?;
+    let sl = join_host::complex::tail::slot_values(slot, 0)?;
+    let (vals, nulls) = (sl.0.cast::<usize>(), sl.1.cast::<bool>());
     for c in 0..b.ncols.max(0) as usize {
         fill_slot_col(b, row, c, vals, nulls)?;
     }
-    join_host::slot(slot, 0, 1)?[0];
+    join_host::store_virtual(slot)?[0];
     Ok(())
 }
 pub fn pipe_batch_slot_cols(
     b: &CSiftPipeBatch,
     row: u16,
-    cols: u64,
-    slot: u64,
+    cols: *mut c_void,
+    slot: *mut c_void,
 ) -> Result<(), SiftError> {
-    join_host::finish_slot(slot, 0, 1, &[])?[0];
-    let sl = join_host::complex::tail::execute(slot, 0, 3, &[])?;
-    let (vals, nulls) = (p_u64::<usize>(sl[0]), p_u64::<bool>(sl[1]));
+    join_host::clear_slot(slot)?;
+    let sl = join_host::complex::tail::slot_values(slot, 0)?;
+    let (vals, nulls) = (sl.0.cast::<usize>(), sl.1.cast::<bool>());
     if b.ncols > 0 {
         unsafe { ptr::write_bytes(nulls, 1, b.ncols as usize) };
     }
     for ci in bms_members(cols)? {
         fill_slot_col(b, row, ci as usize, vals, nulls)?;
     }
-    join_host::slot(slot, 0, 1)?[0];
+    join_host::store_virtual(slot)?[0];
     Ok(())
 }
 #[repr(C)]
@@ -420,8 +423,8 @@ struct OuterColsCtx {
     hdr: ExprCbHeader,
     cols: u64,
 }
-pub fn cb_walk_outer_cols(ctx: *mut c_void, node: u64) -> Result<bool, SiftError> {
-    if node == 0 {
+pub fn cb_walk_outer_cols(ctx: *mut c_void, node: *mut c_void) -> Result<bool, SiftError> {
+    if node.is_null() {
         return Ok(false);
     }
     let c = unsafe { &mut *ctx.cast::<OuterColsCtx>() };
@@ -432,21 +435,23 @@ pub fn cb_walk_outer_cols(ctx: *mut c_void, node: u64) -> Result<bool, SiftError
         }
         return Ok(false);
     }
-    Ok(join_host::mutate(node, u64_pm(c), 1, &[])?[0] != 0)
+    Ok(join_host::mutate(u64_p(node), core::ptr::from_mut(c).cast(), 1, &[])?[0] != 0)
 }
-pub fn batch_outer_cols(expr: u64) -> Result<u64, SiftError> {
+pub fn batch_outer_cols(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut ctx = OuterColsCtx {
-        hdr: ExprCbHeader { kind: 2 },
+        hdr: ExprCbHeader {
+            step: |c, n| cb_walk_outer_cols(c, p_u64(n)).map(u64::from),
+        },
         cols: 0,
     };
     cb_walk_outer_cols((&raw mut ctx).cast::<c_void>(), expr)?;
-    Ok(ctx.cols)
+    Ok(ctx.cols as usize as *mut c_void)
 }
 pub fn pipe_batch_eval_filters(
     b: &CSiftPipeBatch,
     ecxt: u64,
-    slot: u64,
-    cols: u64,
+    slot: *mut c_void,
+    cols: *mut c_void,
     filters: &mut [CSiftBatchFilter],
 ) -> Result<(), SiftError> {
     let n = b.nrows;
@@ -457,68 +462,65 @@ pub fn pipe_batch_eval_filters(
         }
     }
     let sel = unsafe { &*b.sel };
-    let per_tuple = join_host::executor_state(ecxt, 0, 2)?[0];
+    let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?;
     for w in 0..nwords {
         let mut bits = batch_active_word(sel.all_active, sel.mask[w], w as u32, nwords as u32, n);
         while bits != 0 {
             let tz = bits.trailing_zeros();
             let r = (w as u16) * 64 + tz as u16;
             bits &= bits - 1;
-            join_host::finish_node(ecxt, 0, 2, &[])?[0];
-            let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
+            join_host::reset_expr_context(ecxt)?;
+            let old = join_host::switch_context(per_tuple)?[0];
             pipe_batch_slot_cols(b, r, cols, slot)?;
-            join_host::finish_node(ecxt, slot, 4, &[])?[0];
+            join_host::set_exprcontext_ecxt_outertuple(ecxt, slot)?;
             for f in filters.iter_mut() {
-                let d = join_host::complex::tail::execute(u64_pm(f.state), ecxt, 1, &[])?;
-                if d[1] == 0 && d[0] != 0 {
+                let d = join_host::complex::tail::eval_expr(f.state, ecxt)?;
+                if d.1 == 0 && d.0 != 0 {
                     f.mask[w] |= 1u64 << (r & 63);
                 }
             }
-            join_host::memory(old, 0, 2, &[])?[0];
+            join_host::switch_context(old)?[0];
         }
     }
     Ok(())
 }
 pub fn batch_puller_init(
     p: &mut CSiftBatchPuller,
-    estate: u64,
-    ps: u64,
-    cx: u64,
+    estate: *mut sift_abi::PgExecutorState,
+    ps: *mut c_void,
+    cx: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let unwrapped = unwrap_passthrough(ps)?;
         ptr::write_bytes(p as *mut CSiftBatchPuller, 0, 1);
-        p.estate = p_u64(estate);
-        p.ps = p_u64(ps);
+        p.estate = estate;
+        p.ps = ps;
         p.prod = batch_lookup(estate, ps)?;
         if !p.prod.is_null() {
             return Ok(());
         }
-        if unwrapped != 0 && ((join_host::structs::tail::plan_state(unwrapped)?[0] >> 19) & 1) != 0
+        if !unwrapped.is_null()
+            && ((join_host::structs::tail::plan_state(unwrapped)?[0] >> 19) & 1) != 0
         {
             let a = join_host::structs::tail::append_state(unwrapped)?;
             let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
             let nplans = a[0] as usize;
-            if nplans > 0 && a[1] == 0 && a[2] == 0 && qual == 0 {
+            if nplans > 0 && a[1] == 0 && a[2] == 0 && qual.is_null() {
                 p.narms = nplans as c_int;
                 p.union_arms = p_u64(a[3]);
-                p.arm_pullers = p_u64(
-                    join_host::memory(
-                        cx,
-                        (nplans * size_of::<*mut CSiftBatchPuller>()) as u64,
-                        5,
-                        &[],
-                    )?[0],
-                );
+                p.arm_pullers = join_host::context_zero(
+                    cx,
+                    (nplans * size_of::<*mut CSiftBatchPuller>()) as u64,
+                )?
+                .cast();
                 for i in 0..nplans {
-                    let ap: *mut CSiftBatchPuller = p_u64(
-                        join_host::memory(cx, size_of::<CSiftBatchPuller>() as u64, 5, &[])?[0],
-                    );
+                    let ap: *mut CSiftBatchPuller =
+                        join_host::context_zero(cx, size_of::<CSiftBatchPuller>() as u64)?.cast();
                     let arm_ps = {
                         *p.arm_pullers.add(i) = ap;
                         *p.union_arms.add(i)
                     };
-                    batch_puller_init(&mut *ap, estate, u64_pm(arm_ps), cx)?;
+                    batch_puller_init(&mut *ap, estate, arm_ps, cx)?;
                 }
             }
         }
@@ -532,13 +534,13 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         }
         if !p.prod.is_null() {
             let prod = &*p.prod;
-            if join_host::ext::tail::callback(
-                u64_p(prod.next),
-                u64_pm(prod.ctx),
+            if !join_host::ext::tail::callback(
+                prod.next.cast_mut(),
+                prod.ctx,
                 1,
-                &[u64_pm(out)],
+                &[core::ptr::from_mut(out).cast::<c_void>()],
             )?[0]
-                != 0
+                .is_null()
             {
                 p.batches_direct += 1;
                 return Ok(true);
@@ -565,12 +567,12 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         sift_pipe_batch_reset(out);
         while usize::from(out.nrows) < SIFT_VEC_LEN {
             pg_cfi(false)?;
-            let s = join_host::complex::tail::execute(u64_pm(p.ps), 0, 0, &[])?;
-            if s[1] != 0 {
+            let s = join_host::complex::tail::exec_proc_node(p.ps)?;
+            if !s.1.is_null() {
                 p.eof = true;
                 break;
             }
-            pipe_batch_append_slot(out, s[0])?;
+            pipe_batch_append_slot(out, s.0)?;
         }
         if out.nrows == 0 {
             return Ok(false);
@@ -587,7 +589,7 @@ pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
         if !p.prod.is_null() {
             let prod = &*p.prod;
             if !prod.reset.is_null() {
-                join_host::ext::tail::explain_join(u64_p(prod.reset), u64_pm(prod.ctx), 9, &[])?[0];
+                join_host::ext::tail::explain_with_callback(prod.reset.cast_mut(), prod.ctx)?;
             }
         }
         if !p.arm_pullers.is_null() {
@@ -618,7 +620,7 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
                 batch.col[c].dense = true;
                 batch.col[c].sel = ptr::null_mut();
             }
-            mcxt_reset(u64_pm(batch.batch_cx))?;
+            mcxt_reset(batch.batch_cx)?;
             Ok(())
         });
     }
@@ -626,7 +628,7 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
 pub unsafe fn pipe_batch_free(b: *mut CSiftPipeBatch) -> Result<(), SiftError> {
     unsafe {
         let batch = &mut *b;
-        mcxt_delete(u64_pm(batch.batch_cx))?;
+        mcxt_delete(batch.batch_cx)?;
         for c in 0..batch.ncols as usize {
             host_free_ptr(batch.data[c]);
         }
@@ -662,7 +664,7 @@ pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
     unsafe {
         let puller = &mut *p;
         if !puller.arm_pullers.is_null() {
-            for &arm in sift_pg_base::guard::opt_slice(puller.arm_pullers, puller.narms as usize) {
+            for &arm in guard::opt_slice(puller.arm_pullers, puller.narms as usize) {
                 if !arm.is_null() {
                     batch_puller_free(arm);
                     host_free_ptr(arm);

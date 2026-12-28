@@ -579,7 +579,7 @@ sift_ile_free(void *arg0, uint64 *out, SiftErrBuf *err)
 	out[0] = 0;
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_owned(uint64 arg0, void *arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_owned(void *arg0, void *arg1, void *arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((
 			arg3 != 0 ? ((P(SiftRsOwned, arg0)->ptr = NULL), 0)
 					  : U(sift_rs_own(P(MemoryContextData, arg0), arg1, (void (*)(void *))(uintptr_t)arg2))));
@@ -597,7 +597,7 @@ SiftStatus sift_ile_reset(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, Si
 																		   : "sift agg sip rescan",
 																 ALLOCSET_SMALL_SIZES))));
 	); }
-SiftStatus sift_ile_hooks(uint64 arg0, PlannerInfo *arg1, uint64 arg2, RelOptInfo *arg3, uint64 arg4, void *arg5, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_hooks(uint64 arg0, PlannerInfo *arg1, uint64 arg2, RelOptInfo *arg3, void *arg4, void *arg5, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((
 			arg0 == 0
 				? (sift_agg_topn_upper_paths(arg1, (UpperRelationKind)arg2, arg3, P(RelOptInfo, arg4), arg5),
@@ -643,7 +643,7 @@ SiftStatus sift_ile_card(const SiftCardStatsView *arg0, uint64 arg1, uint64 *out
 					 : 0));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_unpack(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_unpack(uint64 arg0, void *arg1, void *arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] =
 			((arg0 == 1	  ? (sift_agg_derive_unpack(P(SiftAggSpec, arg1), P(const List, arg2), (int)arg3), 0)
 			  : arg0 == 3 ? (sift_agg_part_prune_unpack(P(List, arg1), P(SiftAggSpec, arg2)), 0)
@@ -656,7 +656,7 @@ SiftStatus sift_ile_unpack(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, u
 			  : arg0 == 7 ? U(sift_agg_scope_route_unpack(P(const List, arg1)))
 						  : P(const ParamListInfoData, arg1)->numParams));
 	); }
-SiftStatus sift_ile_bind(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, SiftAggVexpr *arg6, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_bind(uint64 arg0, void *arg1, uint64 arg2, uint64 arg3, uint64 arg4, void *arg5, SiftAggVexpr *arg6, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] =
 			((arg0 == 3	  ? (sift_agg_input_bind(P(SiftAggInput, arg1), P(EState, arg2)), 0)
 			  : arg0 == 0 ? (uint64)(int64)sift_agg_input_add_var(P(SiftAggInput, arg1), P(const Var, arg2))
@@ -682,7 +682,7 @@ SiftStatus sift_ile_close(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, Si
 									TupleDescAttr(P(TupleDescData, arg1), (int)arg2 - 1)->attisdropped,
 									TupleDescAttr(P(TupleDescData, arg1), (int)arg2 - 1)->attnotnull)));
 	); }
-SiftStatus sift_ile_custom_state(uint64 arg0, uint64 arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_custom_state(void *arg0, uint64 arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		CustomScanState *css = P(CustomScanState, arg0);
 		const CustomScan *cs = arg1 == 2   ? P(const CustomScan, arg0)
 							   : arg1 == 0 ? (const CustomScan *)css->ss.ps.plan
@@ -699,7 +699,7 @@ SiftStatus sift_ile_custom_state(uint64 arg0, uint64 arg1, void *arg2, uint64 *o
 			  : arg1 == 5 ? U(ExecInitQual(P(List, arg0), NULL))
 						  : (sift_cscan_rescan(css), 0)));
 	); }
-SiftStatus sift_ile_slot(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, const bool *arg4, uint64 arg5, uint64 *out, SiftErrBuf *err)
+SiftStatus sift_ile_slot(uint64 arg0, void *arg1, uint64 arg2, void *arg3, const bool *arg4, uint64 arg5, uint64 *out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY( {
 			bool nl = false;
@@ -760,7 +760,7 @@ SiftStatus sift_ile_explain(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, 
 				 ? sift_sip_is_empty(P(const SiftSipFilter, arg1))
 				 : p2(out, P(const SiftSipFilter, arg1)->n_blocks, P(const SiftSipFilter, arg1)->key_type));
 	); }
-SiftStatus sift_ile_rank(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err)
+SiftStatus sift_ile_rank(uint64 arg0, void *arg1, void *arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY( {
 			ItemPointerData tid;
@@ -808,7 +808,7 @@ SiftStatus sift_ile_rank(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uin
 	done:
 		(void)0;
 	); }
-SiftStatus sift_ile_visibility(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6, uint64 arg7, uint64 arg8, SiftPlan *arg9, uint64 *out, SiftErrBuf *err)
+SiftStatus sift_ile_visibility(uint64 arg0, uint64 arg1, void *arg2, void *arg3, void *arg4, void *arg5, void *arg6, uint64 arg7, uint64 arg8, SiftPlan *arg9, uint64 *out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY( {
 			if (arg0 == 4) {
@@ -848,7 +848,7 @@ SiftStatus sift_ile_visibility(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg
 									P(TupleTableSlot, (arg0 == 1 ? arg5 : arg4)));
 				if (ok)
 					doc = sift_bm25_slot_doc(
-						P(RelationData, arg2), P(RelationData, arg3), P(IndexInfo, (arg0 == 1 ? arg4 : arg7)),
+						P(RelationData, arg2), P(RelationData, arg3), P(IndexInfo, (arg0 == 1 ? U(arg4) : arg7)),
 						P(TupleTableSlot, (arg0 == 1 ? arg5 : arg4)), P(EState, (arg0 == 1 ? arg6 : arg5)));
 				ResetPerTupleExprContext(P(EState, (arg0 == 1 ? arg6 : arg5)));
 				{

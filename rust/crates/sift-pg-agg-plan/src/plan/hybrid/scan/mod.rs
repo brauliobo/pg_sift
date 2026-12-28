@@ -21,8 +21,11 @@ use crate::plan::hybrid::store::{
     hybrid_heap_check, hybrid_next_candidate, hybrid_next_hit, hybrid_open_visibility,
     hybrid_rest_row, hybrid_runtime_route, hybrid_unscored_plan,
 };
-use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
-use core::ffi::{c_int, c_void};
+use crate::plan::s1::exec::executor;
+use crate::plan::s1::host::S1Io;
+use crate::plan::s1::hybrid::custom_scan;
+use core::ffi::c_int;
+use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::pg::{NUMERICOID, TEXTOID, UUIDOID, VARCHAROID, VARHDRSZ};
 use sift_host::SiftError;
@@ -34,39 +37,39 @@ const GSEL_SPARSE_SEL: u32 = 2;
 use crate::abi::consts::INT4ARRAYOID;
 use crate::abi::consts::INT8ARRAYOID;
 use crate::plan::consts::SELF_ITEM_POINTER_ATTNO_INT as SELF_ITEM_POINTER_ATTNO;
-fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
+fn setup_columns(sh: *mut c_void, ptr: *mut RustHybState) -> Result<(), SiftError> {
     unsafe {
         let (tlist, is_table, store_index, tsch_att_first, scanrelid) = {
             let st = &*ptr;
             (
-                st.scan_tlist,
+                st.scan_tlist as usize as *mut sift_abi::PgList,
                 st.is_table,
-                st.store_index,
+                st.store_index as usize as *mut c_void,
                 st.tsch_att_first,
                 st.scanrelid,
             )
         };
-        let ncols = pg_fields::length(tlist as *const _) as usize;
+        let ncols = pg_fields::length(tlist.cast_const()) as usize;
         let mut cols = Vec::with_capacity(ncols);
         let mut leaves = Vec::with_capacity(ncols);
         let (mut covered, mut scored) = (true, false);
         let (indnatts, indkey_p, first_p) = if !is_table {
             (
-                s1_exec_6(50, [sh, 29, store_index, 0, 0, 0], 28, 0)?[0] as usize,
-                s1_exec_6(50, [sh, 27, store_index, 0, 0, 0], 28, 0)?[0] as usize as *const i16,
-                s1_exec_6(50, [sh, 28, store_index, 0, 0, 0], 28, 0)?[0] as usize as *const c_int,
+                crate::plan::s1::hybrid::exec::scan_catalog(store_index)? as usize,
+                crate::plan::s1::hybrid::exec::index_key_columns(store_index)?.cast::<i16>(),
+                crate::plan::s1::hybrid::exec::col_rel(store_index)?.cast::<c_int>(),
             )
         } else {
-            (0, ptr::null(), ptr::null())
+            (0, ptr::null_mut(), ptr::null_mut())
         };
         let indkey = opt_slice(indkey_p, indnatts);
         for idx in 0..ncols {
-            let te = pg_fields::nth(tlist as *const _, idx as i64);
-            let ex = pg_fields::target_expr(te as *const _);
-            if pg_fields::tag(ex as *const _) == TAG_VAR {
-                let vp = pg_fields::var_info(ex as *const _);
+            let te = pg_fields::nth(tlist.cast_const(), idx as i64).cast::<sift_abi::PgNode>();
+            let ex = pg_fields::target_expr(te.cast_const());
+            if pg_fields::tag(ex.cast_const()) == TAG_VAR {
+                let vp = pg_fields::var_info(ex.cast_const());
                 let attno = ((vp >> 16) & 0xffff) as i16 as i32;
-                let typid = pg_fields::var_type(ex as *const _) as u32;
+                let typid = pg_fields::var_type(ex.cast_const()) as u32;
                 if attno == SELF_ITEM_POINTER_ATTNO {
                     cols.push(HybridCol {
                         kind: HC_CTID,
@@ -89,17 +92,13 @@ fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
                     found
                 };
                 let (cflags, num_ok, scale) = if !is_table && leaf >= 0 {
-                    let ci = s1_exec_6(
-                        50,
-                        [sh, store_index, leaf as u32 as u64, u64::from(typid), 0, 0],
-                        6,
-                        0,
+                    let ci = crate::plan::s1::hybrid::exec::column_definition(
+                        sh,
+                        store_index,
+                        leaf as u32 as u64,
+                        u64::from(typid),
                     )?;
-                    (
-                        (ci[0] & 0xffff) as u32,
-                        ((ci[0] >> 17) & 1) != 0,
-                        ci[1] as i32,
-                    )
+                    ((ci.0 & 0xffff) as u32, ((ci.0 >> 17) & 1) != 0, ci.1 as i32)
                 } else {
                     (0u32, false, 0i32)
                 };
@@ -134,7 +133,7 @@ fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
                     });
                 }
             } else {
-                let sr = s1_ast_6(50, [ex, u64::from(scanrelid), 0, 0, 0, 0], 16, 5)?[0];
+                let sr = custom_scan::is_score_expr((ex).cast(), u64::from(scanrelid))?;
                 if sr != 1 {
                     return Err(SiftError::invalid(
                         "sift: the hybrid scan outputs scores only",
@@ -186,29 +185,31 @@ fn view_row_bytes(cols: &[HybridCol], views: *const CColView, r: usize) -> usize
     }
 }
 fn decode_view_cell(
-    sh: u64,
+    sh: *mut c_void,
     col: &HybridCol,
     views: *const CColView,
     r: usize,
 ) -> Result<Option<(usize, bool)>, SiftError> {
-    let cv_ptr = unsafe { views.add(col.leaf as usize) } as usize as u64;
-    let mut io = S1Io {
-        a: [sh, 4, cv_ptr, r as u64, u64::from(col.typid), 0],
-        i: [29, 0, i64::from(col.scale), 0],
-        f: [0.0; 4],
-        out: [0; 4],
-    };
-    let _ = s1_exec(50, &mut io)?;
-    if io.out[0] == 0 {
+    let cv_ptr = (unsafe { views.add(col.leaf as usize) })
+        .cast_mut()
+        .cast::<c_void>();
+    let io_out = crate::plan::s1::hybrid::exec::view_value_datum(
+        sh,
+        cv_ptr,
+        r as u64,
+        u64::from(col.typid),
+        i64::from(col.scale),
+    )?;
+    if io_out.0 == 0 {
         return Ok(None);
     }
-    if io.out[1] != 0 {
+    if io_out.1 != 0 {
         return Ok(Some((0, true)));
     }
-    Ok(Some((io.out[2] as usize, false)))
+    Ok(Some((io_out.2 as usize, false)))
 }
 fn keep_row(
-    sh: u64,
+    sh: *mut c_void,
     ptr: *mut RustHybState,
     views: *const CColView,
     tids: *const u64,
@@ -232,12 +233,16 @@ fn keep_row(
             } else {
                 0
             };
-            ((*ptr).cols.len(), (*ptr).chunk_cxt, vb)
+            (
+                (*ptr).cols.len(),
+                (*ptr).chunk_cxt as usize as *mut c_void,
+                vb,
+            )
         };
         let Some(va) = (*ptr).chunk_buf.push(key, sc, nh, ncols, vbytes, budget) else {
             return Ok(());
         };
-        let old = s1_exec_q(1, chunk_cxt, 0, 0, 0, 7)?[0];
+        let old = crate::plan::host::pg::switch(chunk_cxt);
         let mut all_ok = true;
         for c in 0..ncols {
             let col = (&(*ptr).cols)[c];
@@ -255,18 +260,18 @@ fn keep_row(
                 }
             }
         }
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+        let _ = crate::plan::host::pg::switch(old);
         if !all_ok {
             (*ptr).chunk_buf.mark_heap();
         }
         Ok(())
     }
 }
-fn row_sink(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
+fn row_sink(sh: *mut c_void, b_ptr: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let (ptr, p) = hyb_shell_ptrs(sh)?;
         let budget = ((p[19] as i64).max(1) as usize) * 512;
-        let b = &*(b_ptr as usize as *const CSiftHybridBatch);
+        let b = &*b_ptr.cast::<CSiftHybridBatch>();
         let sel_kind = if b.sel.is_null() {
             None
         } else {
@@ -275,10 +280,10 @@ fn row_sink(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
         if sel_kind == Some(GSEL_EMPTY) {
             return Ok(());
         }
-        let (fetch_heap, chunk_cxt) = ((*ptr).fetch_heap, (*ptr).chunk_cxt);
+        let (fetch_heap, chunk_cxt) = ((*ptr).fetch_heap, (*ptr).chunk_cxt as usize as *mut c_void);
         let views = b.cols.cast::<CColView>();
         if sel_kind == Some(GSEL_SPARSE_SEL) {
-            let used = s1_exec_q(1, chunk_cxt, 0, 0, 0, 8)?[0] as usize;
+            let used = crate::plan::host::pg::allocated(chunk_cxt, 0)? as usize;
             (*ptr).chunk_buf.sync_mem(used, budget);
             let (nsel, offs_p) = ((*b.sel).nselected as usize, (*b.sel).offsets.as_ptr());
             let offs = slice::from_raw_parts(offs_p, nsel);
@@ -300,7 +305,7 @@ fn row_sink(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
         let n = b.n.max(0) as usize;
         for r in 0..n {
             if (r & 63) == 0 {
-                let used = s1_exec_q(1, chunk_cxt, 0, 0, 0, 8)?[0] as usize;
+                let used = crate::plan::host::pg::allocated(chunk_cxt, 0)? as usize;
                 (*ptr).chunk_buf.sync_mem(used, budget);
             }
             if (((*b.live.add(r >> 6)) >> (r & 63)) & 1) != 0 {
@@ -312,22 +317,22 @@ fn row_sink(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
+fn or_sink_scan(sh: *mut c_void, b_ptr: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
-        let b = &*(b_ptr as usize as *const CSiftHybridBatch);
+        let b = &*b_ptr.cast::<CSiftHybridBatch>();
         let (slot, chunk_cxt, covered, exact_quals, heap, heapslot, or_rows, out_tid_ptr, ncols) = (
-            (*ptr).scan_slot,
-            (*ptr).chunk_cxt,
+            (*ptr).scan_slot as usize as *mut c_void,
+            (*ptr).chunk_cxt as usize as *mut c_void,
             (*ptr).covered,
             (*ptr).exact_quals,
-            (*ptr).heap,
-            (*ptr).heapslot,
-            (*ptr).or_rows,
+            (*ptr).heap as usize as *mut c_void,
+            (*ptr).heapslot as usize as *mut c_void,
+            (*ptr).or_rows as usize as *mut c_void,
             (*ptr).out_tid_ptr,
             (*ptr).cols.len(),
         );
-        let old = s1_exec_q(1, chunk_cxt, 0, 0, 0, 7)?[0];
+        let old = crate::plan::host::pg::switch(chunk_cxt);
         let columnar = !b.cols.is_null() && covered && exact_quals;
         let n = b.n.max(0) as usize;
         let words = n.div_ceil(64).max(1);
@@ -340,24 +345,13 @@ fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
                     continue;
                 }
                 let blk = ((*b.tid.add(r)) >> 16) as u32;
-                if s1_exec_6(50, [sh, 5, heap, u64::from(blk), 0, 0], 29, 0)?[0] != 0 {
+                if crate::plan::s1::hybrid::exec::block_all_visible(sh, heap, u64::from(blk))? != 0
+                {
                     vb[r >> 6] |= 1u64 << (r & 63);
                 }
             }
             if let Some(trusted) = b.vm_trusted
-                && s1_exec_6(
-                    50,
-                    [
-                        0,
-                        3,
-                        trusted as usize as u64,
-                        b.vm_arg as usize as u64,
-                        0,
-                        0,
-                    ],
-                    29,
-                    0,
-                )?[0]
+                && crate::plan::s1::hybrid::exec::accepts_key(trusted as usize as u64, b.vm_arg)?
                     == 0
             {
                 vb.fill(0);
@@ -370,14 +364,14 @@ fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
                 continue;
             }
             let mut key = *b.tid.add(r);
-            let _ = s1_exec_q(2, slot, 0, 0, 0, 6)?;
+            let _ = crate::plan::host::pg::clear_tuple(slot)?;
             let vis_ok = vis_bits
                 .as_ref()
                 .is_none_or(|vb| ((vb[r >> 6] >> (r & 63)) & 1) != 0);
             let maybe_bit = !b.maybe.is_null() && (((*b.maybe.add(r >> 6)) >> (r & 63)) & 1) != 0;
             let mut ok = false;
             if columnar && vis_ok && !maybe_bit {
-                let _ = s1_exec_6(50, [sh, 17, key, 0, 0, 0], 28, 0)?;
+                let _ = crate::plan::s1::hybrid::exec::set_output_tid(sh, key)?;
                 ok = true;
                 for c in 0..ncols {
                     if !ok {
@@ -385,15 +379,20 @@ fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
                     }
                     let col = (&(*ptr).cols)[c];
                     if col.kind == HC_CTID {
-                        let _ = s1_exec_q(2, slot, c as u64, out_tid_ptr, 0, 9)?;
+                        let _ = executor::set_slot_value(slot, c as u64, out_tid_ptr, false)?;
                     } else if let Some((d, isnull)) = decode_view_cell(sh, &col, views, r)? {
-                        let _ = s1_exec_q(2, slot, c as u64, d as u64, u64::from(isnull), 9)?;
+                        let _ = executor::set_slot_value(
+                            slot,
+                            c as u64,
+                            d as u64,
+                            u64::from(isnull) != 0,
+                        )?;
                     } else {
                         ok = false;
                     }
                 }
                 if ok {
-                    let _ = s1_exec_q(2, slot, 0, 0, 0, 7)?;
+                    let _ = crate::plan::host::pg::store_virtual(slot)?;
                 }
             }
             if !ok {
@@ -401,22 +400,22 @@ fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
                     continue;
                 }
                 key = (*ptr).fetched_tid;
-                let _ = s1_exec_6(50, [sh, 17, key, 0, 0, 0], 28, 0)?;
-                let sc0 = s1_exec_6(50, [sh, 22, 0, 0, 0, 0], 29, 0)?[0];
+                let _ = crate::plan::s1::hybrid::exec::set_output_tid(sh, key)?;
+                let sc0 = crate::plan::s1::hybrid::exec::float4_datum(&mut [0.0; 4])?;
                 for c in 0..ncols {
                     let col = (&(*ptr).cols)[c];
                     if col.kind == HC_SCORE {
-                        let _ = s1_exec_q(2, slot, c as u64, sc0, 0, 9)?;
+                        let _ = executor::set_slot_value(slot, c as u64, sc0, false)?;
                     } else if col.kind == HC_CTID {
-                        let _ = s1_exec_q(2, slot, c as u64, out_tid_ptr, 0, 9)?;
+                        let _ = executor::set_slot_value(slot, c as u64, out_tid_ptr, false)?;
                     } else {
-                        let got = s1_exec_q(2, heapslot, col.attno as u64, 0, 0, 8)?;
-                        let _ = s1_exec_q(2, slot, c as u64, got[0], got[1], 9)?;
+                        let got = executor::slot_value(heapslot, i64::from(col.attno))?;
+                        let _ = executor::set_slot_value(slot, c as u64, got.0, got.1 != 0)?;
                     }
                 }
-                let _ = s1_exec_q(2, slot, 0, 0, 0, 7)?;
+                let _ = crate::plan::host::pg::store_virtual(slot)?;
             }
-            let _ = s1_exec_6(50, [sh, 6, or_rows, slot, 0, 0], 29, 0)?;
+            let _ = crate::plan::s1::hybrid::exec::or_rows_put(sh, or_rows, slot)?;
             let st = &mut *ptr;
             if st.or_taken.len() < st.or_taken_max {
                 st.or_taken.insert(key);
@@ -424,13 +423,13 @@ fn or_sink_scan(sh: u64, b_ptr: u64) -> Result<(), SiftError> {
                 st.or_overflow = true;
             }
         }
-        let _ = s1_exec_q(2, slot, 0, 0, 0, 6)?;
-        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-        let _ = s1_exec_q(1, chunk_cxt, 0, 0, 0, 2)?;
+        let _ = crate::plan::host::pg::clear_tuple(slot)?;
+        let _ = crate::plan::host::pg::switch(old);
+        let _ = crate::plan::host::pg::reset_context(chunk_cxt)?;
         Ok(())
     }
 }
-fn fill_chunk(sh: u64, ptr: *mut RustHybState, ranked: bool) -> Result<(), SiftError> {
+fn fill_chunk(sh: *mut c_void, ptr: *mut RustHybState, ranked: bool) -> Result<(), SiftError> {
     unsafe {
         let (_, p) = hyb_shell_ptrs(sh)?;
         let wm = (p[19] as i64).max(1) as usize;
@@ -438,7 +437,7 @@ fn fill_chunk(sh: u64, ptr: *mut RustHybState, ranked: bool) -> Result<(), SiftE
         let (chunk_cxt, run, plan, scored, rank, k) = {
             (*ptr).chunk_buf.reset(rows_budget, false);
             (
-                (*ptr).chunk_cxt,
+                (*ptr).chunk_cxt as usize as *mut c_void,
                 (*ptr).run,
                 (*ptr).plan,
                 (*ptr).scored,
@@ -446,7 +445,7 @@ fn fill_chunk(sh: u64, ptr: *mut RustHybState, ranked: bool) -> Result<(), SiftE
                 (*ptr).k,
             )
         };
-        let _ = s1_exec_q(1, chunk_cxt, 0, 0, 0, 2)?;
+        let _ = crate::plan::host::pg::reset_context(chunk_cxt)?;
         loop {
             if !(*ptr).chunk_buf.empty_and_active() {
                 break;
@@ -454,19 +453,19 @@ fn fill_chunk(sh: u64, ptr: *mut RustHybState, ranked: bool) -> Result<(), SiftE
             let has_mit = !(*hyb_matches_ptr(&*ptr)).it.is_null();
             let got = if has_mit {
                 if hyb_plan_recheck_needed(plan) {
-                    s1_exec_6(50, [sh, run, 0, 0, 0, 0], 15, 0)?[0] != 0
+                    crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 0, 0, 0)? != 0
                 } else {
-                    s1_exec_6(50, [sh, run, 1, 0, 0, 0], 15, 0)?[0] != 0
+                    crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 1, 0, 0)? != 0
                 }
             } else {
-                s1_exec_6(50, [sh, run, 0, 1, u64::from(scored), 0], 15, 0)?[0] != 0
+                crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 0, 1, u64::from(scored))? != 0
             };
             if !got {
                 (*ptr).chunk_buf.chunks_done = true;
                 break;
             }
             let fb_rank = if ranked { rank } else { 0 };
-            let _ = s1_exec_6(50, [sh, run, 2, fb_rank, k as u64, 0], 15, 0)?;
+            let _ = crate::plan::s1::hybrid::exec::emit_chunk(sh, run, 2, fb_rank, k as u64)?;
         }
         (*ptr).chunk_buf.finish(ranked);
         Ok(())

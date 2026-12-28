@@ -17,9 +17,10 @@ const TOPK_BLOCK_SIZE: u64 = 8;
 pub(crate) use crate::f2::scope::store::chunk::part_plan::{le_u32, le_u64};
 pub(crate) use crate::host::read_u16_le as le_u16;
 pub(crate) use crate::scope::store::pg_leaf::{
-    sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info, sift_f2b_hook_ctree_has_cow,
-    sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused, sift_f2b_hook_write_meta,
-    sift_pg_chunk_stats_add as sift_f2b_hook_chunk_stats_add,
+    count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused,
+    count_reused_payload, sift_f2b_hook_cow_has_range, sift_f2b_hook_ctree_em_info,
+    sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
+    sift_f2b_hook_write_meta,
 };
 use crate::scope::store::pg_leaf::{sift_f2b_hook_ctree_packed_read, sift_f2b_hook_write_mark};
 use crate::scope::store::section_read_bytes as raw_read;
@@ -258,7 +259,7 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
             *off_out = out_len;
             return Ok(());
         }
-        sift_f2b_hook_chunk_stats_add(4, u64::from(old_len));
+        count_reused_payload(u64::from(old_len));
         let read_packed = |off_p: u64, dst_b: &mut [u8]| -> Result<(), SiftError> {
             crate::scope::store::call_eb(|eb| {
                 sift_f2b_hook_ctree_packed_read(

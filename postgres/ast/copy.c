@@ -183,7 +183,7 @@ SiftStatus sift_ile_plain_var(const Node *arg0, uint64 *out) {
 	out[0] = (U(sift_agg_plain_var(arg0)));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_partition(uint64 arg0, uint64 arg1, uint64 *out) {
+SiftStatus sift_ile_partition(void *arg0, uint64 arg1, uint64 *out) {
 	out[0] = ((arg1 == 0   ? U(P(const PartitionPruneInfo, arg0)->prune_infos)
 			   : arg1 == 1 ? p2(out, U(P(const PartitionedRelPruneInfo, arg0)->initial_pruning_steps),
 								U(P(const PartitionedRelPruneInfo, arg0)->exec_pruning_steps))
@@ -253,7 +253,7 @@ SiftStatus sift_ile_parameter(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3
 		out[0] = (U(XMK(Param, .paramkind = (ParamKind)arg0, .paramid = (int)arg1, .paramtype = (Oid)arg2,
 						.paramtypmod = (int32)arg3, .paramcollid = (Oid)arg4, .location = -1)));
 	); }
-SiftStatus sift_ile_expression(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) {
+SiftStatus sift_ile_expression(void *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) {
 	SiftStatus status;
 
 	if ((arg1 == 0 && P(OpExpr, arg0)->opfuncid != InvalidOid) ||
@@ -312,7 +312,7 @@ SiftStatus sift_ile_query_children(const Query *arg0, uint64 *out, SiftErrBuf *e
 										  QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES),
 				  U(res));
 	); }
-SiftStatus sift_ile_copy_index(uint64 arg0, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
+SiftStatus sift_ile_copy_index(uint64 arg0, uint64 arg2, uint64 arg3, void *arg4, uint64 arg5, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			if (arg2 == 3) {
 				RelOptInfo *rel = ile_nd(sizeof(*rel), P(const RelOptInfo, arg0));
 				rel->pathlist = rel->ppilist = rel->partial_pathlist = rel->cheapest_parameterized_paths =
@@ -357,7 +357,7 @@ SiftStatus sift_ile_copy_index(uint64 arg0, uint64 arg2, uint64 arg3, uint64 arg
 											  .opfuncid = arg2 == 2 ? get_opcode((Oid)arg0) : InvalidOid,
 											  .useOr = true, .inputcollid = (Oid)arg3, .location = -1);
 			{
-				out[0] = ((sa->args = P(List, (arg2 == 2 ? arg4 : arg3))), U(sa));
+				out[0] = ((sa->args = P(List, (arg2 == 2 ? U(arg4) : U(arg3)))), U(sa));
 				goto done;
 			}
 		}
@@ -399,7 +399,7 @@ SiftStatus sift_ile_change(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, u
 				   : arg1 == 7 ? U(list_append_unique_ptr(P(List, arg0), P(void, arg2)))
 							   : U(make_simple_restrictinfo(P(PlannerInfo, arg0), P(Expr, arg2)))));
 	); }
-SiftStatus sift_ile_state(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_state(void *arg0, uint64 arg1, uint64 arg2, void *arg3, uint64 arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((
 			arg1 == 3
 				? (IsA(P(const PlanState, arg0)->plan, IndexScan)
@@ -485,7 +485,7 @@ SiftStatus sift_ile_path_info(const Path *arg1, uint64 *out) {
 		t == T_IndexPath ? (uint64)((const IndexPath *)p)->indexscandir : 0));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_make(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6, uint64 arg7, uint64 arg8, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_ile_make(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, void *arg6, uint64 arg7, void *arg8, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] =
 			(arg0 == 0
 				 ? ((arg2 != 0 ? (P(Var, arg1)->varno = P(Var, arg1)->varnosyn = (Index)arg3) : 0),
@@ -517,7 +517,7 @@ SiftStatus sift_ile_make(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uin
 							: arg2 == 10 ? ((P(Query, arg1)->jointree->quals = P(Node, arg3)), 0)
 										 : ((P(Query, arg1)->windowClause = P(List, arg3)),
 											(P(Query, arg1)->hasWindowFuncs = arg4 != 0), 0))
-			 : arg0 == 8 ? ile_make_expression(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, out)
+			 : arg0 == 8 ? ile_make_expression(arg1, arg2, arg3, arg4, arg5, U(arg6), arg7, U(arg8), out)
 			 : arg0 == 1
 				 ? p3(out, P(const PlaceHolderVar, arg1)->phnullingrels == NULL,
 					  P(const PlaceHolderVar, arg1)->phlevelsup, U(P(const PlaceHolderVar, arg1)->phexpr))

@@ -1,40 +1,57 @@
 use super::*;
 use crate::hooks::pg_fields;
+use crate::plan::host::pg;
+use crate::plan::hybrid::state;
+use crate::plan::join::pg::u64_p;
+use crate::plan::s1::ast;
+use crate::plan::s1::exec::executor;
+use crate::plan::s1::hybrid::exec;
+use core::ffi::c_void;
+use core::mem;
+fn release_groups(group: u64, context: *mut c_void) -> Result<(), SiftError> {
+    if group != 0 {
+        exec::group_free(group)?;
+    }
+    if !context.is_null() {
+        pg::delete_context(context)?;
+    }
+    Ok(())
+}
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         match entry {
             260 => {
-                let (sh, estate) = (r.a[0], r.a[1]);
+                let (sh, estate) = (r.a[0] as usize as *mut c_void, r.a[1]);
                 let (_, p) = hyb_shell_ptrs(sh)?;
-                let cpriv = p[4];
-                let ints = pg_fields::nth(cpriv as *const _, 0);
-                let host = s1_ast_6(2, [ints, 0, 0, 0, 0, 0], 1, 0)?[0] as u32;
-                let store_oid = s1_ast_6(2, [ints, 0, 0, 0, 0, 0], 3, 0)?[0] as u32;
+                let cpriv = p[4] as usize as *mut sift_abi::PgList;
+                let ints = pg_fields::nth(cpriv.cast_const(), 0);
+                let host = ast::list_int(ints, 1)? as u32;
+                let store_oid = ast::list_int(ints, 3)? as u32;
                 let heap_oid = if host == SIFT_HYB_HOST_TABLE {
                     u64::from(store_oid)
                 } else {
-                    s1_exec_6(50, [sh, u64::from(store_oid), 0, 0, 0, 0], 2, 0)?[2]
+                    (exec::store_open(sh, u64::from(store_oid), 0)?.2) as usize as u64
                 };
-                let heap = s1_exec_6(50, [sh, heap_oid, 1, 1, 0, 0], 2, 0)?[0];
+                let heap = exec::table_open(heap_oid)?;
                 let ptr = hybrid_open(sh, estate, heap)?;
-                let spec_list = pg_fields::nth(cpriv as *const _, 3);
-                let ng_node = pg_fields::nth(cpriv as *const _, 4);
-                let sp = s1_exec_6(50, [sh, 0, spec_list, ng_node, 0, 0], 28, 0)?;
-                let spec = sp[0];
-                let group_desc = sp[1];
-                let reads_score = (sp[2] & 1) != 0;
-                let ngroup = (sp[2] >> 32) as i32;
-                let par_workers = (sp[3] & 0xffff_ffff) as i32;
-                let par_strategy = (sp[3] >> 32) as u32;
+                let spec_list = pg_fields::nth(cpriv.cast_const(), 3);
+                let ng_node = pg_fields::nth(cpriv.cast_const(), 4);
+                let sp = exec::integer_value(sh, spec_list.cast(), ng_node)?;
+                let spec = sp.0;
+                let group_desc = sp.1 as usize as *mut c_void;
+                let reads_score = (sp.2 & 1) != 0;
+                let ngroup = (sp.2 >> 32) as i32;
+                let par_workers = (sp.3 & 0xffff_ffff) as i32;
+                let par_strategy = (sp.3 >> 32) as u32;
                 for i in 0..ngroup {
-                    let _ = s1_exec_6(50, [sh, 15, group_desc, (i + 1) as u64, 0, 0], 28, 0)?;
+                    let _ = exec::copy_tuple_attribute(sh, group_desc, (i + 1) as u64)?;
                 }
-                let _ = s1_exec_6(50, [sh, 16, group_desc, 0, 0, 0], 28, 0)?;
+                let _ = exec::tupdesc_finalize(group_desc)?;
                 let par_aware = (p[23] >> 32) != 0;
                 {
                     let st = &mut *ptr;
                     st.spec = spec;
-                    st.group_desc = group_desc;
+                    st.group_desc = (group_desc) as usize as u64;
                     st.ngroup = ngroup;
                     st.reads_score = reads_score;
                     st.heap_decide = false;
@@ -50,7 +67,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             261 => {
-                let (sh, slot) = (r.a[0], r.a[1]);
+                let (sh, slot) = (
+                    r.a[0] as usize as *mut c_void,
+                    r.a[1] as usize as *mut c_void,
+                );
                 let (ptr, p) = hyb_shell_ptrs(sh)?;
                 let natts = p[17] as i32;
                 let (par_attached, par_info, ran, ngroup, spec, group_desc, tuple_cx) = {
@@ -66,30 +86,32 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (*ptr).ngroup,
                         (*ptr).spec,
                         (*ptr).group_desc,
-                        (*ptr).tuple_cx,
+                        (*ptr).tuple_cx as usize as *mut c_void,
                     )
                 };
                 if par_attached {
                     let (agg_hdr, par_run, mcx) = par_info.unwrap();
                     check_interrupts()?;
-                    let _ = s1_exec_q(2, slot, 0, 0, 0, 6)?;
-                    let mut io = S1Io {
-                        a: [sh, agg_hdr, slot, par_run, mcx, spec],
-                        i: [27, 0, group_desc as i64, 0],
-                        f: [0.0; 4],
-                        out: [0; 4],
-                    };
-                    let _ = s1_exec(50, &mut io)?;
+                    let _ = pg::clear_tuple(slot)?;
+                    let io_out = exec::scan_range_quals(
+                        sh,
+                        agg_hdr,
+                        slot,
+                        par_run,
+                        mcx,
+                        spec,
+                        group_desc as i64,
+                    )?;
                     {
                         if let Some(par) = (*ptr).agg_par.as_mut() {
-                            par.run = io.out[1];
+                            par.run = io_out.1;
                         }
                     }
-                    if io.out[0] != 0 {
+                    if io_out.0 != 0 {
                         for i in ngroup..natts {
-                            let _ = s1_exec_q(2, slot, i as u64, 0, 1, 9)?;
+                            let _ = executor::set_slot_value(slot, i as u64, 0, true)?;
                         }
-                        r.out[0] = s1_exec_q(2, slot, 0, 0, 0, 7)?[0];
+                        r.out[0] = u64_p(pg::store_virtual(slot)?);
                     } else {
                         agg_par_publish(sh, ptr)?;
                         r.out[0] = 0;
@@ -98,50 +120,36 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
                 if !ran {
                     let st_snap = &*ptr;
-                    let es_query_cxt = st_snap.es_query_cxt;
+                    let es_query_cxt = st_snap.es_query_cxt as usize as *mut c_void;
                     let ops = st_snap.ops;
                     let heap = st_snap.heap;
                     let store_index = st_snap.store_index;
                     let reads_score = st_snap.reads_score;
-                    let old = s1_exec_q(1, es_query_cxt, 0, 0, 0, 7)?[0];
-                    let gcx = s1_exec_6(
-                        1,
-                        [
-                            es_query_cxt,
-                            c"sift hybrid agg groups".as_ptr() as usize as u64,
-                            0,
-                            0,
-                            0,
-                            0,
-                        ],
-                        4,
-                        0,
-                    )?[0];
-                    let batch_cx = s1_exec_6(
-                        1,
-                        [
-                            gcx,
-                            c"sift hybrid agg heap batch".as_ptr() as usize as u64,
-                            0,
-                            0,
-                            0,
-                            0,
-                        ],
-                        4,
-                        0,
-                    )?[0];
-                    let _ = s1_exec_q(1, gcx, 0, 0, 0, 7)?;
-                    let group = s1_exec_6(50, [sh, 11, spec, gcx, group_desc, 0], 28, 0)?[0];
+                    let old = pg::switch(es_query_cxt);
+                    let gcx = pg::create_context(
+                        es_query_cxt,
+                        c"sift hybrid agg groups".as_ptr().cast_mut().cast(),
+                    )?;
+                    let batch_cx = pg::create_context(
+                        gcx,
+                        c"sift hybrid agg heap batch".as_ptr().cast_mut().cast(),
+                    )?;
+                    let _ = pg::switch(gcx);
+                    let group = exec::group_new(
+                        spec as usize as *mut c_void,
+                        gcx,
+                        group_desc as usize as *mut c_void,
+                    )?;
                     let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
                     let fold = fio_out[0];
-                    let cols_p = fio_out[1];
+                    let cols_p = fio_out[1] as usize as *mut c_void;
                     let ncols = fio_out[2] as usize;
-                    let fcols = opt_slice(cols_p as usize as *const CSiftAggFoldCol, ncols);
+                    let fcols = opt_slice(cols_p.cast::<CSiftAggFoldCol>(), ncols);
                     let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
-                    (*ptr).gcx = gcx;
-                    (*ptr).batch_cx = batch_cx;
+                    (*ptr).gcx = u64_p(gcx);
+                    (*ptr).batch_cx = u64_p(batch_cx);
                     (*ptr).ran = true;
-                    (*ptr).group = group;
+                    (*ptr).group = u64_p(group);
                     (*ptr).fold = fold;
                     (*ptr).scored = reads_score;
                     (*ptr).leaves = leaves;
@@ -149,37 +157,32 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         fold_rows(sh, ptr, cols_p, ncols)?;
                     }
                     hybrid_finish(sh)?;
-                    let _ = s1_exec_6(50, [sh, ops, 1, fold, 0, 0], 22, 0)?;
-                    let _ = s1_exec_6(50, [sh, 12, group, 0, 0, 0], 28, 0)?;
-                    let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
+                    let _ = exec::fold_end(sh, ops, fold, &mut [0.0; 4])?;
+                    let _ = exec::group_finish(group)?;
+                    let _ = pg::switch(old);
                 }
                 check_interrupts()?;
-                let _ = s1_exec_q(2, slot, 0, 0, 0, 6)?;
-                let _ = s1_exec_q(1, tuple_cx, 0, 0, 0, 7)?;
-                let group = (*ptr).group;
-                if s1_exec_6(50, [sh, 14, group, slot, 0, 0], 28, 0)?[0] != 0 {
+                let _ = pg::clear_tuple(slot)?;
+                let _ = pg::switch(tuple_cx);
+                let group = (*ptr).group as usize as *mut c_void;
+                if exec::slot_info(group, slot)? != 0 {
                     for i in ngroup..natts {
-                        let _ = s1_exec_q(2, slot, i as u64, 0, 1, 9)?;
+                        let _ = executor::set_slot_value(slot, i as u64, 0, true)?;
                     }
-                    r.out[0] = s1_exec_q(2, slot, 0, 0, 0, 7)?[0];
+                    r.out[0] = u64_p(pg::store_virtual(slot)?);
                 } else {
                     r.out[0] = 0;
                 }
             }
             262 => {
-                let sh = r.a[0];
+                let sh = r.a[0] as usize as *mut c_void;
                 let ptr = hyb_state_ptr(sh)?;
                 agg_par_shutdown(sh, ptr, true)?;
                 hybrid_finish(sh)?;
-                let (group, gcx, cxt) = ((*ptr).group, (*ptr).gcx, (*ptr).cxt);
-                if group != 0 {
-                    let _ = s1_exec_6(50, [sh, 13, group, 0, 0, 0], 28, 0)?;
-                }
-                if gcx != 0 {
-                    let _ = s1_exec_q(1, gcx, 0, 0, 0, 3)?;
-                }
-                let _ = s1_exec_q(1, cxt, 0, 0, 0, 2)?;
-                let _ = s1_exec_6(50, [sh, 4, 1, 0, 0, 0], 28, 0)?;
+                let cxt = (*ptr).cxt as usize as *mut c_void;
+                release_groups((*ptr).group, (*ptr).gcx as usize as *mut c_void)?;
+                let _ = pg::reset_context(cxt)?;
+                let _ = exec::add_scan_stats(sh, 1)?;
                 {
                     let st = &mut *ptr;
                     st.group = 0;
@@ -202,40 +205,39 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     st.point_rows = false;
                     st.a_stats = CSiftHybridStats::default();
                 }
-                let _ = s1_exec_6(50, [sh, 18, 0, 0, 0, 0], 28, 0)?;
+                let _ = exec::custom_rescan(sh)?;
             }
             263 => {
-                let sh = r.a[0];
+                let sh = r.a[0] as usize as *mut c_void;
                 let ptr = hyb_state_ptr(sh)?;
                 agg_par_publish(sh, ptr)?;
                 agg_par_shutdown(sh, ptr, false)?;
                 hybrid_finish(sh)?;
-                let (group, gcx, heap) = ((*ptr).group, (*ptr).gcx, (*ptr).heap);
-                if group != 0 {
-                    let _ = s1_exec_6(50, [sh, 13, group, 0, 0, 0], 28, 0)?;
-                }
-                if gcx != 0 {
-                    let _ = s1_exec_q(1, gcx, 0, 0, 0, 3)?;
-                }
+                let heap = (*ptr).heap as usize as *mut c_void;
+                release_groups((*ptr).group, (*ptr).gcx as usize as *mut c_void)?;
                 hybrid_close(sh)?;
-                let _ = s1_exec_6(50, [sh, heap, 1, 2, 0, 0], 2, 0)?;
+                let _ = exec::table_close(heap)?;
             }
             264 => {
-                let (sh, ancestors, es) = (r.a[0], r.a[1], r.a[2]);
+                let (sh, ancestors, es) = (
+                    r.a[0] as usize as *mut c_void,
+                    r.a[1],
+                    r.a[2] as usize as *mut c_void,
+                );
                 hybrid_explain_strategy(sh, ancestors, es)?;
                 let (ptr, p) = hyb_shell_ptrs(sh)?;
                 let wm_kb = p[19] as i64;
-                let store_index = (*ptr).store_index;
-                if store_index != 0 {
-                    let name = s1_exec_6(50, [sh, 19, store_index, 0, 0, 0], 28, 0)?[0];
-                    hyb_explain_text(es, c"Index", name as usize as *const c_char)?;
+                let store_index = (*ptr).store_index as usize as *mut c_void;
+                if !store_index.is_null() {
+                    let name = exec::scope_catalog(store_index)?;
+                    hyb_explain_text(es, c"Index", name.cast())?;
                 }
-                let fl = s1_exec_6(50, [sh, 21, es, 0, 0, 0], 28, 0)?[0];
+                let fl = exec::explainstate_analyze_fields(es)?;
                 if (fl & 1) == 0 {
                     return Ok(());
                 }
                 let verbose = (fl & 2) != 0;
-                let fs = s1_exec_6(50, [sh, 4, 0, 0, 0, 0], 28, 0)?;
+                let fs = exec::add_scan_stats(sh, 0)?;
                 let (
                     mut chunks,
                     mut bridge_tids,
@@ -263,11 +265,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         st.stats.bridge_tids + st.a_stats.bridge_tids,
                         st.granules_seen,
                         st.granules_skipped,
-                        fs[0],
-                        fs[1],
+                        fs.0,
+                        fs.1,
                         st.recheck_all,
                         st.point_rows,
-                        st.group,
+                        st.group as usize as *mut c_void,
                         ps,
                     )
                 };
@@ -299,13 +301,17 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 hyb_explain_int(es, c"Rows Checked Against Heap", None, hvr as i64)?;
                 hyb_explain_bool(es, c"Heap Recheck All Candidates", recheck_all)?;
                 hyb_explain_bool(es, c"Read Heap Rows Directly", point_rows)?;
-                if verbose && group != 0 {
-                    let mode = sift_agg_group_mode(group as usize as *const c_void);
+                if verbose && !group.is_null() {
+                    let mode = sift_agg_group_mode(group);
                     hyb_explain_text(es, c"Grouping Method", mode)?;
                 }
             }
             265 => {
-                let (sh, pcxt, chunk) = (r.a[0], r.a[1], r.a[2]);
+                let (sh, pcxt, chunk) = (
+                    r.a[0] as usize as *mut c_void,
+                    r.a[1] as usize as *mut c_void,
+                    r.a[2] as usize as *mut c_void,
+                );
                 let ptr = hyb_state_ptr(sh)?;
                 if (*ptr).agg_par.is_none() {
                     return Ok(());
@@ -315,40 +321,35 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let (spec, heap, text_index, mcx, mut dir_buf, mut dir_len) = {
                             let par = (*ptr).agg_par.as_ref().unwrap();
                             (
-                                (*ptr).spec,
-                                (*ptr).heap,
+                                (*ptr).spec as usize as *mut c_void,
+                                (*ptr).heap as usize as *mut c_void,
                                 (*ptr).text_index,
-                                par.mcx,
+                                par.mcx as usize as *mut c_void,
                                 par.dir_buf,
                                 par.dir_len,
                             )
                         };
-                        let old = s1_exec_q(1, mcx, 0, 0, 0, 7)?[0];
-                        let mut io = S1Io {
-                            a: [sh, pcxt, spec, mcx, heap, 0],
-                            i: [23, 0, 0, 0],
-                            f: [0.0; 4],
-                            out: [0; 4],
-                        };
-                        let _ = s1_exec(50, &mut io)?;
+                        let old = pg::switch(mcx);
+                        let mut io_f: [f64; 4] = [0.0; 4];
+                        let io_out = exec::parallel_shape(sh, pcxt, spec, mcx, heap, &mut io_f)?;
                         if dir_buf == 0 {
-                            let ex = s1_exec_6(50, [sh, 1, text_index, 0, 0, 0], 28, 0)?;
-                            dir_buf = ex[0];
-                            dir_len = ex[1] as usize;
+                            let ex = exec::index_directory(sh, text_index)?;
+                            dir_buf = ex.0;
+                            dir_len = ex.1 as usize;
                         }
-                        let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-                        let nblocks = (io.out[0] & 0xffff_ffff) as u32;
-                        let nworkers = (io.out[0] >> 32) as c_int;
+                        let _ = pg::switch(old);
+                        let nblocks = (io_out.0 & 0xffff_ffff) as u32;
+                        let nworkers = (io_out.0 >> 32) as c_int;
                         let (step, units) = hybrid_par_plan_units(nblocks, nworkers, SIFT_SB_PAGES);
                         let budget = hybrid_par_chunk_budget(
-                            io.f[0],
-                            (io.out[1] & 0xffff_ffff) as c_int,
-                            io.f[1] as usize,
-                            io.f[2] as usize,
+                            io_f[0],
+                            (io_out.1 & 0xffff_ffff) as c_int,
+                            io_f[1] as usize,
+                            io_f[2] as usize,
                             nworkers + 1,
-                            (io.out[1] >> 32) as u32,
-                            io.f[3] as usize,
-                            io.out[2] as usize,
+                            (io_out.1 >> 32) as u32,
+                            io_f[3] as usize,
+                            io_out.2 as usize,
                             SIFT_RADIX_DSM_POOL_MAX_BYTES,
                         );
                         {
@@ -360,22 +361,26 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                                 par.n_units = units;
                             }
                         }
-                        let old2 = s1_exec_q(1, mcx, 0, 0, 0, 7)?[0];
-                        let mut fio = S1Io {
-                            a: [sh, pcxt, spec, io.out[3], dir_buf, dir_len as u64],
-                            i: [24, 0, core::mem::size_of::<CHybridParHdr>() as i64, 0],
-                            f: [budget, 0.0, 0.0, 0.0],
-                            out: [0; 4],
-                        };
-                        let _ = s1_exec(50, &mut fio)?;
-                        let _ = s1_exec_q(1, old2, 0, 0, 0, 7)?;
-                        r.out[0] = fio.out[0];
+                        let old2 = pg::switch(mcx);
+                        let mut fio_f: [f64; 4] = [budget, 0.0, 0.0, 0.0];
+                        let fio_out = exec::parallel_initialize(
+                            sh,
+                            pcxt,
+                            spec,
+                            io_out.3,
+                            dir_buf as usize as *mut c_void,
+                            dir_len as u64,
+                            mem::size_of::<CHybridParHdr>() as i64,
+                            &mut fio_f,
+                        )?;
+                        let _ = pg::switch(old2);
+                        r.out[0] = fio_out;
                     }
                     1 => agg_par_init_or_reinit(sh, ptr, pcxt, chunk, false)?,
                     2 => agg_par_init_or_reinit(sh, ptr, pcxt, chunk, true)?,
                     3 => {
-                        let aligned = s1_exec_6(50, [sh, 2, chunk, 0, 0, 0], 28, 0)?[0];
-                        let hdr = aligned as usize as *mut CHybridParHdr;
+                        let aligned = exec::parallel_attach(sh, chunk, 0)?.0;
+                        let hdr = aligned.cast::<CHybridParHdr>();
                         let (magic, agg_off, dir_dp) =
                             ((*hdr).magic, (*hdr).agg_off, (*hdr).dir_dp);
                         if magic != SIFT_HYB_PAR_MAGIC {
@@ -383,19 +388,19 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                                 "sift: leader initialized hybrid parallel shared block",
                             ));
                         }
-                        let wa = s1_exec_6(50, [sh, 2, chunk, agg_off as u64, 0, 0], 28, 0)?;
+                        let wa = exec::parallel_attach(sh, chunk, agg_off as u64)?;
                         let sdir = if dir_dp != INVALID_DSA_POINTER {
-                            s1_exec_6(50, [sh, 2, dir_dp, 0, 0, 0], 25, 0)?[0]
+                            exec::index_quals(sh, dir_dp)?
                         } else {
-                            0
+                            core::ptr::null_mut::<c_void>()
                         };
                         {
                             if let Some(par) = (*ptr).agg_par.as_mut() {
-                                par.hdr = wa[0] as usize as *mut CHybridParHdr;
-                                par.agg_hdr = wa[1];
+                                par.hdr = wa.0.cast();
+                                par.agg_hdr = u64_p(wa.1);
                                 par.published = false;
                             }
-                            (*ptr).shared_dir = sdir;
+                            (*ptr).shared_dir = u64_p(sdir);
                         }
                     }
                     _ => {
@@ -406,7 +411,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             266 => match r.i[0] {
                 0 => {
-                    let (sh, group, first, n) = (r.a[0], r.a[1], r.a[2] as u32, r.a[3] as u32);
+                    let (sh, group, first, n) = (
+                        r.a[0] as usize as *mut c_void,
+                        r.a[1] as usize as *mut c_void,
+                        r.a[2] as u32,
+                        r.a[3] as u32,
+                    );
                     let (ptr, p) = hyb_shell_ptrs(sh)?;
                     let wm_kb = p[19] as i64;
                     let (
@@ -426,8 +436,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (
                             (*par.hdr).n_units,
                             (*par.hdr).blk_step,
-                            (*ptr).es_query_cxt,
-                            (*ptr).gcx,
+                            (*ptr).es_query_cxt as usize as *mut c_void,
+                            (*ptr).gcx as usize as *mut c_void,
                             (*ptr).par_bound,
                             (*ptr).par_empty,
                             (*ptr).spec,
@@ -438,22 +448,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         )
                     };
                     let (blk_lo, blk_hi) = hybrid_par_morsel_blocks(first, n, n_units, blk_step);
-                    let old_cx = s1_exec_q(1, es_query_cxt, 0, 0, 0, 7)?[0];
-                    if gcx == 0 {
-                        gcx = s1_exec_6(
-                            1,
-                            [
-                                es_query_cxt,
-                                c"sift hybrid agg par fold".as_ptr() as usize as u64,
-                                0,
-                                0,
-                                0,
-                                0,
-                            ],
-                            4,
-                            0,
-                        )?[0];
-                        (*ptr).gcx = gcx;
+                    let old_cx = pg::switch(es_query_cxt);
+                    if gcx.is_null() {
+                        gcx = pg::create_context(
+                            es_query_cxt,
+                            c"sift hybrid agg par fold".as_ptr().cast_mut().cast(),
+                        )?;
+                        (*ptr).gcx = u64_p(gcx);
                     }
                     if !par_bound {
                         {
@@ -467,7 +468,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             st.reads_score = false;
                             st.scored = false;
                         }
-                        let _ = s1_exec_q(1, gcx, 0, 0, 0, 7)?;
+                        let _ = pg::switch(gcx);
                         let fio_out = agg_fold_begin(sh, ops, spec, group, heap, store_index)?;
                         let fold = fio_out[0];
                         let fcols = opt_slice(
@@ -477,11 +478,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
                         (*ptr).fold = fold;
                         (*ptr).leaves = leaves;
-                        let _ = s1_exec_q(1, es_query_cxt, 0, 0, 0, 7)?;
+                        let _ = pg::switch(es_query_cxt);
                         if !hybrid_bind(sh)? {
-                            let _ = s1_exec_6(50, [sh, ops, 1, fold, 0, 0], 22, 0)?;
-                            let _ = s1_exec_q(1, gcx, 0, 0, 0, 2)?;
-                            let _ = s1_exec_q(1, old_cx, 0, 0, 0, 7)?;
+                            let _ = exec::fold_end(sh, ops, fold, &mut [0.0; 4])?;
+                            let _ = pg::reset_context(gcx)?;
+                            let _ = pg::switch(old_cx);
                             (*ptr).par_empty = true;
                             (*ptr).fold = 0;
                             return Ok(());
@@ -498,32 +499,29 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         );
                         let recheck_all =
                             !(exact_quals && res_st == 0 && (ex_st == 0 || hints_exact));
-                        crate::plan::hybrid::state::hyb_set_host_quals(
-                            sh,
-                            host,
-                            is_table,
-                            exact_quals,
-                        )?;
+                        state::hyb_set_host_quals(sh, host, is_table, exact_quals)?;
                         let budget = (wm_kb.max(1) as u64) * 1024
                             / 2
                             / u64::from((par_workers + 1).max(1) as u32);
-                        let run = s1_exec_6(
-                            50,
-                            [sh, cxt, u64::from(SIFT_HYB_BM25_TO_COL), budget, 1, 0],
-                            13,
+                        let run = exec::begin_hybrid(
+                            sh,
+                            cxt,
+                            u64::from(SIFT_HYB_BM25_TO_COL),
+                            budget,
+                            1,
                             0,
-                        )?[0];
+                        )?;
                         (*ptr).recheck_all = recheck_all;
                         (*ptr).run = run;
                     } else if par_empty {
-                        let _ = s1_exec_q(1, old_cx, 0, 0, 0, 7)?;
+                        let _ = pg::switch(old_cx);
                         return Ok(());
                     } else {
-                        let _ = s1_exec_q(1, gcx, 0, 0, 0, 7)?;
+                        let _ = pg::switch(gcx);
                         let fold = agg_fold_begin(sh, ops, spec, group, heap, store_index)?[0];
                         (*ptr).fold = fold;
                     }
-                    let _ = s1_exec_q(1, gcx, 0, 0, 0, 7)?;
+                    let _ = pg::switch(gcx);
                     let (plan, run, fold) = {
                         (*ptr).par_blk_lo = blk_lo;
                         (*ptr).par_blk_hi = blk_hi;
@@ -531,18 +529,18 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (*ptr).agg_pm_word = SIFT_OFFMASK_WORDS as c_int;
                         ((*ptr).plan, (*ptr).run, (*ptr).fold)
                     };
-                    let it = s1_exec_6(50, [sh, plan, 2, 0, 0, 0], 12, 0)?[0];
-                    (*ptr).agg_it = it;
-                    let _ = s1_exec_6(50, [sh, run, 3, 2, 0, 0], 15, 0)?;
-                    let _ = s1_exec_6(50, [sh, 15, it, 0, 0, 0], 29, 0)?;
-                    let _ = s1_exec_6(50, [sh, ops, 1, fold, 0, 0], 22, 0)?;
+                    let it = exec::iter_begin(sh, plan, 2)?;
+                    (*ptr).agg_it = u64_p(it);
+                    let _ = exec::emit_chunk(sh, run, 3, 2, 0)?;
+                    let _ = exec::iter_end(it)?;
+                    let _ = exec::fold_end(sh, ops, fold, &mut [0.0; 4])?;
                     (*ptr).agg_it = 0;
                     (*ptr).fold = 0;
-                    let _ = s1_exec_q(1, gcx, 0, 0, 0, 2)?;
-                    let _ = s1_exec_q(1, old_cx, 0, 0, 0, 7)?;
+                    let _ = pg::reset_context(gcx)?;
+                    let _ = pg::switch(old_cx);
                 }
                 1 => {
-                    let ptr = hyb_state_ptr(r.a[0])?;
+                    let ptr = hyb_state_ptr(r.a[0] as usize as *mut c_void)?;
                     let res = if (*ptr).par_range_done {
                         None
                     } else {
@@ -562,9 +560,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     }
                 }
                 2 => {
-                    let ptr = hyb_state_ptr(r.a[0])?;
+                    let ptr = hyb_state_ptr(r.a[0] as usize as *mut c_void)?;
                     let has = hyb_par_iter_hit_impl(
-                        r.a[0],
+                        r.a[0] as usize as *mut c_void,
                         ptr,
                         r.a[1] as usize as *mut u64,
                         r.a[2] as usize as *mut f32,
@@ -572,9 +570,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     r.out[0] = u64::from(has);
                 }
                 _ => {
-                    let ptr = hyb_state_ptr(r.a[0])?;
+                    let ptr = hyb_state_ptr(r.a[0] as usize as *mut c_void)?;
                     let (it, pm_u) = ((*ptr).agg_it, (*ptr).pm_ptr);
-                    if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] != 0 {
+                    if exec::iter_next(it, pm_u)? != 0 {
                         let pm_ref = &*hyb_pm_ptr(&*ptr);
                         *(r.a[1] as usize as *mut u32) = pm_ref.blk;
                         ptr::copy_nonoverlapping(
@@ -587,7 +585,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             },
             267 => {
-                let ptr = hyb_state_ptr(r.a[0])?;
+                let ptr = hyb_state_ptr(r.a[0] as usize as *mut c_void)?;
                 hyb_fold_sink_impl(r.a[0], ptr, r.a[1], r.i[0] != 0)?;
             }
             _ => {

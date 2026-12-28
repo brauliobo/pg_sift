@@ -5,6 +5,7 @@ use crate::crt::host::cb_sql::{
     entry_start, forget_del_files, forget_sub_files, guard_exec_start, index_retire_begin,
     index_retire_xact, object_access, per_node, per_plan, subxact_entry, xact_entry,
 };
+use crate::crt::host::leaf::op_par;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, CParCommonHead, CSiftParLeader, CSiftParWorker,
@@ -22,8 +23,13 @@ use crate::crt::host::pg_syms::{
 };
 #[cfg(feature = "testing")]
 use crate::crt::host::pg_syms::{ProcessUtility_hook, on_proc_exit};
+use crate::crt::host::shm_budget;
+use crate::crt::progress;
+use crate::crt::progress_ops;
 use crate::f1::ks::rel::sift_keystore_init;
+use crate::table::leaf::dispatch::pg_off;
 use core::ffi::{c_int, c_void};
+use core::mem;
 use core::ptr;
 use sift_abi::{HostParallelLeader, SiftErrBuf, SiftStatus};
 const SIFT_PAR_KEY_SHARED: u64 = 1;
@@ -70,7 +76,7 @@ pub(crate) unsafe fn wrk_reg_bgw(
             a_p1,
             (&raw const ex).cast_mut().cast(),
             a_u0,
-            core::mem::size_of::<CExtra>() as u64,
+            mem::size_of::<CExtra>() as u64,
             &mut wa_ret,
             err
         ));
@@ -88,7 +94,7 @@ pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: &mut SiftErrBuf) -> 
             st_try!(pg::sift_crt_pg_strdup(pa_p0, &mut pa_ret, err));
             *out_ret = pa_ret;
         } else {
-            *out_ret = db as usize as u64;
+            *out_ret = (db.cast::<c_void>()) as usize as u64;
         }
         SiftStatus::Ok
     }
@@ -98,8 +104,8 @@ pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBu
         let concurrent = a_u0 != 0;
         let mut pa_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_alloc_zero(
-            core::ptr::null_mut(),
-            core::mem::size_of::<CR3ParLeader>() as u64,
+            ptr::null_mut(),
+            mem::size_of::<CR3ParLeader>() as u64,
             &mut pa_ret,
             err
         ));
@@ -115,7 +121,7 @@ pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBu
         ));
         rl.pub_ldr.snapshot = sn_ret as usize as *mut sift_abi::HostSnap;
         st_try!(pg::sift_crt_pg_enter_parallel(&mut 0, err));
-        *out_ret = (&raw mut rl.pub_ldr) as usize as u64;
+        *out_ret = ((&raw mut rl.pub_ldr).cast::<c_void>()) as usize as u64;
         SiftStatus::Ok
     }
 }
@@ -156,12 +162,12 @@ pub(crate) unsafe fn par_setup(
             st_try!(pg::sift_crt_pg_snapshot_space(snapshot, &mut es_ret, err));
             snap_sz = es_ret as usize;
         }
-        let prog = crate::crt::progress_ops::sift_progress_plan(nworkers);
+        let prog = progress_ops::sift_progress_plan(nworkers);
         let mut szs = [0usize; 6];
         let mut nchunks = 0usize;
         let mut nkeys = 0u64;
         if prog.slot >= 0 {
-            szs[nchunks] = core::mem::size_of::<crate::crt::progress::CProgressHandle>();
+            szs[nchunks] = mem::size_of::<progress::CProgressHandle>();
             nchunks += 1;
             nkeys += 1;
         }
@@ -209,12 +215,12 @@ pub(crate) unsafe fn par_setup(
         if prog.slot >= 0 {
             let kp = match alloc_ins(
                 SIFT_PAR_KEY_PROGRESS,
-                core::mem::size_of::<crate::crt::progress::CProgressHandle>(),
+                mem::size_of::<progress::CProgressHandle>(),
             ) {
                 Ok(p) => p,
                 Err(st) => return st,
             };
-            *kp.cast::<crate::crt::progress::CProgressHandle>() = prog;
+            *kp.cast::<progress::CProgressHandle>() = prog;
         }
         ldr.shared = match alloc_ins(SIFT_PAR_KEY_SHARED, shared_sz) {
             Ok(p) => p,
@@ -255,7 +261,7 @@ pub(crate) unsafe fn par_launch_wrk(
         let mut la_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_parallel_launch(ldr.pcxt, &mut la_ret, err));
         let n = la_ret as c_int;
-        crate::crt::progress_ops::sift_progress_launched(n);
+        progress_ops::sift_progress_launched(n);
         #[cfg(feature = "testing")]
         {
             crate::crt::host::pg_syms::sift_test_par_workers = n;
@@ -274,9 +280,7 @@ pub(crate) unsafe fn par_launch_core(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        st_try!(crate::crt::host::leaf::op_par::par_launch_wrk(
-            a_p0, out_ret, err
-        ));
+        st_try!(op_par::par_launch_wrk(a_p0, out_ret, err));
         if *out_ret == 0 {
             return SiftStatus::Ok;
         }
@@ -293,7 +297,7 @@ pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: &mut SiftErrBu
             st_try!(pg::sift_crt_pg_wait_workers(ldr.pcxt, err));
             sift_maint_aux_workers(-ldr.aux_workers);
             ldr.aux_workers = 0;
-            crate::crt::progress_ops::sift_progress_pause();
+            progress_ops::sift_progress_pause();
             let nw = *ldr.pcxt.cast::<u8>().add(28).cast::<c_int>() as usize;
             let mut worker_wal = 0u64;
             for i in 0..nw {
@@ -306,7 +310,7 @@ pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: &mut SiftErrBu
                     err,
                 );
                 if st != SiftStatus::Ok {
-                    crate::crt::progress_ops::sift_progress_resume();
+                    progress_ops::sift_progress_resume();
                     return st;
                 }
                 worker_wal = worker_wal.wrapping_add(ac_ret);
@@ -314,7 +318,7 @@ pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: &mut SiftErrBu
             if ldr.paced && worker_wal > 0 {
                 crate::crt::host::pg_syms::sift_f2_pace_advance_wal(worker_wal);
             }
-            crate::crt::progress_ops::sift_progress_resume();
+            progress_ops::sift_progress_resume();
         }
         SiftStatus::Ok
     }
@@ -455,8 +459,8 @@ pub(crate) unsafe fn par_wrk_begin(
         if let Ok(kp) = lk(SIFT_PAR_KEY_PROGRESS, true)
             && !kp.is_null()
         {
-            let h = *kp.cast::<crate::crt::progress::CProgressHandle>();
-            crate::crt::progress_ops::sift_progress_attach(
+            let h = *kp.cast::<progress::CProgressHandle>();
+            progress_ops::sift_progress_attach(
                 h,
                 crate::crt::host::pg_syms::ParallelWorkerNumber + 1,
             );
@@ -468,7 +472,7 @@ pub(crate) unsafe fn par_wrk_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> Sif
     unsafe {
         let w = &mut *a_p0.cast::<CSiftParWorker>();
         crate::crt::host::pg_syms::sift_f2_pace_detach_parallel();
-        crate::crt::progress_ops::sift_progress_detach();
+        progress_ops::sift_progress_detach();
         if !w.toc.is_null() {
             let toc_lk = |key: u64| -> *mut c_void {
                 let mut la_ret: u64 = 0;
@@ -501,7 +505,7 @@ pub(crate) unsafe fn par_wrk_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> Sif
 pub(crate) fn init_cache() {
     unsafe {
         sift_xact_callback(Some(cache_xact_cb), ptr::null_mut());
-        crate::crt::host::shm_budget::sift_shm_register_cache_reclaim(Some(cache_reclaim_cb));
+        shm_budget::sift_shm_register_cache_reclaim(Some(cache_reclaim_cb));
         let chk = pg::sift_crt_pg_cache_check() as usize as *mut c_void;
         DefineCustomIntVariable(
                     c"sift.backend_cache_kb".as_ptr(),
@@ -695,16 +699,12 @@ pub(crate) fn init_end_dispatch() {
         swap_hook!(ExecutorStart_hook, start, entry_start);
         swap_hook!(ExecutorFinish_hook, finish, entry_finish);
         crate::crt::dispatch::sift_syscache_register(
-            crate::table::leaf::dispatch::pg_off::get(
-                crate::table::leaf::dispatch::pg_off::SC_RELOID,
-            ) as i32,
+            pg_off::get(pg_off::SC_RELOID) as i32,
             Some(plain_rel_inval),
             0,
         );
         crate::crt::dispatch::sift_syscache_register(
-            crate::table::leaf::dispatch::pg_off::get(
-                crate::table::leaf::dispatch::pg_off::SC_INDEXRELID,
-            ) as i32,
+            pg_off::get(pg_off::SC_INDEXRELID) as i32,
             Some(plain_rel_inval),
             0,
         );

@@ -438,7 +438,9 @@ pub(super) unsafe fn participate(
         unsafe {
             cfg.mem =
                 sift_f2s_mem_open(heap, owner.cast(), store, (&raw const cfg).cast(), false).cast();
-            pg_rs_call(storage.summaries.cast(), |e| sift_pg_w6b_gate(1, e));
+            pg_rs_call(storage.summaries.cast(), |e| {
+                crate::scope::store::types::gate_build_scan(e)
+            });
             cfg.report_progress = (*sh).report_progress;
             cfg.nrings = (*sh).nrings;
             cfg.ring_leaf = (*sh).ring_leaf;
@@ -719,11 +721,9 @@ pub(super) unsafe fn open_merge_readers(
             };
             let meta = mr.metas.add(who as usize);
             let _ = sift_scope_meta_open_range(meta, &sec, 0);
-            {
-                let mut src = SiftScopeMergeSrcC::default();
-                src.meta = meta;
-                *mr.src.add(who as usize) = src;
-            }
+            let mut src = SiftScopeMergeSrcC::default();
+            src.meta = meta;
+            *mr.src.add(who as usize) = src;
         }
     }
 }

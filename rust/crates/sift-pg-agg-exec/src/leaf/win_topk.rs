@@ -7,9 +7,8 @@ use crate::leaf::first_cells::sift_r3_datum_copy_in;
 use crate::leaf::grp_compact::group_compact_key_datums_rs;
 use crate::leaf::grp_rec_out::group_key_datums_rs;
 use crate::leaf::{
-    LQ_COLLATE_IS_C, LQ_GTOPK_SORT_END, LQ_GTOPK_SSUP_AT, LQ_PS_SPILL_END, LQ_PS_SRC_CLOSE,
-    LQ_RELEASE_SLOT, LQ_SET_OUTER_TUPLE, LQ_TOPK_TMP_RELEASE, LQ_WORK_BUDGET, SiftAggLeafArgs,
-    leaf_op, leaf_q,
+    SiftAggLeafArgs, collate_is_c, gtopk_sort_end, gtopk_ssup_at, leaf_op, ps_spill_end,
+    ps_src_close, release_slot, set_outer_tuple, topk_tmp_release, work_budget,
 };
 use crate::two::hash::{sift_rs_two_hash_next, sift_rs_two_hash_probe};
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut};
@@ -116,7 +115,7 @@ pub unsafe fn sift_r3_tf_slot_getattr(
     st
 }
 pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: *mut PgExprContext, spine: *mut c_void) {
-    unsafe { leaf_q(LQ_SET_OUTER_TUPLE, econtext.cast(), spine, 0) };
+    unsafe { set_outer_tuple(econtext.cast(), spine) };
 }
 pub unsafe fn sift_r3_tf_merge_dist(
     group: *mut c_void,
@@ -288,7 +287,7 @@ pub unsafe fn sift_r3_tf_run_raw(
     }
 }
 pub unsafe fn sift_r3_ps_collate_is_c(collid: u32) -> bool {
-    unsafe { leaf_q(LQ_COLLATE_IS_C, ptr::null(), ptr::null(), i64::from(collid)) != 0 }
+    unsafe { collate_is_c(i64::from(collid)) != 0 }
 }
 pub unsafe fn sift_r3_ps_varstr_cmp(
     va: *const u8,
@@ -363,7 +362,7 @@ pub unsafe fn sift_r3_ps_src_next(
     }
 }
 pub unsafe fn sift_r3_ps_src_close(s: *mut CSiftAggSource) {
-    unsafe { leaf_q(LQ_PS_SRC_CLOSE, s.cast(), ptr::null(), 0) };
+    unsafe { ps_src_close(s.cast()) };
 }
 pub unsafe fn sift_r3_ps_spill_begin(
     cx: *mut HostMemCtx,
@@ -417,7 +416,7 @@ pub unsafe fn sift_r3_ps_spill_read(
     }
 }
 pub unsafe fn sift_r3_ps_spill_end(sp: *mut c_void) {
-    unsafe { leaf_q(LQ_PS_SPILL_END, sp, ptr::null(), 0) };
+    unsafe { ps_spill_end(sp) };
 }
 unsafe extern "C" {
     pub fn sift_r3_ps_vtable(
@@ -438,7 +437,7 @@ unsafe extern "C" {
     );
 }
 pub unsafe fn sift_r3_gtopk_work_budget() -> u64 {
-    unsafe { leaf_q(LQ_WORK_BUDGET, ptr::null(), ptr::null(), 0) }
+    unsafe { work_budget() }
 }
 pub unsafe fn sift_r3_gtopk_init_pg(
     cx: *mut HostMemCtx,
@@ -457,7 +456,7 @@ pub unsafe fn sift_r3_gtopk_init_pg(
     Ok((attributes as i32, support))
 }
 pub unsafe fn sift_r3_gtopk_ssup_at(ssup: *mut c_void, i: i32) -> *mut c_void {
-    unsafe { leaf_q(LQ_GTOPK_SSUP_AT, ssup, ptr::null(), i64::from(i)) as usize as *mut c_void }
+    unsafe { gtopk_ssup_at(ssup, i64::from(i)) as usize as *mut c_void }
 }
 pub unsafe fn sift_r3_gtopk_cmp_item(
     ssup: *mut c_void,
@@ -635,8 +634,8 @@ pub unsafe fn sift_r3_gtopk_sort_end(
     out_slot: *mut c_void,
 ) {
     unsafe {
-        leaf_q(LQ_GTOPK_SORT_END, sort, in_slot, 0);
-        leaf_q(LQ_RELEASE_SLOT, out_slot, ptr::null(), 0);
+        gtopk_sort_end(sort, in_slot);
+        release_slot(out_slot);
     }
 }
 pub unsafe fn sift_r3_topk_run_init_pg(
@@ -650,7 +649,7 @@ pub unsafe fn sift_r3_topk_run_init_pg(
     Ok((natts as i32, context.cast()))
 }
 pub unsafe fn sift_r3_topk_tmp_release(tmp: *mut HostMemCtx, uses: *mut u32) {
-    unsafe { leaf_q(LQ_TOPK_TMP_RELEASE, tmp.cast(), uses.cast(), 0) };
+    unsafe { topk_tmp_release(tmp.cast(), uses.cast()) };
 }
 pub unsafe fn sift_r3_topk_having(
     qual: *mut c_void,

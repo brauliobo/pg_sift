@@ -1,13 +1,13 @@
 use super::ca::*;
 use crate::guard::call_host;
 use crate::hooks::{agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound};
-use crate::hooks::{fast, sift_agg_key_expr_reset, sift_agg_par_node_summary};
 use crate::hooks::{
     group_agg_datum, group_bulk_next, group_bulk_settle, group_compact_batch, group_compact_next,
     group_dist_init, group_gid_fold_slice, group_key_datums, group_sets_settle, group_tlht_next,
     sift_agg_first_new, sift_agg_first_next, sift_agg_first_offer, sift_agg_rows_finish,
     sift_agg_rows_next, sift_agg_rows_skip, sift_str_batch_upsert, sift_wide_batch_init,
 };
+use crate::hooks::{mcxt_chunk_cx, sift_agg_key_expr_reset, sift_agg_par_node_summary};
 use crate::hooks::{
     sift_agg_star_close, sift_agg_star_one_pass, sift_ht_presize, sift_ht_upsert_batch,
     sift_mem_allocset_create_export as sift_mem_allocset_create,
@@ -17,14 +17,20 @@ use crate::hooks::{
     sift_ht_reserve_batch, sift_ht_upsert_wide_lazy, sift_rec_distinct_count, sift_rec_merge,
     sift_rec_merge_state, sift_tlht_upsert_batch,
 };
+use crate::ile::call_raises_ops;
+use crate::plan::fuse::scope;
 use crate::plan::order::bsort_cursor::{
     sift_bsort_begin_raw, sift_bsort_finish, sift_bsort_get_slot, sift_bsort_next_raw,
     sift_bsort_put_raw, sift_bsort_put_slot,
 };
 use crate::plan::pb::exports::join::sift_agg_marker_explain;
+use crate::plan::scope::route_plan;
+use crate::plan::star::host::key_filters;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_agg_abi::acc;
 use sift_pg_agg_abi::externs::{
     AllocSetContextCreateInternal, ExplainPropertyInteger, ExplainPropertyList,
     ExplainPropertyText, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll,
@@ -34,9 +40,12 @@ use sift_pg_agg_abi::externs::{
 use sift_pg_agg_abi::externs::{
     ExplainPropertyFloat, tuplestore_begin_heap, tuplestore_end, tuplestore_putvalues,
 };
+use sift_pg_agg_abi::fuse_scope;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, CSiftRadixShape};
-use sift_pg_agg_abi::pwt_pg_leaves::{c_try, p_u64, u64_p};
+use sift_pg_agg_abi::pwt_pg_leaves::c_try;
+use sift_pg_agg_abi::stream_exec;
 use sift_pg_agg_abi::stream_state::agg_state_tail;
+use sift_pg_agg_abi::vector;
 use sift_pg_agg_exec::group::fast::{
     sift_rs_wide_batch_build, sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
 };
@@ -72,7 +81,8 @@ impl Request for MakeDatum {
         let a = self;
         unsafe {
             a.value0 = if a.flag0 {
-                c_try(|| cstring_to_text_with_len(a.arg0.cast(), a.oid0 as c_int))? as usize as u64
+                (c_try(|| cstring_to_text_with_len(a.arg0.cast(), a.oid0 as c_int))?) as usize
+                    as u64
             } else {
                 let v = sift_abi::ffi::CSiftI128 {
                     lo: a.value0,
@@ -152,9 +162,9 @@ impl Request for UserFunction {
     fn execute(&mut self) -> Result<(), SiftError> {
         let a = self;
         a.flag0 = match a.index0 {
-            0 => crate::ile::call_raises_ops::unplanned_const_call_impl(a.oid1, a.arg0)?,
-            1 => crate::ile::call_raises_ops::type_user_range_impl(a.oid1)?,
-            _ => crate::ile::call_raises_ops::type_user_compared_impl(a.oid1)?,
+            0 => call_raises_ops::unplanned_const_call_impl(a.oid1, a.arg0)?,
+            1 => call_raises_ops::type_user_range_impl(a.oid1)?,
+            _ => call_raises_ops::type_user_compared_impl(a.oid1)?,
         };
         Ok(())
     }
@@ -227,11 +237,7 @@ impl Request for ExplainMarker {
         unsafe {
             c_try(|| {
                 sift_agg_marker_explain(a.arg0, a.oid1, a.arg2.cast());
-                crate::plan::scope::route_plan::sift_agg_scope_route_explain(
-                    a.arg1.cast(),
-                    a.oid1,
-                    a.arg2.cast(),
-                );
+                route_plan::sift_agg_scope_route_explain(a.arg1.cast(), a.oid1, a.arg2.cast());
             })
         }
     }
@@ -254,7 +260,7 @@ impl Request for TupleStore {
                     })?;
                     let wm = sift_pg_agg_abi::externs::work_mem.max(1024);
                     let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
-                    let fifo = a.arg0.cast::<sift_pg_agg_abi::stream_exec::CSiftAggFifo>();
+                    let fifo = a.arg0.cast::<stream_exec::CSiftAggFifo>();
                     (*fifo).row_cx = rcx;
                     (*fifo).store = ts;
                     Ok(())
@@ -275,7 +281,7 @@ impl Request for TupleStore {
                     }
                     2 => c_try(|| tuplestore_clear(a.arg0))?,
                     3 => c_try(|| tuplestore_end(a.arg0))?,
-                    _ => a.arg1 = u64_p(fast(2, p_u64(a.arg0), 0, 0)),
+                    _ => a.arg1 = mcxt_chunk_cx(a.arg0).cast(),
                 }
             } else {
                 match a.index0 {
@@ -456,7 +462,7 @@ impl Request for GroupUpdate {
                 })?,
                 13 => {
                     if a.flag0 {
-                        let ht = a.arg0.cast::<sift_pg_agg_abi::vector::CSiftSaltedHT>();
+                        let ht = a.arg0.cast::<vector::CSiftSaltedHT>();
                         let sh = &*a.arg1.cast::<CSiftRadixShape>();
                         c_try(|| {
                             crate::hooks::sift_ht_init_ex(
@@ -510,8 +516,8 @@ impl Request for GroupUpdate {
                         .cast();
                     }
                     4 => {
-                        let b = &mut *a.arg0.cast::<sift_pg_agg_abi::acc::CSiftAggBudget>();
-                        *b = core::mem::zeroed();
+                        let b = &mut *a.arg0.cast::<acc::CSiftAggBudget>();
+                        *b = mem::zeroed();
                         b.total = a.value0;
                     }
                     _ => {
@@ -520,7 +526,7 @@ impl Request for GroupUpdate {
                         let new_b = a.value0;
                         *tracked = new_b;
                         if !a.arg0.is_null() && new_b != old {
-                            let b = &mut *a.arg0.cast::<sift_pg_agg_abi::acc::CSiftAggBudget>();
+                            let b = &mut *a.arg0.cast::<acc::CSiftAggBudget>();
                             let c = a.oid1 as usize;
                             if new_b > old {
                                 let d = new_b - old;
@@ -654,10 +660,7 @@ impl Request for Parallel {
                     })?,
                     3 => {
                         c_try(|| {
-                            crate::plan::star::host::key_filters::sift_agg_star_set_budget(
-                                st.star.cast(),
-                                a.arg1,
-                            );
+                            key_filters::sift_agg_star_set_budget(st.star.cast(), a.arg1);
                         })?;
                         a.flag0 = c_try(|| sift_agg_star_one_pass(st.star))?;
                     }
@@ -666,7 +669,7 @@ impl Request for Parallel {
                             c_try(|| sift_agg_star_close(st.star))?;
                         } else {
                             let _ = c_try(|| {
-                                crate::plan::star::host::key_filters::sift_agg_star_cache(
+                                key_filters::sift_agg_star_cache(
                                     st.star.cast(),
                                     &raw mut a.oid1,
                                     &raw mut a.oid2,
@@ -677,14 +680,11 @@ impl Request for Parallel {
                     5 => {
                         if a.flag0 {
                             c_try(|| {
-                                crate::plan::fuse::scope::sift_agg_fuse_detach(&raw mut st.arm);
+                                scope::sift_agg_fuse_detach(&raw mut st.arm);
                             })?;
                         } else {
                             a.value0 = c_try(|| {
-                                crate::plan::fuse::scope::sift_agg_fuse_parts_sig(
-                                    st.spec.cast(),
-                                    st.nsources,
-                                )
+                                scope::sift_agg_fuse_parts_sig(st.spec.cast(), st.nsources)
                             })?;
                         }
                     }
@@ -692,7 +692,7 @@ impl Request for Parallel {
                         a.flag0 = if a.flag2 {
                             let st1 = agg_state_tail(a.arg1);
                             c_try(|| {
-                                crate::plan::fuse::scope::sift_agg_fuse_same_parts(
+                                scope::sift_agg_fuse_same_parts(
                                     st.spec.cast(),
                                     st.nsources,
                                     st1.spec.cast(),
@@ -702,7 +702,7 @@ impl Request for Parallel {
                         } else {
                             let st1 = agg_state_tail(a.arg1);
                             c_try(|| {
-                                crate::plan::scope::route_plan::sift_agg_scope_routers_equal(
+                                route_plan::sift_agg_scope_routers_equal(
                                     st1.sources.cast(),
                                     st.sources.cast(),
                                 )
@@ -723,9 +723,7 @@ impl Request for Parallel {
                     }
                 }
             } else {
-                let c_ptr = a
-                    .arg1
-                    .cast::<sift_pg_agg_abi::fuse_scope::CSiftAggFuseCohort>();
+                let c_ptr = a.arg1.cast::<fuse_scope::CSiftAggFuseCohort>();
                 match a.index0 {
                     0 => {
                         let c = &mut *c_ptr;
@@ -736,7 +734,7 @@ impl Request for Parallel {
                         a.flag0 = unnest;
                     }
                     1 => {
-                        let arms = crate::plan::fuse::scope::cohort_arms_ptr(c_ptr);
+                        let arms = scope::cohort_arms_ptr(c_ptr);
                         a.arg2 = (*(*arms.add(a.index1 as usize))).owner;
                     }
                     2 => {

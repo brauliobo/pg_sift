@@ -1,13 +1,22 @@
+use crate::bm25::analyze;
+use crate::crt::host::leaf::actions;
+use crate::crt::host::leaf::op;
+use crate::crt::host::leaf::q_rt;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, CArgMeta, CArgState, NO_LOCK, appendBinaryStringInfo, initStringInfo, pfree,
     relation_close,
 };
+use crate::crt::host::shm;
+use crate::crt::host::sql_inspect;
 use crate::crt::host::{
     CastPtrExt, ERRCODE_INVALID_PARAM, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_TRIGGER_VIOLATED,
     set_pg_err,
 };
+use crate::pg::externs;
+use crate::root::filter;
 use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
 use sift_abi::ffi::CStringInfoData;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -39,7 +48,7 @@ unsafe fn read_fc_text_arg(
 fn append_str(si: &mut CStringInfoData, s: &[u8]) {
     unsafe {
         appendBinaryStringInfo(
-            core::ptr::from_mut(si).cast(),
+            ptr::from_mut(si).cast(),
             s.as_ptr().cast(),
             s.len() as c_int,
         );
@@ -76,7 +85,7 @@ unsafe fn jb_datum_json(
     out_oid: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let va_p0: *mut c_void = core::ptr::from_mut(out).cast();
+    let va_p0: *mut c_void = ptr::from_mut(out).cast();
     let va_u0: u64 = val;
     let va_u1: u64 = cat as u64;
     let va_u2: u64 = u64::from(out_oid);
@@ -85,7 +94,7 @@ unsafe fn jb_datum_json(
 pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
-        let heap = crate::crt::host::leaf::q_rt::heap_of_rel(a_u0 as u32);
+        let heap = q_rt::heap_of_rel(a_u0 as u32);
         st_try!(pg::sift_crt_pg_acl_mask(
             u64::from(heap),
             a_u1,
@@ -134,7 +143,7 @@ pub(crate) unsafe fn inspect_open_target(
             relation_close(rel.cast(), lock);
             return st;
         }
-        *out_ret = rel as usize as u64;
+        *out_ret = (rel) as usize as u64;
         SiftStatus::Ok
     }
 }
@@ -484,7 +493,7 @@ pub(crate) unsafe fn argext_serial(
         let mut pa_ret: u64 = 0;
         let pa_u0: u64 = (4 + cap) as u64;
         st_try!(pg::sift_crt_pg_alloc(
-            core::ptr::null_mut(),
+            ptr::null_mut(),
             pa_u0,
             &mut pa_ret,
             err
@@ -524,7 +533,7 @@ pub(crate) unsafe fn argext_serial(
         *body.add(17) = u8::from(m.val_byval);
         *body.add(18) = u8::from(s.val_null);
         *out_buf.cast::<u32>() = ((4 + body_len) as u32) << 2;
-        *out_ret = out_buf as usize as u64;
+        *out_ret = (out_buf.cast::<c_void>()) as usize as u64;
         SiftStatus::Ok
     }
 }
@@ -561,7 +570,7 @@ pub(crate) unsafe fn argext_deserial(
         let mut sa_ret: u64 = 0;
         let st = pg::sift_crt_pg_alloc_zero(
             agg_cx,
-            core::mem::size_of::<CArgState>() as u64,
+            mem::size_of::<CArgState>() as u64,
             &mut sa_ret,
             err,
         );
@@ -589,7 +598,7 @@ pub(crate) unsafe fn argext_deserial(
         st_try!(st2);
         s.val = r2_ret as usize;
         s.val_null = r2_u0 != 0;
-        *out_ret = (s as *mut CArgState) as usize as u64;
+        *out_ret = ((s as *mut CArgState).cast::<c_void>()) as usize as u64;
         SiftStatus::Ok
     }
 }
@@ -601,11 +610,7 @@ pub(crate) unsafe fn analyzer_lookup_idx(
     unsafe {
         let mut ma_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_must_exist(a_u0, &mut ma_ret, err));
-        let idx = match crate::crt::host::leaf::op::open_index_lock(
-            ma_ret as u32,
-            ACCESS_SHARE_LOCK,
-            err,
-        ) {
+        let idx = match op::open_index_lock(ma_ret as u32, ACCESS_SHARE_LOCK, err) {
             Ok(p) => p,
             Err(st) => return st,
         };
@@ -643,7 +648,7 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: &mut SiftErrBuf) -> S
         let mut cfg = crate::bm25::SiftAnalyzerConfig::default();
         let idx_is_null = pg::sift_crt_pg_arg_null(fc, 1) != 0;
         if idx_is_null {
-            crate::bm25::analyze::sift_analyzer_config_default(&mut cfg);
+            analyze::sift_analyzer_config_default(&mut cfg);
         } else {
             let idx_oid = pg::sift_crt_pg_arg(fc, 1) as u32;
             let mut ma_ret: u64 = 0;
@@ -653,15 +658,13 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: &mut SiftErrBuf) -> S
                 err
             ));
             let verified = ma_ret as u32;
-            let may = sift_pg_base::try_status!(
-                value,
-                crate::crt::host::sql_inspect::may_inspect_rel_inner(verified, err)
-            );
+            let may =
+                sift_pg_base::try_status!(value, sql_inspect::may_inspect_rel_inner(verified, err));
             if !may {
                 let ac_u1: u64 = (1u64 << 1) | (1u64 << 14); // ACL_SELECT | ACL_MAINTAIN
                 st_try!(inspect_acl_mask(u64::from(idx_oid), ac_u1, err));
             }
-            st_try!(crate::crt::host::leaf::actions::analyzer_lookup_idx(
+            st_try!(actions::analyzer_lookup_idx(
                 (&raw mut cfg).cast(),
                 u64::from(idx_oid),
                 err
@@ -688,25 +691,25 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: &mut SiftErrBuf) -> S
         } else {
             pg::sift_crt_pg_arg(fc, 4) != 0
         };
-        crate::bm25::analyze::sift_analyzer_config_set(
+        analyze::sift_analyzer_config_set(
             &mut cfg,
             case_fold,
             accent_fold,
             u32::from(crate::bm25::consts::SIFT_STEM_NONE),
         );
         if pg::sift_crt_pg_arg_null(fc, 2) != 0 {
-            crate::bm25::analyze::sift_analyzer_config_set_stemmer(&mut cfg, stemmer.as_ptr());
+            analyze::sift_analyzer_config_set_stemmer(&mut cfg, stemmer.as_ptr());
         } else {
             let sbuf = sift_pg_base::try_status!(value, read_fc_text_arg(fc, 2, err));
-            crate::bm25::analyze::sift_analyzer_config_set_stemmer(&mut cfg, sbuf.data);
+            analyze::sift_analyzer_config_set_stemmer(&mut cfg, sbuf.data);
             if !sbuf.data.is_null() {
                 pfree(sbuf.data.cast());
             }
         }
         if idx_is_null && accent_null && cfg.stemmer == crate::bm25::consts::SIFT_STEM_TS {
-            crate::bm25::analyze::sift_analyzer_config_set_accent_fold(&mut cfg, false);
+            analyze::sift_analyzer_config_set_accent_fold(&mut cfg, false);
         }
-        crate::bm25::analyze::sift_analyzer_config_set_keyword(&mut cfg, keyword);
+        analyze::sift_analyzer_config_set_keyword(&mut cfg, keyword);
         let mut cr_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_analyzer_create(
             (&raw const cfg).cast_mut().cast(),
@@ -738,15 +741,9 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: &mut SiftErrBuf) -> S
             let t = &*toks.add(i);
             let start = t.start as usize;
             let end = t.end as usize;
-            chr += crate::pg::externs::pg_mbstrlen_with_len(
-                buf.data.add(byte),
-                (start - byte) as c_int,
-            );
+            chr += externs::pg_mbstrlen_with_len(buf.data.add(byte), (start - byte) as c_int);
             let start_chr = chr;
-            chr += crate::pg::externs::pg_mbstrlen_with_len(
-                buf.data.add(start),
-                (end - start) as c_int,
-            );
+            chr += externs::pg_mbstrlen_with_len(buf.data.add(start), (end - start) as c_int);
             byte = end;
             let mut td_ret: u64 = 0;
             let st_td = pg::sift_crt_pg_text_len(
@@ -809,7 +806,7 @@ pub(crate) unsafe fn filter_build(
                 let _ = pg::sift_crt_pg_tbm_end(it, err);
                 return st;
             }
-            crate::root::filter::sift_rs_filter_add_tbm_page(
+            filter::sift_rs_filter_add_tbm_page(
                 f.cast(),
                 blk,
                 lossy,
@@ -838,7 +835,7 @@ pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64, err: &mut SiftErrBuf) -> Si
             value,
             crate::crt::host::open_relation(a_u0 as u32, ACCESS_SHARE_LOCK, err)
         );
-        crate::crt::host::shm::sift_struct_epoch_leave(rel.cast());
+        shm::sift_struct_epoch_leave(rel.cast());
         relation_close(rel.cast(), ACCESS_SHARE_LOCK);
         SiftStatus::Ok
     }

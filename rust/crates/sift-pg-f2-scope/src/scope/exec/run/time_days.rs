@@ -9,7 +9,7 @@ use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::over::core::CSiftF2sSink;
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, date_utc_bucket_safe};
 use crate::scope::exec::run::pg::{
-    f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_key_cube,
+    EntityOp, f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_key_cube,
     scope_root_ordinal_checked, scope_view, scope_window_cube, scube_distinct, scube_dset_ids,
     scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
 };
@@ -588,7 +588,7 @@ pub unsafe fn dist_check(
                     has[..nb].fill(false);
                     crate::check_status(f2s_pg_entity_op(
                         sc,
-                        0,
+                        EntityOp::KeyCubes,
                         0,
                         nb as u32,
                         dp.edges[e],

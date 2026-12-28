@@ -3,8 +3,10 @@ use crate::hooks::sift_explain_wanted;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftAggLeaves;
+use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
-    err_internal, leaf_q, list_len, list_nth, node_kind, strip_relabel_node,
+    array_op_fields, bind_relation_leaves, const_fields, err_internal, func_expr_fields,
+    heap_vet_stats, list_len, list_nth, node_kind, scope_show_fields, strip_relabel_node,
 };
 use crate::plan::cost::scope::{sift_rs_scope_dim_set_elem_ok, sift_rs_scope_repair_reason};
 use crate::plan::fuse::scope::*;
@@ -18,7 +20,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
         let mut si = [0u64; 4];
-        let _ = leaf_q(2, sa, si.as_mut_ptr().cast(), 8);
+        let _ = array_op_fields(sa, si.as_mut_ptr().cast());
         let args = si[0] as usize as *const sift_abi::PgList;
         if list_len(args.cast()) != 2 {
             return Ok(());
@@ -52,7 +54,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
                 return Ok(());
             }
             let mut fi = [0u64; 5];
-            let _ = leaf_q(2, l, fi.as_mut_ptr().cast(), 1);
+            let _ = func_expr_fields(l, fi.as_mut_ptr().cast());
             let fargs = fi[4] as usize as *const sift_abi::PgList;
             if list_len(fargs.cast()) != 1 || fi[2] != 0 || (fi[1] as u32) != TEXTOID {
                 return Ok(());
@@ -113,7 +115,7 @@ pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
         let mut u = 0;
         crate::plan::bridge::support::pg_call(|| {
             let mut ci = [0u64; 4];
-            let _ = leaf_q(2, c, ci.as_mut_ptr().cast(), 0);
+            let _ = const_fields(c, ci.as_mut_ptr().cast());
             if ci[0] != 0 {
                 return Ok(());
             }
@@ -163,7 +165,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
 ) {
     crate::plan::bridge::support::pg_call(|| {
         let mut si = [0u64; 9];
-        let _ = leaf_q(6, s, si.as_mut_ptr().cast(), 5);
+        let _ = scope_show_fields(s, si.as_mut_ptr().cast());
         let summary_oid = si[0] as u32;
         let rel = si[1] as usize as *mut c_void;
         let ord = si[2] as c_int;
@@ -256,7 +258,7 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
 ) {
     crate::plan::bridge::support::pg_call(|| {
         let mut si = [0u64; 8];
-        let _ = leaf_q(6, stats, si.as_mut_ptr().cast(), 9);
+        let _ = heap_vet_stats(stats, si.as_mut_ptr().cast());
         let (vet_rows, vet_blocks, dead, vet_why, reread, grans, pz, ps) = (
             si[0],
             si[1],
@@ -305,15 +307,15 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if node_kind(clause) != 4 {
             return Ok(());
         }
-        let mut oi = [0u64; 4];
-        let _ = leaf_q(2, clause, oi.as_mut_ptr().cast(), 2);
-        let args = oi[3] as usize as *const sift_abi::PgList;
-        if list_len(args.cast()) != 2 {
+        let Some(BinaryOperator {
+            mut opno,
+            left: mut l,
+            right: mut r,
+            ..
+        }) = binary_operator(clause)
+        else {
             return Ok(());
-        }
-        let mut l = list_nth(args.cast(), 0);
-        let mut r = list_nth(args.cast(), 1);
-        let mut opno = oi[0] as u32;
+        };
         if node_kind(l) == 2 {
             core::mem::swap(&mut l, &mut r);
             let mut ca = planner::GetCommutator::default();
@@ -325,7 +327,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
             return Ok(());
         }
         let mut c = [0u64; 4];
-        let _ = leaf_q(2, r, c.as_mut_ptr().cast(), 0);
+        let _ = const_fields(r, c.as_mut_ptr().cast());
         if c[0] != 0 {
             return Ok(());
         }
@@ -360,11 +362,11 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
             return Ok(());
         }
         let mut leaves = CSiftAggLeaves::default();
-        if leaf_q(6, rel, (&raw mut leaves).cast(), 4) == 0 {
+        if bind_relation_leaves(rel, (&raw mut leaves).cast()) == 0 {
             return Ok(());
         }
         let mut fi = [0u64; 5];
-        let _ = leaf_q(2, l, fi.as_mut_ptr().cast(), 1);
+        let _ = func_expr_fields(l, fi.as_mut_ptr().cast());
         if (fi[0] as u32) != F_JSONB_ARRAY_LENGTH {
             return Ok(());
         }

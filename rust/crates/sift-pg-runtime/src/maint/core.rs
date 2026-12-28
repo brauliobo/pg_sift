@@ -5,6 +5,7 @@ use crate::f1::dml::maint_orch::{sift_tbl_bulk_load_pending, sift_tbl_bulk_load_
 use crate::f1::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::maint::pg;
 use crate::maint::pg::Request;
+use crate::maint::vacuum;
 use crate::maint::{EXCLUSIVE_LOCK, maintenance_reads, now_ts, pg_call, rel_id, sift_dir_free};
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
@@ -16,7 +17,7 @@ use sift_pg_agg_plan::plan::maint::orch_ext::{
     sift_rs_maint_count_sealed, sift_rs_maint_room_segments,
 };
 use sift_pg_agg_plan::plan::maint::step::{sift_rs_maint_f1_in_backoff, sift_rs_maint_f1_retry_at};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{self, opt_slice};
 sift_pg_base::pg_backend_local! {
     static OPTIONS_INDEX: Cell<u32> = const { Cell::new(0) };
     static OPTIONS_XID: Cell<u32> = const { Cell::new(0) };
@@ -344,9 +345,9 @@ pub fn host_now_us() -> i64 {
     now_ts()
 }
 pub fn host_note_wait_done(start_us: i64) {
-    let mut ti = [0u64; 6];
+    let mut ti = [core::ptr::null_mut::<c_void>(); 6];
     let _ = unsafe { maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast()) };
-    let ptr = ti[3] as usize as *const AtomicI64;
+    let ptr = ti[3].cast::<AtomicI64>();
     if !ptr.is_null() {
         let elapsed = now_ts() - start_us;
         let _ = unsafe { (*ptr).fetch_max(elapsed, Ordering::Relaxed) };
@@ -377,7 +378,7 @@ pub unsafe fn host_async_request_try(
                 }
                 Ok(())
             };
-            sift_pg_base::guard::run_ffi(err, _f)
+            guard::run_ffi(err, _f)
         }
     }
 }
@@ -409,8 +410,8 @@ pub unsafe fn host_cut_free_end_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     {
-        let _f = || crate::maint::vacuum::cut_free_end_impl(ops, index, released);
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+        let _f = || vacuum::cut_free_end_impl(ops, index, released);
+        unsafe { guard::run_ffi(err, _f) }
     }
 }
 pub unsafe fn host_log_rewrite_try(
@@ -455,7 +456,7 @@ pub unsafe fn host_schedule_f1_retry_try(
                 sift_maint_schedule_f1_retry(index, retry_at);
                 Ok(())
             };
-            sift_pg_base::guard::run_ffi(err, _f)
+            guard::run_ffi(err, _f)
         }
     }
 }

@@ -48,7 +48,7 @@ pub(crate) struct GuardDimInfo {
     pub null_safe: u32,
 }
 
-pub(crate) fn guard_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
+pub fn guard_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
     let gm = h.ext(DG_EXT_GUARD_PATHS_META, root, out, 0, &[], &[], &mut [])?;
     let pathlist = gm[0];
     let has_limit = gm[1] != 0;
@@ -215,7 +215,7 @@ fn values_src_of<H: JoinHost>(
     }
 }
 
-pub(crate) fn dim_provably_non_empty<H: JoinHost>(
+pub fn dim_provably_non_empty<H: JoinHost>(
     h: &H,
     root: u64,
     rels_bms: u64,
@@ -241,7 +241,7 @@ pub(crate) fn dim_provably_non_empty<H: JoinHost>(
     Ok(ok)
 }
 
-pub(crate) fn dim_expr_non_null<H: JoinHost>(
+pub fn dim_expr_non_null<H: JoinHost>(
     h: &H,
     _root: u64,
     expr: u64,
@@ -274,7 +274,7 @@ pub(crate) fn dim_expr_non_null<H: JoinHost>(
     }
 }
 
-pub(crate) fn eq_builtin_nonraising<H: JoinHost>(
+pub fn eq_builtin_nonraising<H: JoinHost>(
     h: &H,
     root: u64,
     ri: u64,
@@ -478,7 +478,7 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
     Ok(false)
 }
 
-pub(crate) fn join_dim_provably_non_empty<H: JoinHost>(
+pub fn join_dim_provably_non_empty<H: JoinHost>(
     h: &H,
     root: u64,
     jp: u64,
@@ -553,7 +553,7 @@ pub(crate) fn load_join_dim_info<H: JoinHost>(
     })
 }
 
-pub(crate) fn shape_dim_provably_non_empty<H: JoinHost>(
+pub fn shape_dim_provably_non_empty<H: JoinHost>(
     h: &H,
     root: u64,
     jd_ptr: u64,

@@ -4,12 +4,14 @@ use crate::abi::par::{
     PG_UPPERREL_FINAL, PG_UPPERREL_ORDERED, PWT_TAG_CONST, PWT_TAG_CUSTOMPATH, PWT_TAG_LIMITPATH,
     PWT_TAG_PROJECTIONPATH, SIFT_TOURN_MAX_K,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    alloc_null_safe_cstr, c_try, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr, fast,
+    alloc_null_safe_cstr, c_try, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr, fast_string,
     get_attavgwidth, get_sortgrouplist_exprs, get_typavgwidth, lappend, lappend_int, lcons,
     list_copy_tail, list_len, list_nth_i32, list_nth_ptr, makeBoolConst, makeConst, makeFuncExpr,
-    makeString, methods_ptr, node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry,
-    sift_agg_arm_priced, sift_agg_arm_refused_by, sift_agg_arm_used, sift_agg_refuse, u64_p,
+    makeString, node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry, sift_agg_arm_priced,
+    sift_agg_arm_refused_by, sift_agg_arm_used, sift_agg_refuse, topn_path_methods,
+    topn_plan_methods, u64_p,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
@@ -307,7 +309,7 @@ pub unsafe fn sift_agg_topn_spec_unpack(l: *const PgList) -> *mut CSiftAggTopNSp
             (*s).desc = list_nth_ptr(rest.cast(), 3);
             let ser = list_nth_ptr(rest.cast(), 4);
             (*s).serial_because = if !ser.is_null() {
-                u64_p(fast(13, p_u64(ser), 0, 0))
+                u64_p(fast_string(opaque(ser)))
             } else {
                 ptr::null()
             };
@@ -352,7 +354,7 @@ fn topn_add_path(p: &mut TopNPlan) -> Result<(), SiftError> {
             )
         })?;
         let sort_pk: *mut c_void = u64_p(node_fields(19, p.root.cast())?[5]);
-        let mth = methods_ptr(2);
+        let mth = topn_path_methods();
         let st = sift_agg_forced(total - cpu_tuple_cost * emit);
         let tot = sift_agg_forced(total);
         c_try(|| {
@@ -378,18 +380,20 @@ unsafe fn topn_under(mut p: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     let mth: *const c_void = u64_p(node_fields(16, p)?[3]);
     let grp_mth = unsafe { sift_agg_group_methods() };
-    Ok(if ptr::eq(mth, methods_ptr(2)) || ptr::eq(mth, grp_mth) {
-        p
-    } else {
-        ptr::null_mut()
-    })
+    Ok(
+        if ptr::eq(mth, topn_path_methods()) || ptr::eq(mth, grp_mth) {
+            p
+        } else {
+            ptr::null_mut()
+        },
+    )
 }
 unsafe fn offset_spec(cp: *const c_void, offset: *mut c_void) -> Result<*mut PgList, SiftError> {
     let pe = node_fields(16, cp)?;
     let mth: *const c_void = u64_p(pe[3]);
     let priv_: *const PgList = u64_p(pe[5]);
     unsafe {
-        if ptr::eq(mth, methods_ptr(2)) {
+        if ptr::eq(mth, topn_path_methods()) {
             let topn = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0).cast()))?;
             (*topn).skips_offset = true;
             return if (*topn).with_ties {
@@ -566,7 +570,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_plan_path(
                     list_nth_ptr(priv_, 2),
                 )
             })?;
-            let mth = methods_ptr(3);
+            let mth = topn_plan_methods();
             *out = c_try(|| {
                 sift_agg_plan_scan(root, best, tlist.cast(), mth, (*spec).indexoid, exprs)
             })?;

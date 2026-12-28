@@ -1,3 +1,6 @@
+use crate::crt::host::leaf::actions;
+use crate::crt::host::leaf::queries;
+use crate::crt::host::pg_syms;
 use crate::crt::host::{
     pg, set_invariant, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
     sift_shm_host_backoff_no_cfi,
@@ -13,6 +16,7 @@ use crate::shm::manifest_epoch::{
 use crate::shm::retired::CRetiredPoolsView;
 use crate::shm::tid::{CTidDynShardView, CTidIdxView, CTidTableView};
 use core::ffi::{c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, PgErrorData, SiftErrBuf, SiftStatus};
@@ -21,11 +25,11 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 use sift_shm::RelFileLocator;
 #[inline]
 pub(crate) unsafe fn sift_shm_host_loc_hash(loc: *const RelFileLocator) -> u32 {
-    unsafe { crate::crt::host::leaf::queries::shm_loc_hash(loc.cast()) as u32 }
+    unsafe { queries::shm_loc_hash(loc.cast()) as u32 }
 }
 #[inline]
 pub(crate) fn sift_shm_host_my_procno() -> i32 {
-    unsafe { crate::crt::host::pg_syms::MyProcNumber }
+    unsafe { pg_syms::MyProcNumber }
 }
 #[inline]
 pub(crate) fn sift_shm_host_now() -> i64 {
@@ -33,15 +37,15 @@ pub(crate) fn sift_shm_host_now() -> i64 {
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_xact_track_file(loc: *const RelFileLocator) {
-    unsafe { crate::crt::host::leaf::queries::shm_xact_track(loc.cast()) };
+    unsafe { queries::shm_xact_track(loc.cast()) };
 }
 #[inline]
 pub unsafe fn sift_shm_host_lwlock_try(lock: *mut c_void) -> bool {
-    unsafe { crate::crt::host::leaf::queries::shm_lwlock_try(lock) != 0 }
+    unsafe { queries::shm_lwlock_try(lock) != 0 }
 }
 #[inline]
 pub unsafe fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea) {
-    unsafe { crate::crt::host::leaf::queries::shm_dsa_detach(area.cast()) };
+    unsafe { queries::shm_dsa_detach(area.cast()) };
 }
 #[inline]
 pub unsafe fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx) {
@@ -77,10 +81,10 @@ pub(crate) fn sift_shm_host_comb_backoff(tries: i32) {
 }
 #[inline]
 pub(crate) fn sift_shm_host_usleep_10() {
-    unsafe { crate::crt::host::pg_syms::pg_usleep(10) };
+    unsafe { pg_syms::pg_usleep(10) };
 }
 pub unsafe extern "C" fn sift_shm_registry() -> *mut c_void {
-    crate::crt::host::leaf::queries::shm_tid_reg() as usize as *mut c_void
+    queries::shm_tid_reg()
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
@@ -92,9 +96,7 @@ pub(crate) unsafe fn sift_shm_host_epoch_reader_view(
     idx: i32,
     out: *mut CBackendReaderView,
 ) {
-    unsafe {
-        crate::crt::host::leaf::queries::shm_epoch_view(epochs_raw, out.cast(), i64::from(idx))
-    };
+    unsafe { queries::shm_epoch_view(epochs_raw, out.cast(), i64::from(idx)) };
 }
 #[repr(C)]
 pub(crate) struct CEpochInfo {
@@ -113,7 +115,7 @@ fn epoch_info() -> CEpochInfo {
         clock: ptr::null(),
         stats: ptr::null_mut(),
     };
-    unsafe { crate::crt::host::leaf::queries::shm_epoch_info((&raw mut info).cast()) };
+    unsafe { queries::shm_epoch_info((&raw mut info).cast()) };
     info
 }
 #[inline]
@@ -137,7 +139,7 @@ pub(crate) fn sift_crt_struct_epoch_clear() {
     }
 }
 pub unsafe fn sift_struct_epoch_attach() -> bool {
-    crate::crt::host::leaf::queries::shm_epoch_attach() != 0
+    queries::shm_epoch_attach() != 0
 }
 #[inline]
 unsafe fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
@@ -146,9 +148,7 @@ unsafe fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
         db_oid: 0,
         rel_number: 0,
     };
-    unsafe {
-        crate::crt::host::leaf::queries::shm_epoch_rel_loc(rel.cast(), (&raw mut loc).cast())
-    };
+    unsafe { queries::shm_epoch_rel_loc(rel.cast(), (&raw mut loc).cast()) };
     loc
 }
 pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
         let mut touch = false;
         let ok = sift_rs_struct_epoch_enter(&v, info.clock, info.stats, &loc, &mut touch);
         if touch {
-            crate::crt::host::leaf::queries::shm_epoch_xact_touch();
+            queries::shm_epoch_xact_touch();
         }
         ok
     }
@@ -310,9 +310,9 @@ unsafe extern "C" fn fc_shm_host_init(ptr: *mut c_void, _arg: *mut c_void) {
         s.magic = 0x5346_4644;
         s.cache_gen.store(1, core::sync::atomic::Ordering::Relaxed);
         let tr = FC_TRANCHE_ID.load(core::sync::atomic::Ordering::Relaxed);
-        crate::crt::host::pg_syms::LWLockInitialize((&raw mut s.dir_lock).cast(), tr);
+        pg_syms::LWLockInitialize((&raw mut s.dir_lock).cast(), tr);
         for sh in &mut s.shards {
-            crate::crt::host::pg_syms::LWLockInitialize((&raw mut sh.lock).cast(), tr);
+            pg_syms::LWLockInitialize((&raw mut sh.lock).cast(), tr);
         }
     }
 }
@@ -328,13 +328,12 @@ pub unsafe fn sift_fc_shm_host_get(out_raw: *mut c_void) -> bool {
         let mut host = FC_SHM_HOST.with(core::cell::Cell::get);
         if host.is_null() && !FC_SHM_FAILED.with(core::cell::Cell::get) {
             if FC_TRANCHE_ID.load(core::sync::atomic::Ordering::Relaxed) == 0 {
-                let tr =
-                    crate::crt::host::pg_syms::sift_tranche_shared(c"sift_tier_filecache".as_ptr());
+                let tr = pg_syms::sift_tranche_shared(c"sift_tier_filecache".as_ptr());
                 FC_TRANCHE_ID.store(tr, core::sync::atomic::Ordering::Relaxed);
             }
-            host = crate::crt::host::pg_syms::sift_dsm_try(
+            host = pg_syms::sift_dsm_try(
                 c"sift_tier_filecache".as_ptr(),
-                core::mem::size_of::<CFcShmHost>(),
+                mem::size_of::<CFcShmHost>(),
                 fc_shm_host_init,
             )
             .cast();
@@ -369,9 +368,9 @@ pub unsafe fn sift_tier_quota_dsm_get(
     unsafe {
         let mut qt = TIER_QUOTA_HOST.with(core::cell::Cell::get);
         if qt.is_null() {
-            qt = crate::crt::host::pg_syms::sift_dsm_try(
+            qt = pg_syms::sift_dsm_try(
                 c"sift_tier_quota_1".as_ptr(),
-                core::mem::size_of::<CTierQuotaHost>(),
+                mem::size_of::<CTierQuotaHost>(),
                 tier_quota_dsm_init,
             )
             .cast();
@@ -387,7 +386,7 @@ pub unsafe fn sift_tier_quota_dsm_get(
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_dhash_ctrl_view(ctrl: *mut c_void, out: *mut CDHashCtrlView) {
-    unsafe { crate::crt::host::leaf::queries::shm_dhash_ctrl_v(ctrl, out.cast()) };
+    unsafe { queries::shm_dhash_ctrl_v(ctrl, out.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_dhash_shard_view(
@@ -395,7 +394,7 @@ pub(crate) unsafe fn sift_shm_host_dhash_shard_view(
     s: u32,
     out: *mut CDHashShardView,
 ) {
-    unsafe { crate::crt::host::leaf::queries::shm_dhash_sh_v(ctrl, out.cast(), i64::from(s)) };
+    unsafe { queries::shm_dhash_sh_v(ctrl, out.cast(), i64::from(s)) };
 }
 pub unsafe extern "C" fn sift_shm_dhash_ctrl_init(
     ctrl: *mut c_void,
@@ -405,11 +404,7 @@ pub unsafe extern "C" fn sift_shm_dhash_ctrl_init(
 ) {
     let sizes = (u64::from(key_size) << 32) | u64::from(val_size);
     unsafe {
-        crate::crt::host::leaf::queries::shm_dhash_ctrl_init(
-            ctrl,
-            (&raw const sizes).cast(),
-            i64::from(tranche),
-        );
+        queries::shm_dhash_ctrl_init(ctrl, (&raw const sizes).cast(), i64::from(tranche));
     }
 }
 pub unsafe extern "C" fn sift_shm_dhash_attach(
@@ -419,21 +414,15 @@ pub unsafe extern "C" fn sift_shm_dhash_attach(
     ctx_name: *const c_char,
 ) -> bool {
     let pair = [ctrl, ctx_name.cast_mut().cast()];
-    unsafe {
-        crate::crt::host::leaf::queries::shm_dhash_attach(
-            loc,
-            pair.as_ptr().cast(),
-            i64::from(create),
-        ) != 0
-    }
+    unsafe { queries::shm_dhash_attach(loc, pair.as_ptr().cast(), i64::from(create)) != 0 }
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_comb_qview(q: *mut c_void, out: *mut CCombQueueView) {
-    unsafe { crate::crt::host::leaf::queries::shm_comb_qview(q, out.cast()) };
+    unsafe { queries::shm_comb_qview(q, out.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_comb_gather(_a: *const CCombArena, q: *mut c_void) {
-    unsafe { crate::crt::host::leaf::queries::shm_comb_gather(_a, q) };
+    unsafe { queries::shm_comb_gather(_a, q) };
 }
 pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     apply: unsafe extern "C" fn(*mut c_void, *const *mut CCombHdr, u32),
@@ -461,7 +450,7 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     }
 }
 pub unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int) {
-    unsafe { crate::crt::host::leaf::queries::shm_comb_qinit(q, i64::from(tranche_id)) };
+    unsafe { queries::shm_comb_qinit(q, i64::from(tranche_id)) };
 }
 pub unsafe extern "C" fn sift_comb_submit(
     a: *const CCombArena,
@@ -472,7 +461,7 @@ pub unsafe extern "C" fn sift_comb_submit(
     used: usize,
 ) {
     unsafe {
-        crate::crt::host::leaf::queries::shm_comb_reg_exit();
+        queries::shm_comb_reg_exit();
         let mut force_lead = false;
         loop {
             let mut err_ptr = ptr::null_mut();
@@ -491,7 +480,7 @@ pub unsafe extern "C" fn sift_comb_submit(
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_retired_view(pools: *mut c_void, out: *mut CRetiredPoolsView) {
-    unsafe { crate::crt::host::leaf::queries::shm_ret_view(pools, out.cast()) };
+    unsafe { queries::shm_ret_view(pools, out.cast()) };
 }
 pub(crate) unsafe fn sift_shm_host_retired_shard(
     pools: *mut c_void,
@@ -501,11 +490,7 @@ pub(crate) unsafe fn sift_shm_host_retired_shard(
 ) {
     let mut ptrs = [ptr::null_mut::<c_void>(); 2];
     unsafe {
-        crate::crt::host::leaf::queries::shm_ret_shard(
-            pools,
-            ptrs.as_mut_ptr().cast(),
-            i64::from(sh),
-        );
+        queries::shm_ret_shard(pools, ptrs.as_mut_ptr().cast(), i64::from(sh));
         *lock = ptrs[0];
         *seq = ptrs[1].cast();
     }
@@ -515,41 +500,31 @@ pub(crate) unsafe fn sift_shm_host_retired_ovf_attach(
     pools: *mut c_void,
     create: bool,
 ) -> *mut CDHashLocal {
-    unsafe {
-        (crate::crt::host::leaf::queries::shm_ret_ovf_attach(pools, i64::from(create)) as usize
-            as *mut c_void)
-            .cast()
-    }
+    unsafe { queries::shm_ret_ovf_attach(pools, i64::from(create)).cast() }
 }
 #[inline]
 pub(crate) fn sift_shm_host_lease_registry() -> *mut c_void {
-    crate::crt::host::leaf::queries::shm_lease_reg() as usize as *mut c_void
+    queries::shm_lease_reg()
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_lease_nslots(t: *mut c_void) -> u32 {
-    unsafe { crate::crt::host::leaf::queries::shm_lease_nslots(t) as u32 }
+    unsafe { queries::shm_lease_nslots(t) as u32 }
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_lease_slot_at(t: *mut c_void, idx: u32) -> *mut c_void {
-    unsafe {
-        crate::crt::host::leaf::queries::shm_lease_slot_at(t, i64::from(idx)) as usize
-            as *mut c_void
-    }
+    unsafe { queries::shm_lease_slot_at(t, i64::from(idx)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_lease_slot_view(slot: *mut c_void, out: *mut CLeaseSlotView) {
-    unsafe { crate::crt::host::leaf::queries::shm_lease_slot_v(slot, out.cast()) };
+    unsafe { queries::shm_lease_slot_v(slot, out.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_lease_claim_lock(t: *mut c_void, sh: u32) -> *mut c_void {
-    unsafe {
-        crate::crt::host::leaf::queries::shm_lease_claim_lk(t, i64::from(sh)) as usize
-            as *mut c_void
-    }
+    unsafe { queries::shm_lease_claim_lk(t, i64::from(sh)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_lease_retired_ptr(t: *mut c_void) -> *mut c_void {
-    unsafe { crate::crt::host::leaf::queries::shm_lease_ret_ptr(t) as usize as *mut c_void }
+    unsafe { queries::shm_lease_ret_ptr(t) }
 }
 pub(crate) use crate::crt::host::leaf::queries::shm_lease_fill_exit as sift_shm_host_lease_ensure_fill_exit;
 pub(crate) use crate::crt::host::leaf::queries::shm_lease_ret_pause as sift_shm_host_lease_retire_pause;
@@ -587,7 +562,7 @@ pub unsafe extern "C" fn sift_lease_take(
                 let mut out_first = 0u64;
                 pg_global::call(|eb| {
                     match crate::crt::host::outputs(|(result_ret, result_u1)| {
-                        crate::crt::host::leaf::actions::shm_lease_grow_try(
+                        actions::shm_lease_grow_try(
                             grow as *mut c_void,
                             arg,
                             ptr::null_mut(),
@@ -614,7 +589,7 @@ pub unsafe extern "C" fn sift_lease_take(
                 let want = chunk.max(n);
                 pg_global::call(|eb| {
                     match crate::crt::host::outputs(|(result_ret, result_u1)| {
-                        crate::crt::host::leaf::actions::shm_lease_grow_try(
+                        actions::shm_lease_grow_try(
                             grow as *mut c_void,
                             arg,
                             slot,
@@ -645,25 +620,25 @@ pub unsafe extern "C" fn sift_lease_take(
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_tid_table_view(out: *mut CTidTableView) -> bool {
-    unsafe { crate::crt::host::leaf::queries::shm_tid_tbl_v(out.cast()) != 0 }
+    unsafe { queries::shm_tid_tbl_v(out.cast()) != 0 }
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_tid_idx_view(out: *mut CTidIdxView) -> bool {
-    unsafe { crate::crt::host::leaf::queries::shm_tid_idx_v(out.cast()) != 0 }
+    unsafe { queries::shm_tid_idx_v(out.cast()) != 0 }
 }
 #[inline]
 pub(crate) fn sift_shm_host_tid_dyn_ready() -> bool {
-    crate::crt::host::leaf::queries::shm_tid_dyn_ready() != 0
+    queries::shm_tid_dyn_ready() != 0
 }
 #[inline]
 pub(crate) fn sift_shm_host_tid_dyn_area(create: bool) -> *mut c_void {
-    crate::crt::host::leaf::queries::shm_tid_dyn_area(i64::from(create)) as usize as *mut c_void
+    queries::shm_tid_dyn_area(i64::from(create))
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_tid_dyn_shard_view(sh: u32, out: *mut CTidDynShardView) {
-    unsafe { crate::crt::host::leaf::queries::shm_tid_dyn_sh_v(out.cast(), i64::from(sh)) };
+    unsafe { queries::shm_tid_dyn_sh_v(out.cast(), i64::from(sh)) };
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_tid_dyn_note_bytes(a: *mut c_void) {
-    unsafe { crate::crt::host::leaf::queries::shm_tid_dyn_note(a) };
+    unsafe { queries::shm_tid_dyn_note(a) };
 }

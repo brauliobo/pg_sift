@@ -1,13 +1,23 @@
 use crate::f2::scope::common::Datum;
 pub(crate) use crate::f2::scope::leaf::custom_scan::{
     f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_scope_view,
-    f2s_pg_state_op, f2s_pg_state_tail, f2s_pg_tz_op,
+    f2s_pg_state_tail, f2s_pg_tz_op, fallback_reason, scan_column_type, start_memory_tracking,
+    store_result_row,
 };
 pub(crate) use crate::f2::scope::leaf::entity_probe::{
-    f2s_pg_btree_op, f2s_pg_entity_op, f2s_pg_two_op,
+    EntityOp, base_type, bind_index_quals, btree_cursor_close, btree_cursor_eval,
+    btree_cursor_matches, btree_cursor_open, btree_cursor_probe, clause_text_equality,
+    constant_fields, dimension_predicates_match, drop_tuple_slot, element_leaf_supported,
+    excluded_column_supported, f2s_pg_entity_op, fold_distinct_batch, fold_group_batch,
+    free_expression_context, index_store_pointer, load_scope_config, make_expression_context,
+    make_tuple_slot, pair_layout_supported, reset_expression_context, scope_member_set,
+    scope_readiness, slot_step, spine_key_value, spine_next_group, star_dimension_pointer,
+    storage_read_step,
 };
 pub(crate) use crate::f2::scope::leaf::plan::{
-    f2s_pg_derived_init, f2s_pg_live_key_members, f2s_pg_rel_op,
+    close_relation, decode_scope_key, encode_scope_key, f2s_pg_derived_init,
+    f2s_pg_live_key_members, open_relation, plan_keymap, relation_identity, relation_store_shape,
+    release_relation, repeatable_read_state,
 };
 use crate::scope::exec::run::abi::{CScopeStateTail, ScopeView};
 pub use crate::scope::exec::run::cube::*;

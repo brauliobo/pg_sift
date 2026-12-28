@@ -3,9 +3,10 @@ use crate::abi::par::{
     PG_PARAM_EXTERN, PWT_TAG_CONST, PWT_TAG_NULLTEST, PWT_TAG_OPEXPR, PWT_TAG_PARAM,
     PWT_TAG_RELABEL, PWT_TAG_SCALARARRAYOP, PWT_TAG_VAR, SIFT_TOURN_MAX_KEYS,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl,
-    exprType, fast, get_commutator, getBaseType, lappend, list_len, list_nth_ptr, mcxt_cur,
+    exprType, fast_estate, get_commutator, getBaseType, lappend, list_len, list_nth_ptr, mcxt_cur,
     mcxt_switch, node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry, table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
@@ -275,7 +276,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             agg_spec.vqual = vqual;
             agg_spec.vqual_prune_n = list_len(vqual.cast());
             let mut ef = [0u64; 4];
-            fast(24, p_u64((*s).estate), p_u64(ef.as_mut_ptr()), 0);
+            fast_estate(opaque((*s).estate), opaque(ef.as_mut_ptr()));
             let snap: *mut sift_abi::HostSnap = u64_p(ef[0]);
             let params: *mut c_void = u64_p(ef[1]);
             c_try(|| sift_agg_bind_params(&raw mut agg_spec, params))?;

@@ -25,6 +25,7 @@ use crate::shm::maint::types::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_pg_agg_plan::plan::maint::inspect::CMaintDiag;
@@ -65,7 +66,7 @@ sift_pg_base::pg_backend_local! {
         launcher_registered: false,
         worker_db: 0,
         worker_ticket: CMaintTicket::default(),
-        step_claim: unsafe { core::mem::zeroed() },
+        step_claim: unsafe { mem::zeroed() },
         worker_connected: false,
     });
 }
@@ -203,7 +204,7 @@ pub unsafe extern "C" fn sift_maint_check_async(
     pg_call(|| {
         let mut a = pg::GucMalloc {
             value1: 0,
-            value2: core::mem::size_of::<c_int>() as u64,
+            value2: mem::size_of::<c_int>() as u64,
         };
         a.execute()?;
         let p = a.value1 as usize as *mut c_int;

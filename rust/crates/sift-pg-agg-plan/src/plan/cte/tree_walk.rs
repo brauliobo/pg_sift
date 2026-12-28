@@ -4,6 +4,7 @@
 
 use crate::plan::cte::leaf::{NK_QUERY, NK_RTE};
 use crate::plan::host::pg;
+use crate::plan::join::pg::{p_u64, u64_p};
 use core::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
@@ -68,7 +69,7 @@ impl<V> DeepWalkState<V> {
 unsafe extern "C-unwind" fn visit_dyn(node: *mut c_void, cx: *mut c_void) -> u32 {
     // SAFETY: caller contract; the walker never re-enters the same `DynVisitor`.
     let cx = unsafe { &mut *cx.cast::<DynVisitor<'_>>() };
-    match (cx.f)(node as usize as u64) {
+    match (cx.f)(u64_p(node)) {
         Ok(ctrl) => ctrl as u32,
         Err(e) => {
             cx.err = Some(e);
@@ -113,7 +114,7 @@ fn walk_list_rs<V: WalkVisitor>(list: u64, depth: u32, cx: &mut DeepWalkState<V>
     if list == 0 {
         return false;
     }
-    for &item in crate::plan::host::client::ptr_list_slice(list as *const _) {
+    for &item in crate::plan::host::client::ptr_list_slice(p_u64::<sift_abi::PgList>(list)) {
         if item != 0 && deep_walk_rs(item, depth, cx) {
             return true;
         }
@@ -156,69 +157,77 @@ fn deep_walk_rs<V: WalkVisitor>(node: u64, depth: u32, cx: &mut DeepWalkState<V>
             9 | 10 | 12 | 14 | 18 | 20 | 22 | 38 | 39 | 46 | 51 => {
                 let list = match ast {
                     20 => node,
-                    9 | 38 | 39 => read::op_args(node),
-                    10 => read::func_args(node),
-                    12 => read::bool_args(node),
-                    14 => read::saop_args(node),
-                    18 => read::coalesce_args(node),
-                    22 => read::grouping_args(node),
-                    46 => read::array_elements(node),
-                    _ => read::row_args(node),
+                    9 | 38 | 39 => u64_p(read::op_args(p_u64::<c_void>(node))),
+                    10 => u64_p(read::func_args(p_u64::<c_void>(node))),
+                    12 => u64_p(read::bool_args(p_u64::<c_void>(node))),
+                    14 => read::saop_args(p_u64::<c_void>(node)),
+                    18 => read::coalesce_args(p_u64::<c_void>(node)),
+                    22 => read::grouping_args(p_u64::<c_void>(node)),
+                    46 => u64_p(read::array_elements(p_u64::<c_void>(node))),
+                    _ => read::row_args(p_u64::<c_void>(node)),
                 };
                 return walk_list_rs(list, next, cx);
             }
             11 | 13 | 16 | 19 | 21 | 25 | 33 | 36 | 42 | 50 => {
                 let child = match ast {
-                    19 => read::tle_expr(node),
+                    19 => u64_p(read::tle_expr(p_u64::<c_void>(node))),
                     16 => {
                         // SAFETY: node is a live RelabelType.
                         unsafe { sift_pg_sys::pg_relabel_arg(node as *const _) as u64 }
                     }
-                    11 => read::null_arg(node),
-                    13 => read::boolean_arg(node),
-                    21 => read::phv_expr(node),
-                    25 => read::cte_query(node),
-                    33 => read::coerceio_arg(node),
-                    36 => read::fieldselect_arg(node),
-                    42 => read::rinfo_clause(node),
-                    _ => read::collate_arg(node),
+                    11 => u64_p(read::null_arg(p_u64::<c_void>(node))),
+                    13 => u64_p(read::boolean_arg(p_u64::<c_void>(node))),
+                    21 => read::phv_expr(p_u64::<c_void>(node)),
+                    25 => read::cte_query(p_u64::<c_void>(node)),
+                    33 => read::coerceio_arg(p_u64::<c_void>(node)),
+                    36 => read::fieldselect_arg(p_u64::<c_void>(node)),
+                    42 => read::rinfo_clause(p_u64::<c_void>(node)),
+                    _ => read::collate_arg(p_u64::<c_void>(node)),
                 };
                 return deep_walk_rs(child, next, cx);
             }
             3 => {
-                return walk_list_rs(read::from_list(node), next, cx)
-                    || deep_walk_rs(read::from_quals(node), next, cx);
+                return walk_list_rs(u64_p(read::from_list(p_u64::<c_void>(node))), next, cx)
+                    || deep_walk_rs(u64_p(read::from_quals(p_u64::<c_void>(node))), next, cx);
             }
             4 | 15 | 31 => {
                 let kids = match ast {
                     4 => [
-                        read::join_left(node),
-                        read::join_right(node),
-                        read::join_quals(node),
+                        (u64_p(read::join_left(p_u64::<c_void>(node)))),
+                        (u64_p(read::join_right(p_u64::<c_void>(node)))),
+                        (u64_p(read::join_quals(p_u64::<c_void>(node)))),
                     ],
-                    15 => [read::sublink_test(node), read::sublink_select(node), 0],
-                    _ => [read::casewhen_expr(node), read::casewhen_result(node), 0],
+                    15 => [
+                        (u64_p(read::sublink_test(p_u64::<c_void>(node)))),
+                        (u64_p(read::sublink_select(p_u64::<c_void>(node)))),
+                        0,
+                    ],
+                    _ => [
+                        (read::casewhen_expr(p_u64::<c_void>(node))),
+                        (read::casewhen_result(p_u64::<c_void>(node))),
+                        0,
+                    ],
                 };
                 return kids.into_iter().any(|k| deep_walk_rs(k, next, cx));
             }
             29 => {
-                return walk_list_rs(read::winfunc_args(node), next, cx)
-                    || deep_walk_rs(read::winfunc_aggfilter(node), next, cx);
+                return walk_list_rs(read::winfunc_args(p_u64::<c_void>(node)), next, cx)
+                    || deep_walk_rs(read::winfunc_aggfilter(p_u64::<c_void>(node)), next, cx);
             }
             30 => {
-                return deep_walk_rs(read::case_arg(node), next, cx)
-                    || walk_list_rs(read::case_args(node), next, cx)
-                    || deep_walk_rs(read::case_defresult(node), next, cx);
+                return deep_walk_rs(read::case_arg(p_u64::<c_void>(node)), next, cx)
+                    || walk_list_rs(read::case_args(p_u64::<c_void>(node)), next, cx)
+                    || deep_walk_rs(read::case_defresult(p_u64::<c_void>(node)), next, cx);
             }
             17 => {
                 let lists = [
-                    read::agg_directargs(node),
-                    read::agg_args(node),
-                    read::agg_order(node),
-                    read::agg_distinct(node),
+                    (u64_p(read::agg_directargs(p_u64::<c_void>(node)))),
+                    (u64_p(read::agg_args(p_u64::<c_void>(node)))),
+                    (u64_p(read::agg_order(p_u64::<c_void>(node)))),
+                    (u64_p(read::agg_distinct(p_u64::<c_void>(node)))),
                 ];
                 return lists.into_iter().any(|l| walk_list_rs(l, next, cx))
-                    || deep_walk_rs(read::agg_filter(node), next, cx);
+                    || deep_walk_rs(u64_p(read::agg_filter(p_u64::<c_void>(node))), next, cx);
             }
             _ => {}
         }
@@ -241,10 +250,11 @@ fn walk_query_rs<V: WalkVisitor>(q: u64, flags: i32, cx: &mut DeepWalkState<V>) 
     const QTW_EXAMINE_SORTGROUP: i32 = 0x80;
     const QTW_IGNORE_GROUPEXPRS: i32 = 0x100;
 
-    if read::query_command_type(q) != 1 {
+    let qp = p_u64::<c_void>(q);
+    if read::query_command_type(qp) != 1 {
         return None;
     }
-    if fd_get(q as *const _, FD_QUERY_HASGROUPRTE) != 0 && (flags & QTW_IGNORE_GROUPEXPRS) == 0 {
+    if fd_get(qp, FD_QUERY_HASGROUPRTE) != 0 && (flags & QTW_IGNORE_GROUPEXPRS) == 0 {
         return None;
     }
 
@@ -257,23 +267,35 @@ fn walk_query_rs<V: WalkVisitor>(q: u64, flags: i32, cx: &mut DeepWalkState<V>) 
         }};
     }
 
-    walk!(read::query_target_list(q));
-    walk!(read::query_jointree(q));
-    walk!(read::query_set_operations(q));
-    walk!(read::query_having_qual(q));
-    walk!(read::query_limit_offset(q));
-    walk!(read::query_limit_count(q));
-    walk!(read::query_window_clause(q));
+    walk!(u64_p(read::query_target_list(p_u64::<c_void>(q))));
+    walk!(u64_p(read::query_jointree(p_u64::<c_void>(q))));
+    walk!(u64_p(read::query_set_operations(p_u64::<c_void>(q))));
+    walk!(u64_p(read::query_having_qual(p_u64::<c_void>(q))));
+    walk!(u64_p(read::query_limit_offset(p_u64::<c_void>(q))));
+    walk!(u64_p(read::query_limit_count(p_u64::<c_void>(q))));
+    walk!(u64_p(read::query_window_clause(p_u64::<c_void>(q))));
     if (flags & QTW_EXAMINE_SORTGROUP) != 0 {
-        walk!(read::query_distinct_clause(q));
-        walk!(read::query_group_clause(q));
-        walk!(read::query_sort_clause(q));
+        walk!(crate::plan::host::client::fd_get(
+            qp,
+            crate::plan::host::fields::FD_QUERY_DISTINCTCLAUSE
+        ));
+        walk!(crate::plan::host::client::fd_get(
+            qp,
+            crate::plan::host::fields::FD_QUERY_GROUPCLAUSE
+        ));
+        walk!(crate::plan::host::client::fd_get(
+            qp,
+            crate::plan::host::fields::FD_QUERY_SORTCLAUSE
+        ));
     }
     if (flags & QTW_IGNORE_CTE_SUBQUERIES_INT) == 0 {
-        walk!(read::query_cte_list(q));
+        walk!(crate::plan::host::client::fd_get(
+            qp,
+            crate::plan::host::fields::FD_QUERY_CTELIST
+        ));
     }
     if (flags & QTW_IGNORE_RANGE_TABLE_INT) == 0 {
-        for &rte in ptr_list_slice(read::query_rtable(q) as *const _) {
+        for &rte in ptr_list_slice(read::query_rtable(qp).cast_const()) {
             if rte == 0 {
                 continue;
             }
@@ -287,24 +309,33 @@ fn walk_query_rs<V: WalkVisitor>(q: u64, flags: i32, cx: &mut DeepWalkState<V>) 
                     }
                 }
             }
-            match read::rte_kind(rte) {
-                0 => walk!(read::rte_tablesample(rte)),
+            match read::rte_kind(p_u64::<c_void>(rte)) {
+                0 => walk!(u64_p(read::rte_tablesample(p_u64::<c_void>(rte)))),
                 1 => {
                     if (flags & QTW_IGNORE_RT_SUBQUERIES_INT) == 0 {
-                        walk!(read::rte_subquery(rte));
+                        walk!(crate::plan::host::client::fd_get(
+                            rte as usize as *mut c_void,
+                            crate::plan::host::fields::FD_RANGETBLENTRY_SUBQUERY
+                        ));
                     }
                 }
                 2 => {
                     if (flags & QTW_IGNORE_JOINALIASES_INT) == 0 {
-                        walk!(read::rte_joinaliasvars(rte));
+                        walk!(crate::plan::host::client::fd_get(
+                            rte as usize as *mut c_void,
+                            crate::plan::host::fields::FD_RANGETBLENTRY_JOINALIASVARS
+                        ));
                     }
                 }
-                3 => walk!(read::rte_functions(rte)),
-                4 => walk!(read::rte_tablefunc(rte)),
-                5 => walk!(read::rte_values_lists(rte)),
+                3 => walk!(u64_p(read::rte_functions(p_u64::<c_void>(rte)))),
+                4 => walk!(read::rte_tablefunc(p_u64::<c_void>(rte))),
+                5 => walk!(u64_p(read::rte_values_lists(p_u64::<c_void>(rte)))),
                 _ => {}
             }
-            walk!(read::rte_security_quals(rte));
+            walk!(crate::plan::host::client::fd_get(
+                rte as usize as *mut c_void,
+                crate::plan::host::fields::FD_RANGETBLENTRY_SECURITYQUALS
+            ));
             if (flags & QTW_EXAMINE_RTES_AFTER) != 0 {
                 match cx.v.visit(rte) {
                     Ok(WalkCtrl::Stop) => return Some(true),
@@ -331,7 +362,7 @@ fn deep_query_fallback(
 ) -> Result<bool, SiftError> {
     let mut dcx = DynVisitor { f, err: None };
     let hit = pg::deep_query(
-        node as *mut _,
+        p_u64(node),
         visit_dyn as *mut c_void,
         (&raw mut dcx).cast(),
         skip_const_list,
@@ -404,7 +435,7 @@ fn deep_walk_dyn(
 /// falling back to C `SIFT_HOST_TRY` only for DML/DDL queries or rare node tags.
 #[inline]
 pub(crate) fn deep_walk<F>(
-    node: u64,
+    node: *mut c_void,
     flags: Option<i32>,
     target: u64,
     skip_const_list: bool,
@@ -413,7 +444,7 @@ pub(crate) fn deep_walk<F>(
 where
     F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
 {
-    deep_walk_dyn(node, flags, target, skip_const_list, f)
+    deep_walk_dyn(u64_p(node), flags, target, skip_const_list, f)
 }
 
 struct MutVisitor<'a, F> {
@@ -433,11 +464,11 @@ where
 {
     // SAFETY: caller contract; the mutator never re-enters the same `MutVisitor`.
     let cx = unsafe { &mut *cx.cast::<MutVisitor<'_, F>>() };
-    match (cx.f)(node as usize as u64) {
+    match (cx.f)(u64_p(node)) {
         Ok(None) => 0,
         Ok(Some(r)) => {
             // SAFETY: `repl_out` is a valid stack pointer from `ap_deep_mut_cb`.
-            unsafe { *repl_out = r as usize as *mut c_void };
+            unsafe { *repl_out = p_u64(r) };
             1
         }
         Err(e) => {
@@ -448,7 +479,7 @@ where
 }
 
 pub(crate) fn deep_mutate<F>(
-    node: u64,
+    node: *mut core::ffi::c_void,
     is_query: bool,
     flags: i32,
     f: &mut F,
@@ -456,7 +487,7 @@ pub(crate) fn deep_mutate<F>(
 where
     F: FnMut(u64) -> Result<Option<u64>, SiftError>,
 {
-    if node == 0 {
+    if node.is_null() {
         return Ok(0);
     }
     let mut cx = MutVisitor { f, err: None };
@@ -474,6 +505,6 @@ where
     };
     match cx.err {
         Some(e) => Err(e),
-        None => Ok(out as usize as u64),
+        None => Ok(u64_p(out)),
     }
 }

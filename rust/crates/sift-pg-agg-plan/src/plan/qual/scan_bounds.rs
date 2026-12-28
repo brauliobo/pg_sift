@@ -3,9 +3,11 @@ use crate::plan::abi::join::CSiftAggElemRte;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftAggXElem;
+use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
-    leaf_q, list_len, list_nth, list_nth_oid, node_kind, sift_agg_class, sift_agg_key_bin,
-    sift_f4_datum_wide, sift_strip_relabel_const, strip_relabel_node,
+    agg_plan_seed_fields, const_fields, func_expr_fields, list_len, list_nth, list_nth_oid,
+    node_kind, restrict_clause, sift_agg_class, sift_agg_key_bin, sift_f4_datum_wide,
+    sift_strip_relabel_const, string_value, strip_relabel_node, var_fields,
 };
 use crate::plan::qual::scan_keys::*;
 use crate::plan::qual::time_bounds::{
@@ -30,17 +32,14 @@ fn tb_peel_shift(
     params: *const c_void,
     ti: &mut TimeInterval,
 ) -> Result<Option<*const c_void>, SiftError> {
-    let mut oi = [0u64; 4];
-    let _ = leaf_q(2, op_node, oi.as_mut_ptr().cast(), 2);
-    let args = oi[3] as usize as *const sift_abi::PgList;
-    if list_len(args.cast()) != 2 {
+    let Some(op) = binary_operator(op_node) else {
         return Ok(None);
-    }
-    let fn_oid = if (oi[1] as u32) != 0 {
-        oi[1] as u32
+    };
+    let fn_oid = if op.function != 0 {
+        op.function
     } else {
         let mut a = planner::GetOpcode::default();
-        a.value0 = oi[0];
+        a.value0 = u64::from(op.opno);
         a.execute()?;
         a.value0 as u32
     };
@@ -48,9 +47,9 @@ fn tb_peel_shift(
         && (fn_oid == F_DATE_PLI || fn_oid == F_DATE_MII || fn_oid == F_INTEGER_PL_DATE)
     {
         let (base, dnode) = if fn_oid == F_INTEGER_PL_DATE {
-            (list_nth(args.cast(), 1), list_nth(args.cast(), 0))
+            (op.right, op.left)
         } else {
-            (list_nth(args.cast(), 0), list_nth(args.cast(), 1))
+            (op.left, op.right)
         };
         let Some((dt, dval)) = tb_eval_const(dnode, params) else {
             return Ok(None);
@@ -73,9 +72,9 @@ fn tb_peel_shift(
     if ts_ok || tz_ok {
         let iv_first = matches!(fn_oid, F_INTERVAL_PL_TIMESTAMP | F_INTERVAL_PL_TIMESTAMPTZ);
         let (base, dnode) = if iv_first {
-            (list_nth(args.cast(), 1), list_nth(args.cast(), 0))
+            (op.right, op.left)
         } else {
-            (list_nth(args.cast(), 0), list_nth(args.cast(), 1))
+            (op.left, op.right)
         };
         let Some((dt, dval)) = tb_eval_const(dnode, params) else {
             return Ok(None);
@@ -136,7 +135,7 @@ fn tb_peel_to_var(
         }
         let next = if k == 3 {
             let mut fi = [0u64; 5];
-            let _ = leaf_q(2, expr, fi.as_mut_ptr().cast(), 1);
+            let _ = func_expr_fields(expr, fi.as_mut_ptr().cast());
             let (fid, args) = (fi[0] as u32, fi[4] as usize as *const sift_abi::PgList);
             if let Some(n) = tb_peel_trunc(fid, args.cast(), ti)? {
                 n
@@ -168,20 +167,21 @@ fn time_bound_of_impl(
         return Ok(None);
     }
     if node_kind(clause) == 10 {
-        clause = leaf_q(1, clause, ptr::null(), 2) as usize as *const c_void;
+        clause = restrict_clause(clause) as usize as *const c_void;
     }
     if node_kind(clause) != 4 {
         return Ok(None);
     }
-    let mut oi = [0u64; 4];
-    let _ = leaf_q(2, clause, oi.as_mut_ptr().cast(), 2);
-    let args = oi[3] as usize as *const sift_abi::PgList;
-    if list_len(args.cast()) != 2 {
+    let Some(BinaryOperator {
+        mut opno,
+        left,
+        right,
+        ..
+    }) = binary_operator(clause)
+    else {
         return Ok(None);
-    }
-    let mut opno = oi[0] as u32;
-    let l = strip_relabel_node(list_nth(args.cast(), 0));
-    let r = strip_relabel_node(list_nth(args.cast(), 1));
+    };
+    let (l, r) = (strip_relabel_node(left), strip_relabel_node(right));
     let (lhs, rhs_type, rhs_val) = if let Some((rt, rv)) = tb_eval_const(r, params) {
         (l, rt, rv)
     } else if let Some((rt, rv)) = tb_eval_const(l, params) {
@@ -214,7 +214,7 @@ fn time_bound_of_impl(
     }
     if node_kind(lhs) == 3 {
         let mut fi = [0u64; 5];
-        let _ = leaf_q(2, lhs, fi.as_mut_ptr().cast(), 1);
+        let _ = func_expr_fields(lhs, fi.as_mut_ptr().cast());
         if let Some((inner, mut ti)) = tb_extract_year_init(
             fi[0] as u32,
             (fi[4] as usize as *const sift_abi::PgList).cast(),
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
                 return Ok(());
             }
             let mut c = [0u64; 4];
-            let _ = leaf_q(2, n, c.as_mut_ptr().cast(), 0);
+            let _ = const_fields(n, c.as_mut_ptr().cast());
             if c[0] != 0 {
                 return Ok(());
             }
@@ -360,7 +360,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
                 break;
             }
             let mut vi = [0u64; 6];
-            let _ = leaf_q(2, node, vi.as_mut_ptr().cast(), 3);
+            let _ = var_fields(node, vi.as_mut_ptr().cast());
             let (vno, vatt, lv, vty) = (
                 vi[0] as u32,
                 vi[1] as i64 as i16,
@@ -427,11 +427,11 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 return Ok(());
             }
             let mut vi = [0u64; 6];
-            let _ = leaf_q(2, r.base, vi.as_mut_ptr().cast(), 3);
+            let _ = var_fields(r.base, vi.as_mut_ptr().cast());
             let varattno = vi[1] as i64 as i16;
             let vartype = vi[3] as u32;
             let mut pi = [0u64; 11];
-            let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 1);
+            let _ = agg_plan_seed_fields(p, pi.as_mut_ptr().cast());
             let natts = pi[7] as i64;
             if varattno <= 0 || i64::from(varattno) > natts {
                 return Ok(());
@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                     xe.col_leaf[c as usize] = -1;
                     xe.col_type[c as usize] = t;
                     let snode = list_nth(r.names.cast(), c);
-                    let sptr = leaf_q(1, snode, ptr::null(), 3) as usize as *mut c_void;
+                    let sptr = string_value(snode) as usize as *mut c_void;
                     let mut a = planner::Lappend::default();
                     a.arg0 = *names;
                     a.arg1 = sptr;

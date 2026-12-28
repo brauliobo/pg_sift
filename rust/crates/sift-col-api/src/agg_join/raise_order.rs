@@ -493,7 +493,7 @@ fn fact_probed_raises<H: JoinHost>(
     Ok(false)
 }
 
-pub(crate) fn fact_empty_reads<H: JoinHost>(
+pub fn fact_empty_reads<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,
@@ -808,7 +808,7 @@ fn piped_derive_order_unsafe<H: JoinHost>(
     Ok(!piped_keeps_fact || hdr.has_series || hdr.resid_list != 0 || hdr.splits_list != 0)
 }
 
-pub(crate) fn raise_order_ok<H: JoinHost>(
+pub fn raise_order_ok<H: JoinHost>(
     h: &H,
     plan: u64,
     root: u64,
@@ -902,12 +902,7 @@ pub(crate) fn raise_order_ok<H: JoinHost>(
     Ok(h.ext(RO_EXT_FINAL_META, plan, 0, 4, &[], &[], &mut [])?[0] != 0)
 }
 
-pub(crate) fn rows_quiet<H: JoinHost>(
-    h: &H,
-    plan: u64,
-    root: u64,
-    sh: u64,
-) -> Result<bool, H::Error> {
+pub fn rows_quiet<H: JoinHost>(h: &H, plan: u64, root: u64, sh: u64) -> Result<bool, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let _pquals = h.pg(AggJoinOp::FactProbeQuals as u32, root, sh, 0)?[0];
     let mut raises = h.pg(AggJoinOp::RinfosRaise as u32, root, hdr.resid_list, 0)?[0] != 0;

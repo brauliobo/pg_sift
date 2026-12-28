@@ -29,9 +29,10 @@ use crate::scope::exec::run::core::{
 };
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
-    css_meta, f2s_pg_rel_op, f2s_pg_state_op, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete,
-    pg_mcxt_reset, rel_close, rel_info, rel_open, scope_close, scope_open_summary, scope_view,
-    scube_free, scube_none, state_tail, tz_is_utc,
+    css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
+    plan_keymap, rel_close, rel_info, rel_open, release_relation, repeatable_read_state,
+    scope_close, scope_open_summary, scope_view, scube_free, scube_none, start_memory_tracking,
+    state_tail, tz_is_utc,
 };
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use ::core::ffi::c_void;
@@ -94,21 +95,11 @@ unsafe fn open_nth_source(
                 st.km = ptr::null_mut();
             } else {
                 let mut new_km = ptr::null_mut();
-                crate::check_status(f2s_pg_rel_op(
-                    6,
+                crate::check_status(plan_keymap(
                     spec.summary_oid,
-                    false,
-                    false,
                     st.rel,
-                    ptr::null_mut(),
                     spec.ord,
-                    0,
-                    0,
                     &mut new_km,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
                     err,
                 ))?;
                 st.km = new_km;
@@ -128,23 +119,7 @@ unsafe fn open_nth_source(
         let res = (|| -> Result<bool, SiftStatus> {
             let mut es_ptr = estate.cast::<c_void>();
             let mut rr_dml = 0i64;
-            crate::check_status(f2s_pg_rel_op(
-                8,
-                0,
-                false,
-                false,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                &mut es_ptr,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut rr_dml,
-                err,
-            ))?;
+            crate::check_status(repeatable_read_state(&mut es_ptr, &mut rr_dml, err))?;
             if rr_dml != 0 {
                 st.fallback = c"REPEATABLE READ after own DML".as_ptr();
                 return Ok(false);
@@ -460,23 +435,7 @@ unsafe fn close_sources(
                 if st.from_summary {
                     let sv = scope_view(os.sc);
                     if !sv.summary.is_null() {
-                        let _ = f2s_pg_rel_op(
-                            7,
-                            0,
-                            false,
-                            false,
-                            sv.summary.cast(),
-                            ptr::null_mut(),
-                            0,
-                            0,
-                            0,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            eb.as_mut_ptr(),
-                        );
+                        let _ = release_relation(sv.summary.cast(), eb.as_mut_ptr());
                     }
                 }
                 scope_close(os.sc);
@@ -514,20 +473,8 @@ unsafe fn finish_run(
         let has_minmax = unsafe { spec_has_agg_kind(st.spec, false) };
         let mut reason = ptr::null();
         let mut eb = SiftErrBuf::uninit_header();
-        let _ = unsafe {
-            f2s_pg_state_op(
-                st_ptr,
-                2,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                has_dist,
-                has_minmax,
-                &mut reason,
-                ptr::null_mut(),
-                eb.as_mut_ptr(),
-            )
-        };
+        let _ =
+            unsafe { fallback_reason(st_ptr, has_dist, has_minmax, &mut reason, eb.as_mut_ptr()) };
         st.fallback = reason;
     }
     unsafe {
@@ -575,18 +522,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
         } else {
             st.rcx
         };
-        let status = f2s_pg_state_op(
-            st_ptr,
-            3,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            false,
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        );
+        let status = start_memory_tracking(st_ptr, err);
         if status != SiftStatus::Ok {
             finish_run(
                 st_ptr,

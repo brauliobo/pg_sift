@@ -16,7 +16,7 @@ use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::fast::CSiftInlineKey16;
 use crate::group::summary::group_dist_note_peak;
 use crate::leaf::LeafOp;
-use crate::leaf::{LQ_GENKEYS_IS, LQ_HASH_BUDGET, LQ_OWN_DROP, leaf_q};
+use crate::leaf::{genkeys_is, hash_budget, own_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group::group_keys_take;
@@ -58,7 +58,7 @@ pub unsafe fn sift_distinct_free(d: *mut c_void) {
             return;
         }
         let own = (*d.cast::<DistinctWrap>()).own;
-        leaf_q(LQ_OWN_DROP, own, ptr::null(), 0);
+        own_drop(own);
     }
 }
 pub unsafe fn sift_distinct_stats(d: *const c_void) -> *const CSiftDistinctStats {
@@ -88,7 +88,7 @@ pub unsafe fn sift_fused_spill_free(fs: *mut c_void) {
             return;
         }
         let own = (*fs.cast::<FusedSpillWrap>()).own;
-        leaf_q(LQ_OWN_DROP, own, ptr::null(), 0);
+        own_drop(own);
     }
 }
 pub unsafe fn sift_fused_spill_stats(
@@ -201,10 +201,10 @@ pub(crate) unsafe fn try_call_dist_put(
     }
 }
 pub unsafe fn sift_r3_dist_hash_budget() -> u64 {
-    unsafe { leaf_q(LQ_HASH_BUDGET, ptr::null(), ptr::null(), 0) }
+    unsafe { hash_budget() }
 }
 pub unsafe fn sift_r3_dist_genkeys_is(gkeys: *const c_void, k: i32) -> bool {
-    unsafe { leaf_q(LQ_GENKEYS_IS, gkeys, ptr::null(), i64::from(k)) != 0 }
+    unsafe { genkeys_is(gkeys, i64::from(k)) != 0 }
 }
 pub(crate) unsafe fn dist_group_state(
     set: *mut CAggSet,

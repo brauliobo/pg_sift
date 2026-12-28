@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::cschema_serialize_vec;
+use crate::ile::util;
 use crate::plan::abi::rewrite::{CAggPlan, CSiftScopeLayout, CSiftScopeLayoutDim};
 use crate::plan::abi::scope::CSiftScopeLayoutRollup;
 use crate::plan::bridge::rewrite::{p2u, u2p};
@@ -9,7 +10,9 @@ use crate::plan::host::invoke;
 use crate::plan::host::rewrite as nodes;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
+use core::slice;
 use sift_host::SiftError;
+use sift_pg_base::abi::sift_types;
 use sift_pg_base::guard::opt_slice;
 fn push_cstr(s: &mut Vec<u8>, p: *const c_char) {
     if p.is_null() {
@@ -20,12 +23,12 @@ fn push_cstr(s: &mut Vec<u8>, p: *const c_char) {
     s.extend_from_slice(&(bytes.len() as i32).to_le_bytes());
     s.extend_from_slice(bytes);
 }
-pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError> {
+pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut c_void) -> Result<Vec<u8>, SiftError> {
     unsafe {
         if p.sch.leaves.is_null() {
             return Ok(Vec::new());
         }
-        let sch_info = nodes::schema(p2u(p.sch.leaves));
+        let sch_info = nodes::schema(p.sch.leaves.cast_mut());
         let ncols = sch_info[0] as usize;
         let connected = sch_info[1] != 0;
         let d0 = nodes::table(rel);
@@ -35,23 +38,23 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
             return Ok(Vec::new());
         }
         let sc = if !p.ops.is_null() {
-            nodes::store_ops(p.ops.cast())[3]
+            nodes::store_ops(p.ops.cast())[3] as usize as *mut c_void
         } else {
-            0
+            core::ptr::null_mut::<c_void>()
         };
         let mut s = Vec::with_capacity(512);
         s.extend_from_slice(&p2u(p.ops).to_le_bytes());
         s.push(u8::from(p.is_table));
         s.extend_from_slice(&natts.to_le_bytes());
         if !p.index.is_null() {
-            let ix = p2u(p.index);
-            let i0 = nodes::index(ix as *const _);
-            let i1 = nodes::index_columns(ix as *const _);
+            let ix = p.index.cast::<sift_abi::HostIndexOptInfo>();
+            let i0 = nodes::index(ix.cast_const());
+            let i1 = nodes::index_columns(ix.cast_const());
             let ncolumns = (i0[1] & 0xFFFF) as i32;
             let nkeycolumns = ((i0[1] >> 16) & 0xFFFF) as i32;
             let pred_ok = ((i0[1] >> 32) & 1) as i32;
-            let h0 = crate::ile::util::list_hash_impl(i0[2] as *mut _)?;
-            let h1 = crate::ile::util::list_hash_impl(i0[3] as *mut _)?;
+            let h0 = util::list_hash_impl(i0[2] as *mut _)?;
+            let h1 = util::list_hash_impl(i0[3] as *mut _)?;
             for v in [ncolumns, nkeycolumns, pred_ok] {
                 s.extend_from_slice(&v.to_le_bytes());
             }
@@ -83,9 +86,9 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
             s.extend_from_slice(&a.to_le_bytes());
         }
         s.extend_from_slice(&cschema_serialize_vec(p.sch.leaves.cast()));
-        let sc_read = sc != 0 && {
-            let rfn = nodes::store_ops(p.ops.cast())[3];
-            let readable_fn: *mut c_void = field_pointer(u2p(rfn), FD_SIFTSCOPEOPS_READABLE);
+        let sc_read = !sc.is_null() && {
+            let rfn = nodes::store_ops(p.ops.cast())[3] as usize as *mut c_void;
+            let readable_fn: *mut c_void = field_pointer(rfn, FD_SIFTSCOPEOPS_READABLE);
             !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
         };
         let fl = [
@@ -95,7 +98,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
             u8::from(!p.sch.leaf_kinds.is_null()),
             u8::from(!p.sch.leaf_hints.is_null()),
             u8::from(!p.leaves.schema.is_null()),
-            u8::from(sc != 0),
+            u8::from(!sc.is_null()),
             u8::from(sc_read),
         ];
         s.extend_from_slice(&p.sch.natts.to_le_bytes());
@@ -113,7 +116,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
         }
         if fl[5] != 0 {
             let n = if !p.colrel.is_null() {
-                nodes::column_relation(p2u(p.colrel))[1] as i32
+                nodes::column_relation(p.colrel.cast_mut())[1] as i32
             } else {
                 p.sch.natts
             };
@@ -129,21 +132,18 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
             }
         }
         if ncols > 0 && sch_info[2] != 0 {
-            let cols = core::slice::from_raw_parts(
-                u2p::<sift_pg_base::abi::sift_types::SiftColDef>(sch_info[2]),
-                ncols,
-            );
+            let cols = slice::from_raw_parts(u2p::<sift_types::SiftColDef>(sch_info[2]), ncols);
             for c in cols {
                 push_cstr(&mut s, c.name);
             }
         }
         if sc_read {
-            let nscopes_fn = field_pointer(u2p(sc), FD_SIFTSCOPEOPS_NSCOPES);
+            let nscopes_fn = field_pointer(sc, FD_SIFTSCOPEOPS_NSCOPES);
             let ns = invoke::int_ptr(nscopes_fn, rel)? as i64 as i32;
             s.extend_from_slice(&ns.to_le_bytes());
             for ord in 0..ns {
                 let mut l: CSiftScopeLayout = MaybeUninit::zeroed().assume_init();
-                let hl = invoke::scope_layout(sc, rel, ord as u64, p2u(&raw mut l))? as u8;
+                let hl = invoke::scope_layout(sc, rel, ord as u64, (&raw mut l).cast())? as u8;
                 s.push(hl);
                 if hl == 0 {
                     continue;

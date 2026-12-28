@@ -2,10 +2,11 @@ use crate::abi::par::{
     PG_AGGKIND_NORMAL, PWT_TAG_INDEXPATH, PWT_TAG_LIMITPATH, PWT_TAG_RELABEL,
     PWT_TAG_SUBQUERYSCANPATH, PWT_TAG_VAR, SAGG_J_RANGE_SMALL, TWO_ARM_STORED,
 };
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, estimate_num_groups, exprType, exprTypmod, fast, get_typavgwidth, getBaseType, list_len,
-    list_nth_i32, list_nth_ptr, node_fields, node_tag, p_u64, pg_op, pg_type_len_byval, plan_op,
-    relation_open, u64_p,
+    c_try, estimate_num_groups, exprType, exprTypmod, fast_relation, get_typavgwidth, getBaseType,
+    list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag, p_u64, pg_op, pg_type_len_byval,
+    plan_op, relation_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::CTwoPlan;
@@ -191,7 +192,7 @@ unsafe fn two_arm_star_sel(g: *const c_void, spec: *const CSiftAggSpec) -> Resul
         }
         let base = c_try(|| relation_open((*spec).relid, 1))?;
         let mut binfo = [0u64; 4];
-        fast(21, p_u64(base), p_u64(binfo.as_mut_ptr()), 0);
+        fast_relation(opaque(base), opaque(binfo.as_mut_ptr()));
         let heap = if (*spec).is_table {
             base
         } else {
@@ -201,7 +202,7 @@ unsafe fn two_arm_star_sel(g: *const c_void, spec: *const CSiftAggSpec) -> Resul
             ((*spec).relid, f64::from_bits(binfo[1]).max(1.0))
         } else {
             let mut hinfo = [0u64; 4];
-            fast(21, p_u64(heap), p_u64(hinfo.as_mut_ptr()), 0);
+            fast_relation(opaque(heap), opaque(hinfo.as_mut_ptr()));
             (binfo[0] as u32, f64::from_bits(hinfo[1]).max(1.0))
         };
         let mut star_sel = 1.0f64;

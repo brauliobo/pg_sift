@@ -1,12 +1,12 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{p2u, u2p};
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
-};
+use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, struct_size};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{read_fields, set_pointers};
+use crate::plan::host::inlines::set_pointers;
 use crate::plan::host::{invoke, pg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -109,18 +109,16 @@ pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
         return Ok(scalar.data);
     }
     match scalar.kind {
-        1 => Ok(u2p(invoke::call!(
-            pnstrdup,
-            ptr_ptr_u64,
-            p2u(scalar.data),
-            scalar.length
-        )?)),
-        2 => Ok(u2p(invoke::call!(
-            DirectFunctionCall1Coll,
-            u64_ptr_u32_u64,
-            p2u(numeric_out as *mut c_void),
+        1 => Ok(invoke::ptr_ptr_u64(
+            pnstrdup as *mut c_void,
+            scalar.data,
+            scalar.length,
+        )?),
+        2 => Ok(u2p(invoke::u64_ptr_u32_u64(
+            DirectFunctionCall1Coll as *mut c_void,
+            numeric_out as *mut c_void,
             0,
-            p2u(scalar.data)
+            (scalar.data) as usize as u64,
         )?)),
         3 => {
             let s = if scalar.boolean {
@@ -128,7 +126,10 @@ pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
             } else {
                 c"false".as_ptr()
             };
-            Ok(u2p(invoke::call!(pstrdup, ptr_ptr, p2u(s))?))
+            Ok(invoke::ptr_ptr(
+                pstrdup as *mut c_void,
+                s.cast_mut().cast(),
+            )?)
         }
         _ => Ok(ptr::null_mut()),
     }
@@ -171,29 +172,22 @@ pub fn prepare_batch(
     selection: *mut c_void,
     header: *mut c_void,
 ) -> Result<BatchSelection, SiftError> {
-    let [us, zn] = fd_batch(step, [FD_SIFTAGGSTEP_US, FD_SIFTAGGSTEP_ZONE]);
-    read_fields!(
-        vector,
-        vdata = FD_SIFTVEC_DATA,
-        av = FD_SIFTVEC_ALL_VALID,
-        vval = FD_SIFTVEC_VALID
-    );
+    let us = fd_get(step, FD_SIFTAGGSTEP_US);
+    let zn = fd_ptr(step, FD_SIFTAGGSTEP_ZONE);
+    let vdata = fd_ptr(vector, FD_SIFTVEC_DATA);
+    let av = fd_get(vector, FD_SIFTVEC_ALL_VALID);
+    let vval = fd_ptr(vector, FD_SIFTVEC_VALID);
     let nraw = fd_get(selection, FD_SIFTBATCHSEL_N_RAW);
     let bmask = fd_addr(selection, FD_SIFTBATCHSEL_MASK).cast::<u64>();
     let hd = header;
-    fd_set_batch(
-        hd,
-        [
-            (FD_SIFTBATCHSEL_N_RAW, nraw),
-            (FD_SIFTBATCHSEL_N_ACTIVE, 0),
-            (FD_SIFTBATCHSEL_ALL_ACTIVE, 0),
-        ],
-    );
+    fd_set(hd, FD_SIFTBATCHSEL_N_RAW, nraw);
+    fd_set(hd, FD_SIFTBATCHSEL_N_ACTIVE, 0);
+    fd_set(hd, FD_SIFTBATCHSEL_ALL_ACTIVE, 0);
     let hmask = fd_addr(hd, FD_SIFTBATCHSEL_MASK);
     unsafe { ptr::write_bytes(hmask.cast::<u8>(), 0, 256) };
-    let off_p = if zn != 0 {
-        let t = u2p(vdata).cast::<i64>();
-        let valp = u2p(vval).cast::<u64>();
+    let off_p = if !zn.is_null() {
+        let t = vdata.cast::<i64>();
+        let valp = vval.cast::<u64>();
         let nw = (nraw as usize + 63) / 64;
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
         let valid_at = |r: usize| av != 0 || ((unsafe { *valp.add(r >> 6) } >> (r & 63)) & 1) != 0;
@@ -214,7 +208,7 @@ pub fn prepare_batch(
             }
         }
         if lo <= hi {
-            invoke::call!(zone_cover, void_ptr_i64_i64, zn, lo as u64, hi as u64)?;
+            invoke::void_ptr_i64_i64(zone_cover as *mut c_void, zn, lo as u64, hi as u64)?;
         }
         let ob = pg::alloc(2048 * 8)?.cast::<i64>();
         for w in 0..nw {
@@ -224,7 +218,7 @@ pub fn prepare_batch(
                 b &= b - 1;
                 let tv = unsafe { *t.add(r) };
                 let ov = if valid_at(r) && tv != i64::MIN && tv != i64::MAX {
-                    invoke::call!(zone_offset_at, i64_ptr_i64, zn, tv as u64)? as i64
+                    invoke::i64_ptr_i64(zone_offset_at as *mut c_void, zn, tv as u64)? as i64
                 } else {
                     0
                 };
@@ -236,8 +230,8 @@ pub fn prepare_batch(
         ptr::null_mut()
     };
     Ok(BatchSelection {
-        data: u2p(vdata),
-        valid: if av != 0 { ptr::null_mut() } else { u2p(vval) },
+        data: vdata,
+        valid: if av != 0 { ptr::null_mut() } else { vval },
         mask: bmask.cast(),
         offsets: off_p,
         active: hmask,
@@ -288,12 +282,11 @@ pub fn extract_json(
         let scalar = pg::json_scalar(payload, ln, false)?;
         let bad = !scalar.scalar || (scalar.kind != 2 && scalar.kind != 0);
         let sp = if scalar.scalar && scalar.kind == 2 {
-            u2p(invoke::call!(
-                DirectFunctionCall1Coll,
-                u64_ptr_u32_u64,
-                p2u(numeric_out as *mut c_void),
+            u2p(invoke::u64_ptr_u32_u64(
+                DirectFunctionCall1Coll as *mut c_void,
+                numeric_out as *mut c_void,
                 0,
-                p2u(scalar.data)
+                (scalar.data) as usize as u64,
             )?)
         } else {
             ptr::null_mut()
@@ -346,16 +339,20 @@ pub fn check_json_cast(
             700 => jsonb_float4 as *mut c_void,
             _ => jsonb_float8 as *mut c_void,
         };
-        invoke::call!(DirectFunctionCall1Coll, u64_ptr_u32_u64, p2u(f), 0, p2u(jb))?;
+        invoke::u64_ptr_u32_u64(
+            DirectFunctionCall1Coll as *mut c_void,
+            f,
+            0,
+            (jb) as usize as u64,
+        )?;
     } else {
         let s = jb_exc_text(payload, length)?;
         if !s.is_null() {
-            invoke::call!(
-                DirectFunctionCall1Coll,
-                u64_ptr_u32_u64,
-                p2u(text_in_fn(ty)),
+            invoke::u64_ptr_u32_u64(
+                DirectFunctionCall1Coll as *mut c_void,
+                text_in_fn(ty),
                 0,
-                p2u(s)
+                (s) as usize as u64,
             )?;
         }
     }
@@ -365,19 +362,18 @@ pub fn check_json_cast(
 }
 pub fn check_numeric_cast(type_id: u64, value: f64) -> Result<(), SiftError> {
     let ty = type_id as u32;
-    let num = invoke::call!(
-        DirectFunctionCall1Coll,
-        u64_ptr_u32_u64,
-        p2u(float8_numeric as *mut c_void),
+    let num = invoke::u64_ptr_u32_u64(
+        DirectFunctionCall1Coll as *mut c_void,
+        float8_numeric as *mut c_void,
         0,
-        value.to_bits()
+        value.to_bits(),
     )?;
     let f = match ty {
         21 => numeric_int2 as *mut c_void,
         23 => numeric_int4 as *mut c_void,
         _ => numeric_int8 as *mut c_void,
     };
-    invoke::call!(DirectFunctionCall1Coll, u64_ptr_u32_u64, p2u(f), 0, num)?;
+    invoke::u64_ptr_u32_u64(DirectFunctionCall1Coll as *mut c_void, f, 0, num)?;
     Ok(())
 }
 pub fn make_clause(
@@ -389,14 +385,13 @@ pub fn make_clause(
     let sp = pg::alloc(ssz as u64)?;
     unsafe { ptr::copy_nonoverlapping(spec.cast::<u8>(), sp.cast::<u8>(), ssz) };
     let gt = pg::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
-    let result = invoke::call!(
-        sift_agg_clause_make,
-        bool_ptr_ptr_ptr_ptr_ptr,
-        p2u(context),
-        p2u(clause),
-        p2u(sp),
-        p2u(gt),
-        0
+    let result = invoke::bool_ptr_ptr_ptr_ptr_ptr(
+        sift_agg_clause_make as *mut c_void,
+        context.cast(),
+        clause,
+        sp,
+        gt,
+        ptr::null_mut(),
     )?;
     Ok(result)
 }
@@ -411,82 +406,77 @@ pub fn scan_keys(
     unsafe {
         let (ps, sr) = (state, source);
         let nk_p = count.cast::<c_int>();
-        read_fields!(
-            sr,
-            ix = FD_SIFTAGGSCANSRC_INDEX,
-            hp = FD_SIFTAGGSCANSRC_HEAP,
-            ops = FD_SIFTAGGSCANSRC_OPS,
-            sp = FD_SIFTAGGSCANSRC_SPEC,
-            ks_cur = FD_SIFTAGGSCANSRC_KEYS,
-            nk_cur = FD_SIFTAGGSCANSRC_NKEYS,
-            sq_cur = FD_SIFTAGGSCANSRC_QUALS
-        );
+        let ix = fd_ptr(sr, FD_SIFTAGGSCANSRC_INDEX);
+        let hp = fd_ptr(sr, FD_SIFTAGGSCANSRC_HEAP);
+        let ops = fd_ptr(sr, FD_SIFTAGGSCANSRC_OPS);
+        let sp = fd_ptr(sr, FD_SIFTAGGSCANSRC_SPEC);
+        let ks_cur = fd_ptr(sr, FD_SIFTAGGSCANSRC_KEYS);
+        let nk_cur = fd_get(sr, FD_SIFTAGGSCANSRC_NKEYS);
+        let sq_cur = fd_ptr(sr, FD_SIFTAGGSCANSRC_QUALS);
         let mut ks: *mut c_void = ptr::null_mut();
         if reuse != 0 {
-            if ix != 0 {
+            if !ix.is_null() {
                 *nk_p = nk_cur as c_int;
-                ks = u2p(ks_cur);
+                ks = ks_cur;
             } else {
-                let zn = field_pointer(u2p(ops), FD_SIFTSTOREOPS_ZONE);
+                let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
                 if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
                     *nk_p = 0;
                 } else if invoke::bool_ptr_ptr_ptr(
                     field_pointer(zn, FD_SIFTZONEOPS_QUALS_KEYS),
                     sq_cur,
-                    p2u(&raw mut ks),
-                    p2u(count),
+                    (&raw mut ks).cast(),
+                    count,
                 )? == 0
                 {
                     *nk_p = -1;
                 }
             }
-        } else if ix != 0 {
-            let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
+        } else if !ix.is_null() {
+            let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
             let mut rt: *mut c_void = ptr::null_mut();
             let mut nrt: c_int = 0;
-            invoke::call!(
-                sift_agg_qual_scankeys,
-                void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr,
-                p2u(ps),
+            invoke::void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(
+                sift_agg_qual_scankeys as *mut c_void,
+                ps,
                 jq,
                 ix,
-                p2u(quals),
+                quals.cast(),
                 0,
-                p2u(&raw mut ks),
-                p2u(count),
-                p2u(&raw mut rt),
-                p2u(&raw mut nrt)
+                (&raw mut ks).cast(),
+                count,
+                (&raw mut rt).cast(),
+                (&raw mut nrt).cast(),
             )?;
             if nrt > 0 {
-                let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
-                invoke::call!(
-                    ExecIndexEvalRuntimeKeys,
-                    void_ptr_ptr_int,
+                let ec = fd_ptr(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
+                invoke::void_ptr_ptr_int(
+                    ExecIndexEvalRuntimeKeys as *mut c_void,
                     ec,
-                    p2u(rt),
-                    nrt as u64
+                    rt,
+                    nrt as u64,
                 )?;
             }
         } else {
-            let zn = field_pointer(u2p(ops), FD_SIFTSTOREOPS_ZONE);
+            let zn = field_pointer(ops, FD_SIFTSTOREOPS_ZONE);
             if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
                 *nk_p = 0;
             } else {
-                let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
+                let jq = fd_ptr(sp, FD_SIFTAGGSPEC_JSONQUAL);
                 let sq = invoke::ptr_ptr_ptr_ptr_ptr(
                     field_pointer(zn, FD_SIFTZONEOPS_COMPILE_QUALS),
                     hp,
-                    p2u(quals),
+                    quals.cast(),
                     jq,
-                    p2u(context),
+                    context,
                 )?;
-                let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
+                let ec = fd_ptr(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
                 invoke::void_ptr_ptr_ptr(field_pointer(zn, FD_SIFTZONEOPS_BIND_QUALS), hp, sq, ec)?;
                 if invoke::bool_ptr_ptr_ptr(
                     field_pointer(zn, FD_SIFTZONEOPS_QUALS_KEYS),
                     sq,
-                    p2u(&raw mut ks),
-                    p2u(count),
+                    (&raw mut ks).cast(),
+                    count,
                 )? == 0
                 {
                     *nk_p = -1;
@@ -503,39 +493,32 @@ pub fn set_arm_gate(
     index: i64,
 ) -> Result<(), SiftError> {
     let ar = arms.wrapping_byte_add(((index as u64) * struct_size(SZ_SIFTAGGSCANARM)) as usize);
-    fd_set(ar, FD_SIFTAGGSCANARM_GATE, 0);
+    fd_set_ptr(ar, FD_SIFTAGGSCANARM_GATE, ptr::null_mut::<c_void>());
     if !clause.is_null() {
         let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
         let ps = pg::context_alloc(context, ssz as u64)?;
         let gt = pg::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
         let old_sp = field_pointer(ar, FD_SIFTAGGSCANARM_SPEC);
         unsafe { ptr::copy_nonoverlapping(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
-        invoke::call!(
-            sift_agg_clause_make,
-            bool_ptr_ptr_ptr_ptr_ptr,
-            p2u(context),
-            p2u(clause),
-            p2u(ps),
-            p2u(gt),
-            0
+        invoke::bool_ptr_ptr_ptr_ptr_ptr(
+            sift_agg_clause_make as *mut c_void,
+            context,
+            clause,
+            ps,
+            gt,
+            ptr::null_mut(),
         )?;
-        fd_set_batch(
-            ar,
-            [
-                (FD_SIFTAGGSCANARM_SPEC, p2u(ps)),
-                (FD_SIFTAGGSCANARM_GATE, p2u(gt)),
-            ],
-        );
+        fd_set_ptr(ar, FD_SIFTAGGSCANARM_SPEC, ps);
+        fd_set_ptr(ar, FD_SIFTAGGSCANARM_GATE, gt);
     }
     Ok(())
 }
 pub fn finish_batch(selection: *mut c_void, active: u64, rows: u64) -> Result<(), SiftError> {
-    fd_set_batch(
+    fd_set(selection, FD_SIFTBATCHSEL_N_ACTIVE, active);
+    fd_set(
         selection,
-        [
-            (FD_SIFTBATCHSEL_N_ACTIVE, active),
-            (FD_SIFTBATCHSEL_ALL_ACTIVE, u64::from(active == rows)),
-        ],
+        FD_SIFTBATCHSEL_ALL_ACTIVE,
+        u64::from(active == rows),
     );
     Ok(())
 }
@@ -546,17 +529,16 @@ pub fn init_equal_key(
     procedure: u64,
     datum: u64,
 ) -> Result<(), SiftError> {
-    invoke::call!(
-        ScanKeyEntryInitialize,
-        void_ptr_int_i16_u16_u32_u32_u32_u64,
-        p2u(key),
+    invoke::void_ptr_int_i16_u16_u32_u32_u32_u64(
+        ScanKeyEntryInitialize as *mut c_void,
+        key,
         0,
         attribute as u64,
         3,
         0,
         collation,
         procedure,
-        datum
+        datum,
     )?;
     Ok(())
 }
@@ -570,7 +552,7 @@ pub fn combine_values(
         function,
         left.to_bits(),
         right.to_bits(),
-        p2u(context),
+        context,
     )?);
     Ok(result)
 }
@@ -599,15 +581,10 @@ pub fn allocate_window(
     let s = spec;
     let (np, no, nf) = (partitions as usize, orders as usize, functions as usize);
     let pa = |n: usize| pg::alloc(n as u64);
-    fd_set_batch(
-        s,
-        [
-            (FD_SIFTAGGWINDOWSPEC_PART_SLOT, p2u(pa(np.max(1) * 4)?)),
-            (FD_SIFTAGGWINDOWSPEC_ORD_SLOT, p2u(pa(no * 4)?)),
-            (FD_SIFTAGGWINDOWSPEC_PART_COLLID, p2u(pa(np * 4)?)),
-            (FD_SIFTAGGWINDOWSPEC_ORD_COLLID, p2u(pa(no * 4)?)),
-        ],
-    );
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_PART_SLOT, pa(np.max(1) * 4)?);
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ORD_SLOT, pa(no * 4)?);
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_PART_COLLID, pa(np * 4)?);
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ORD_COLLID, pa(no * 4)?);
     if fd_get(s, FD_SIFTAGGWINDOWSPEC_PARTSORT) != 0 {
         let ord_p = pa(no * struct_size(SZ_SIFTWINPSKEY) as usize)?;
         let ps_p = pa(np * 4)?;
@@ -622,55 +599,42 @@ pub fn allocate_window(
     if fd_get(s, FD_SIFTAGGWINDOWSPEC_WINX) != 0 {
         return Ok(());
     }
-    let funcs = invoke::call!(
-        palloc_aligned,
-        ptr_size_size_int,
+    let funcs = invoke::ptr_size_size_int(
+        palloc_aligned as *mut c_void,
         (nf as u64) * struct_size(SZ_SIFTWINFUNCSPEC),
         16,
-        0
+        0,
     )?;
-    fd_set_batch(
-        s,
-        [
-            (FD_SIFTAGGWINDOWSPEC_WIN_FUNCS, funcs),
-            (FD_SIFTAGGWINDOWSPEC_ARG_SLOT, p2u(pa(nf * 4)?)),
-            (FD_SIFTAGGWINDOWSPEC_ARG2_SLOT, p2u(pa(nf * 4)?)),
-            (FD_SIFTAGGWINDOWSPEC_ARG_TYPID, p2u(pa(nf * 4)?)),
-        ],
-    );
-    fd_set_batch(
-        s,
-        [
-            (FD_SIFTAGGWINDOWSPEC_RES_TYPID, p2u(pa(nf * 4)?)),
-            (FD_SIFTAGGWINDOWSPEC_ARG_SCALE, p2u(pa(nf * 2)?)),
-        ],
-    );
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_WIN_FUNCS, funcs);
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ARG_SLOT, pa(nf * 4)?);
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ARG2_SLOT, pa(nf * 4)?);
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ARG_TYPID, pa(nf * 4)?);
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_RES_TYPID, pa(nf * 4)?);
+    fd_set_ptr(s, FD_SIFTAGGWINDOWSPEC_ARG_SCALE, pa(nf * 2)?);
     Ok(())
 }
 pub fn scaled_numeric(low: u64, high: i64, scale: i64) -> Result<u64, SiftError> {
-    let result = invoke::call!(
-        sift_agg_scaled_numeric,
-        u64_wide_int,
+    let result = invoke::u64_wide_int(
+        sift_agg_scaled_numeric as *mut c_void,
         low,
         high as u64,
-        scale as u64
+        scale as u64,
     )?;
     Ok(result)
 }
 pub fn window_step(run: *mut c_void) -> Result<u64, SiftError> {
     let w = unsafe { *run.cast::<*mut c_void>() };
-    Ok(invoke::call!(sift_window_step, bool_ptr, p2u(w))?)
+    Ok(invoke::bool_ptr(sift_window_step as *mut c_void, w)?)
 }
 pub fn average_numeric(average: *mut c_void) -> Result<u64, SiftError> {
     let na = unsafe { &*average.cast::<SiftNumAvg>() };
     let ws = na.mag;
-    let result = invoke::call!(
-        sift_agg_numeric_from_words,
-        u64_ptr_int_bool_int,
-        p2u(ws.as_ptr()),
+    let result = invoke::u64_ptr_int_bool_int(
+        sift_agg_numeric_from_words as *mut c_void,
+        ws.as_ptr().cast_mut().cast(),
         2,
         u64::from(na.neg),
-        na.scale as u64
+        na.scale as u64,
     )?;
     Ok(result)
 }
@@ -702,7 +666,7 @@ pub fn allocate_groups(
             (FD_SCOPESPEC_LOOKUPS, p3),
         ],
     );
-    fd_set(s, FD_SCOPESPEC_LOOKUP_GROUPS, p2u(p4));
+    fd_set_ptr(s, FD_SCOPESPEC_LOOKUP_GROUPS, p4);
     Ok([p0, p1, p2, p3, p4])
 }
 pub fn allocate_columns(

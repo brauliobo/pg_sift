@@ -37,7 +37,7 @@ pub(crate) const ER_EXT_RS_EMPTY_EVAL: u32 = 304;
 pub(crate) const ER_EXT_RS_PROBE_KEY_FIRST: u32 = 306;
 pub(crate) const ER_EXT_ARM_META: u32 = 307;
 
-pub(crate) fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
+pub fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
     let om = h.ext(ER_EXT_OWN_PATHS_META, root, out, 0, &[], &[], &mut [])?;
     let pathlist = om[0];
     let has_limit = om[1] != 0;
@@ -284,7 +284,7 @@ fn extract_spine<H: JoinHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn empty_reads_of<H: JoinHost>(
+pub fn empty_reads_of<H: JoinHost>(
     h: &H,
     root: u64,
     paths_list: u64,
@@ -456,7 +456,7 @@ fn path_probe_key_first<H: JoinHost>(
     Ok(false)
 }
 
-pub(crate) fn probe_key_first<H: JoinHost>(
+pub fn probe_key_first<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,
@@ -537,7 +537,7 @@ pub(crate) fn uncond_contains_equal<H: JoinHost>(
     }
 }
 
-pub(crate) fn arm_case_covered<H: JoinHost>(
+pub fn arm_case_covered<H: JoinHost>(
     h: &H,
     root: u64,
     cx: u64,
@@ -570,7 +570,7 @@ pub(crate) fn arm_case_covered<H: JoinHost>(
         || uncond_contains_equal(h, def_r, def_c)?)
 }
 
-pub(crate) fn dim_mask_eval<H: JoinHost>(
+pub fn dim_mask_eval<H: JoinHost>(
     h: &H,
     sh: u64,
     target_bms: u64,
@@ -604,7 +604,7 @@ pub(crate) fn dim_mask_eval<H: JoinHost>(
     Ok((true, mask))
 }
 
-pub(crate) fn dim_null_skip_mask<H: JoinHost>(
+pub fn dim_null_skip_mask<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,
@@ -642,11 +642,7 @@ pub(crate) fn dim_null_skip_mask<H: JoinHost>(
     Ok(mask)
 }
 
-pub(crate) fn dim_null_skip_supported<H: JoinHost>(
-    h: &H,
-    sh: u64,
-    mask: u32,
-) -> Result<bool, H::Error> {
+pub fn dim_null_skip_supported<H: JoinHost>(h: &H, sh: u64, mask: u32) -> Result<bool, H::Error> {
     let nd = h.shape_hdr(sh)?.nd;
     for d in 0..nd {
         if ((mask >> d) & 1) == 0 {
@@ -660,7 +656,7 @@ pub(crate) fn dim_null_skip_supported<H: JoinHost>(
     Ok(true)
 }
 
-pub(crate) fn lateral_arm_post_join_safe<H: JoinHost>(
+pub fn lateral_arm_post_join_safe<H: JoinHost>(
     h: &H,
     plan: u64,
     root: u64,

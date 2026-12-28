@@ -1,8 +1,14 @@
 use super::*;
+use crate::ile::safety_pred;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
-use crate::plan::host::inlines::{host_op, new_node, read_fields};
+use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::{invoke, pg};
+use core::ffi::c_void;
 #[derive(Default)]
 pub(crate) struct BlockingPath {
     pub(crate) root: *mut c_void,
@@ -17,16 +23,15 @@ impl BlockingPath {
         let [rt, p, dr] = [a.root, a.path, a.dimensions.cast()];
         let nb = a.blocking != 0;
         let pt = node_tags(p, false).3;
-        let wi = u2p(invoke::call!(sift_agg_join_whole_input, ptr_ptr, p2u(p))?);
-        if invoke::call!(sift_agg_join_is_sip_path, bool_ptr, p2u(p))? != 0 {
+        let wi = invoke::ptr_ptr(sift_agg_join_whole_input as *mut c_void, p)?;
+        if invoke::bool_ptr(sift_agg_join_is_sip_path as *mut c_void, p)? != 0 {
             a.kind = 0;
         } else if !wi.is_null() {
-            let blk = invoke::call!(
-                sift_agg_join_whole_input_block,
-                bool_ptr_ptr_bool,
-                p2u(rt),
-                p2u(p),
-                u64::from(nb)
+            let blk = invoke::bool_ptr_ptr_bool(
+                sift_agg_join_whole_input_block as *mut c_void,
+                rt,
+                p,
+                u64::from(nb),
             )?;
             *a = Self {
                 root: wi,
@@ -34,30 +39,26 @@ impl BlockingPath {
                 blocking: blk,
                 ..Default::default()
             };
-        } else if invoke::call!(sift_agg_join_scan_path, bool_ptr, p2u(p))? != 0 {
+        } else if invoke::bool_ptr(sift_agg_join_scan_path as *mut c_void, p)? != 0 {
             let pr = crate::plan::host::inlines::sift_agg_join_rels_of(p);
             a.kind = u64::from(
                 crate::plan::host::client::bitmap(pr.cast())
                     .equals(crate::plan::host::client::bitmap(dr.cast()))
                     && (!nb
-                        || invoke::call!(
-                            sift_agg_join_subquery_blocking,
-                            bool_ptr_ptr,
-                            p2u(rt),
-                            p2u(p)
+                        || invoke::bool_ptr_ptr(
+                            sift_agg_join_subquery_blocking as *mut c_void,
+                            rt,
+                            p,
                         )? != 0),
             );
         } else if matches!(pt, 11 | 13) {
-            read_fields!(
-                p,
-                ou = FD_JOINPATH_OUTERJOINPATH,
-                inn = FD_JOINPATH_INNERJOINPATH,
-                jri = FD_JOINPATH_JOINRESTRICTINFO,
-                jt = FD_JOINPATH_JOINTYPE
-            );
+            let ou = fd_ptr(p, FD_JOINPATH_OUTERJOINPATH);
+            let inn = fd_ptr(p, FD_JOINPATH_INNERJOINPATH);
+            let jri = fd_ptr(p, FD_JOINPATH_JOINRESTRICTINFO);
+            let jt = fd_get(p, FD_JOINPATH_JOINTYPE);
             if pt == 13 && !crate::plan::host::inlines::sift_agg_join_hash_outer_first(p) {
                 *a = Self {
-                    root: u2p(inn),
+                    root: inn,
                     kind: 2,
                     ..Default::default()
                 };
@@ -65,25 +66,24 @@ impl BlockingPath {
                 let blk = (pt == 13
                     && !crate::plan::host::inlines::sift_agg_join_keeps_side(jt, true))
                     || nb
-                    || invoke::call!(
-                        sift_agg_join_path_raises,
-                        bool_ptr_ptr_ptr,
-                        p2u(rt),
+                    || invoke::bool_ptr_ptr_ptr(
+                        sift_agg_join_path_raises as *mut c_void,
+                        rt,
                         inn,
-                        jri
+                        jri,
                     )? != 0;
                 *a = Self {
-                    root: u2p(ou),
+                    root: ou,
                     kind: 2,
                     blocking: u64::from(blk),
                     ..Default::default()
                 };
             }
         } else if pt == 12 {
-            let ou = fd_get(p, FD_JOINPATH_OUTERJOINPATH);
+            let ou = fd_ptr(p, FD_JOINPATH_OUTERJOINPATH);
             let blk = !crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(p)?;
             *a = Self {
-                root: u2p(ou),
+                root: ou,
                 kind: 2,
                 blocking: u64::from(blk),
                 ..Default::default()
@@ -103,13 +103,8 @@ pub(crate) struct OwnedPaths {
 impl OwnedPaths {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let ow = u2p(invoke::call!(
-            sift_agg_join_own_paths,
-            ptr_ptr_ptr,
-            p2u(a.root),
-            p2u(a.paths)
-        )?);
-        let nb = invoke::call!(sift_agg_join_need_block, bool_ptr, p2u(a.root))?;
+        let ow = invoke::ptr_ptr_ptr(sift_agg_join_own_paths as *mut c_void, a.root, a.paths)?;
+        let nb = invoke::bool_ptr(sift_agg_join_need_block as *mut c_void, a.root)?;
         *a = Self {
             root: ow,
             need_block: nb,
@@ -167,17 +162,14 @@ impl DimensionQuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [rt, d, pq] = [a.root, a.dimension, a.quals];
-        let [on, nk] = fd_batch(d, [FD_SIFTAGGJOINDIM_ON, FD_SIFTAGGJOINDIM_NKEYS]);
-        let mut rz = invoke::call!(agg_rinfos_may_raise, bool_ptr, on)? != 0
-            && invoke::call!(agg_planned_rinfos_may_raise, bool_ptr_ptr, p2u(rt), on)? != 0;
+        let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
+        let nk = fd_get(d, FD_SIFTAGGJOINDIM_NKEYS);
+        let mut rz = invoke::bool_ptr(agg_rinfos_may_raise as *mut c_void, on)? != 0
+            && invoke::bool_ptr_ptr(agg_planned_rinfos_may_raise as *mut c_void, rt, on)? != 0;
         let probes = fd_addr(d, FD_SIFTAGGJOINDIM_PROBE);
         for k in 0..nk as i64 {
-            let pr = arr_rw(probes, 8, k as u64, false, 0);
-            rz |= crate::ile::safety_pred::planned_expr_may_raise_after_impl(
-                rt.cast(),
-                pr as *mut _,
-                pq,
-            )?;
+            let pr = arr_rw(probes, 8, k as u64, false, 0) as usize as *mut c_void;
+            rz |= safety_pred::planned_expr_may_raise_after_impl(rt.cast(), pr, pq)?;
         }
         a.raises = u64::from(rz);
         Ok(())
@@ -191,18 +183,15 @@ pub(crate) struct ElementColumn {
 impl ElementColumn {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        read_fields!(
-            a.shape,
-            el = FD_SIFTAGGJOINSHAPE_ELEM_LEFT,
-            elem = FD_SIFTAGGJOINSHAPE_ELEM,
-            resid = FD_SIFTAGGJOINSHAPE_RESID
-        );
-        let bri = fd_get(u2p(elem), FD_RELOPTINFO_BASERESTRICTINFO);
-        let ok = !(el != 0 && bri != 0);
+        let el = fd_get(a.shape, FD_SIFTAGGJOINSHAPE_ELEM_LEFT);
+        let elem = fd_ptr(a.shape, FD_SIFTAGGJOINSHAPE_ELEM);
+        let resid = fd_ptr(a.shape, FD_SIFTAGGJOINSHAPE_RESID);
+        let bri = fd_ptr(elem, FD_RELOPTINFO_BASERESTRICTINFO);
+        let ok = !(el != 0 && !bri.is_null());
         a.found = u64::from(ok);
         if ok {
-            let nw = pg::concat_unique(u2p(resid), u2p(bri))?;
-            fd_set(a.shape, FD_SIFTAGGJOINSHAPE_RESID, p2u(nw));
+            let nw = pg::concat_unique(resid, bri)?;
+            fd_set_ptr(a.shape, FD_SIFTAGGJOINSHAPE_RESID, nw);
         }
         Ok(())
     }
@@ -218,9 +207,10 @@ impl Coercion {
         let a = self;
         let n = a.node;
         if node_tags(n, false).1 == 13 {
-            let [arg, bt] = fd_batch(n, [FD_BOOLEANTEST_ARG, FD_BOOLEANTEST_BOOLTESTTYPE]);
+            let arg = fd_ptr(n, FD_BOOLEANTEST_ARG);
+            let bt = fd_get(n, FD_BOOLEANTEST_BOOLTESTTYPE);
             *a = Self {
-                node: u2p(arg),
+                node: arg,
                 present: 1,
                 type_id: bt,
             };
@@ -258,19 +248,20 @@ impl JoinPasses {
             a.plan = ptr::null_mut();
             return Ok(());
         }
-        let dc = u2p(invoke::call!(sift_agg_unnest_path_doc, ptr_ptr, p2u(c))?);
-        let rel_nn = fd_get(
+        let dc = invoke::ptr_ptr(sift_agg_unnest_path_doc as *mut c_void, c)?;
+        let rel_nn = fd_ptr(
             field_pointer(p, FD_AGGPLAN_REL),
             FD_RELOPTINFO_NOTNULLATTNUMS,
         );
         let nb = node_tags(dc, false).1 != 6
-            || !crate::plan::host::client::bitmap(u2p(rel_nn).cast())
-                .member((read::var_attno(dc as u64) as i64) as i32);
+            || !crate::plan::host::client::bitmap(rel_nn.cast())
+                .member((read::var_attno(dc) as i64) as i32);
         let mut ar = ptr::null_mut();
         for i in 0..list_length(fl.cast()) as i64 {
             let f = list_node(fl.cast(), i).cast();
-            let [opno, fargs] = fd_batch(f, [FD_OPEXPR_OPNO, FD_OPEXPR_ARGS]);
-            let fa0 = list_node(u2p(fargs).cast(), 0).cast();
+            let opno = fd_get(f, FD_OPEXPR_OPNO);
+            let fargs = fd_ptr(f, FD_OPEXPR_ARGS);
+            let fa0 = list_node(fargs.cast(), 0).cast();
             let bf = pg::bool_const(0, 0)?;
             let eqf = pg::make_op(opno, 16, 0, fa0, bf, 0, 0, 0)?;
             let nt = make_null_test(pg::ast_copy(fa0)?, 0)?;
@@ -285,12 +276,7 @@ impl JoinPasses {
                 pg::list1(orc)?
             } else {
                 let nt = make_null_test(pg::ast_copy(dc)?, 1)?;
-                let q = u2p(invoke::call!(
-                    sift_agg_index_qual,
-                    ptr_ptr_ptr,
-                    p2u(p),
-                    p2u(nt)
-                )?);
+                let q = invoke::ptr_ptr_ptr(sift_agg_index_qual as *mut c_void, p, nt)?;
                 if !q.is_null() {
                     pg::list2(orc, q)?
                 } else {
@@ -302,12 +288,7 @@ impl JoinPasses {
             fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
             let q = if nb {
                 let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
-                u2p(invoke::call!(
-                    sift_agg_index_qual,
-                    ptr_ptr_ptr,
-                    p2u(p),
-                    p2u(nt)
-                )?)
+                invoke::ptr_ptr_ptr(sift_agg_index_qual as *mut c_void, p, nt)?
             } else {
                 ptr::null_mut()
             };
@@ -342,15 +323,14 @@ impl Residuals {
             a.flags = 0;
             return Ok(());
         }
-        let pt = u2p(invoke::call!(
-            sift_agg_unnest_path_members,
-            ptr_ptr_ptr,
-            p2u(c),
-            p2u(&raw mut rs)
-        )?);
+        let pt = invoke::ptr_ptr_ptr(
+            sift_agg_unnest_path_members as *mut c_void,
+            c,
+            (&raw mut rs).cast(),
+        )?;
         let op0 = list_node(pt.cast(), 0);
-        let op1 = list_node(u2p(read::op_args(op0 as u64)).cast(), 0);
-        let dc = list_node(u2p(read::op_args(op1 as u64)).cast(), 0);
+        let op1 = list_node(read::op_args(op0).cast::<c_void>().cast(), 0);
+        let dc = list_node(read::op_args(op1).cast::<c_void>().cast(), 0);
         let lst = if !rs.is_null() {
             pg::append(pt, rs)?
         } else {
@@ -359,42 +339,35 @@ impl Residuals {
         let hd = new_node(
             10,
             [
-                (FD_BOOLEANTEST_ARG, p2u(pg::ast_ands_explicit(lst)?)),
+                (
+                    FD_BOOLEANTEST_ARG,
+                    (pg::ast_ands_explicit(lst)?) as usize as u64,
+                ),
                 (FD_BOOLEANTEST_BOOLTESTTYPE, 0),
                 (FD_BOOLEANTEST_LOCATION, (-1i64) as u64),
             ],
         )?;
-        let rel_nn = fd_get(
+        let rel_nn = fd_ptr(
             field_pointer(p, FD_AGGPLAN_REL),
             FD_RELOPTINFO_NOTNULLATTNUMS,
         );
         let res = if node_tags(dc.cast(), false).1 == 6
-            && crate::plan::host::client::bitmap(u2p(rel_nn).cast())
-                .member((read::var_attno(dc as u64) as i64) as i32)
+            && crate::plan::host::client::bitmap(rel_nn.cast())
+                .member((read::var_attno(dc) as i64) as i32)
         {
             hd
         } else {
             let nd = pg::make_or_copy(12, core::ptr::null_mut())?;
             let nc = pg::null_const(16, -1, 0)?;
             let nt = make_null_test(pg::ast_copy(dc.cast())?, 0)?;
-            fd_set_batch(
-                nd,
-                [
-                    (FD_CASEWHEN_EXPR, p2u(nt)),
-                    (FD_CASEWHEN_RESULT, p2u(nc)),
-                    (FD_CASEWHEN_LOCATION, (-1i64) as u64),
-                ],
-            );
+            fd_set_ptr(nd, FD_CASEWHEN_EXPR, nt);
+            fd_set_ptr(nd, FD_CASEWHEN_RESULT, nc);
+            fd_set(nd, FD_CASEWHEN_LOCATION, (-1i64) as u64);
             let vl = pg::make_or_copy(11, core::ptr::null_mut())?;
-            fd_set_batch(
-                vl,
-                [
-                    (FD_CASEEXPR_CASETYPE, 16),
-                    (FD_CASEEXPR_ARGS, p2u(pg::list1(nd)?)),
-                    (FD_CASEEXPR_DEFRESULT, p2u(hd)),
-                    (FD_CASEEXPR_LOCATION, (-1i64) as u64),
-                ],
-            );
+            fd_set(vl, FD_CASEEXPR_CASETYPE, 16);
+            fd_set_ptr(vl, FD_CASEEXPR_ARGS, pg::list1(nd)?);
+            fd_set_ptr(vl, FD_CASEEXPR_DEFRESULT, hd);
+            fd_set(vl, FD_CASEEXPR_LOCATION, (-1i64) as u64);
             vl
         };
         *a = Self {
@@ -438,12 +411,9 @@ pub(crate) struct ScanKey {
 impl ScanKey {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        read_fields!(
-            a.constant,
-            cv = FD_CONST_CONSTVALUE,
-            bv = FD_CONST_CONSTBYVAL,
-            cl = FD_CONST_CONSTLEN
-        );
+        let cv = fd_get(a.constant, FD_CONST_CONSTVALUE);
+        let bv = fd_get(a.constant, FD_CONST_CONSTBYVAL);
+        let cl = fd_get(a.constant, FD_CONST_CONSTLEN);
         let dc = pg::copy_datum(cv, bv as i64, cl as i64)?;
         bridge::init_equal_key(a.key, a.column, a.collation, a.procedure, dc)?;
         Ok(())
@@ -460,13 +430,13 @@ impl PlannedVar {
         let [ps, v] = [a.state, a.variable];
         let pl = field_pointer(ps, FD_PLANSTATE_PLAN);
         let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
-        if !v.is_null() && node_tags(pl, false).2 == 19 && read::var_no(v as u64) == idx_var {
+        if !v.is_null() && node_tags(pl, false).2 == 19 && read::var_no(v) == idx_var {
             let te = pg::ast_tle_by_resno(
                 field_pointer(pl, FD_INDEXONLYSCAN_INDEXTLIST),
-                read::var_attno(v as u64) as i64,
+                read::var_attno(v) as i64,
             );
             if !te.is_null() {
-                let (_, tg, _, _, e) = node_tags(u2p(read::tle_expr(te as u64)), true);
+                let (_, tg, _, _, e) = node_tags(read::tle_expr(te).cast::<c_void>(), true);
                 a.state = if tg == 6 { e } else { ptr::null_mut() };
             } else {
                 a.state = ptr::null_mut();
@@ -510,9 +480,10 @@ impl LazyIndex {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let [lz, ix, ic, ep, cs] = [a.lazy, a.index, a.clause, a.expression, a.context];
-        let [ci, oix] = fd_batch(lz, [FD_SIFTSTARLAZY_CLOSE_INDEX, FD_SIFTSTARLAZY_INDEX]);
-        if ci != 0 && oix != 0 {
-            pg::index_close(u2p(oix), 1)?;
+        let ci = fd_get(lz, FD_SIFTSTARLAZY_CLOSE_INDEX);
+        let oix = fd_ptr(lz, FD_SIFTSTARLAZY_INDEX);
+        if ci != 0 && !oix.is_null() {
+            pg::index_close(oix, 1)?;
         }
         let nkeys = fd_get(lz, FD_SIFTSTARLAZY_SPEC_NKEYS) as usize;
         let nc = a.column as usize;
@@ -535,15 +506,10 @@ impl LazyIndex {
                 ); // sizeof(ScanKeyData) = 72
             }
         }
-        fd_set_batch(
-            lz,
-            [
-                (FD_SIFTSTARLAZY_SPEC_NCONST, nc as u64),
-                (FD_SIFTSTARLAZY_INDEX, p2u(ix)),
-                (FD_SIFTSTARLAZY_CLOSE_INDEX, 1),
-                (FD_SIFTSTARLAZY_SPEC_DIR, a.count as u64),
-            ],
-        );
+        fd_set(lz, FD_SIFTSTARLAZY_SPEC_NCONST, nc as u64);
+        fd_set_ptr(lz, FD_SIFTSTARLAZY_INDEX, ix);
+        fd_set(lz, FD_SIFTSTARLAZY_CLOSE_INDEX, 1);
+        fd_set(lz, FD_SIFTSTARLAZY_SPEC_DIR, a.count as u64);
         Ok(())
     }
 }
@@ -556,7 +522,7 @@ pub(crate) struct ExpressionSafety {
 impl ExpressionSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        a.raises = u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+        a.raises = u64::from(safety_pred::planned_expr_may_raise_after_impl(
             a.root.cast(),
             a.expression,
             core::ptr::null_mut(),
@@ -575,21 +541,22 @@ pub(crate) struct JoinTests {
 impl JoinTests {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        read_fields!(
-            a.shape,
-            rs = FD_SIFTAGGJOINSHAPE_RESID,
-            fc = FD_SIFTAGGJOINSHAPE_FACT,
-            sr = FD_SIFTAGGJOINSHAPE_SERIES,
-            el = FD_SIFTAGGJOINSHAPE_ELEM,
-            nd = FD_SIFTAGGJOINSHAPE_ND
-        );
-        let ji = fd_get(u2p(fc), FD_RELOPTINFO_JOININFO);
-        let sa = if sr != 0 { read::func_args(sr) } else { 0 };
+        let rs = fd_ptr(a.shape, FD_SIFTAGGJOINSHAPE_RESID);
+        let fc = fd_ptr(a.shape, FD_SIFTAGGJOINSHAPE_FACT);
+        let sr = fd_ptr(a.shape, FD_SIFTAGGJOINSHAPE_SERIES);
+        let el = fd_ptr(a.shape, FD_SIFTAGGJOINSHAPE_ELEM);
+        let nd = fd_get(a.shape, FD_SIFTAGGJOINSHAPE_ND);
+        let ji = fd_ptr(fc, FD_RELOPTINFO_JOININFO);
+        let sa = if !sr.is_null() {
+            read::func_args(sr).cast::<c_void>()
+        } else {
+            core::ptr::null_mut::<c_void>()
+        };
         *a = Self {
-            shape: u2p(rs),
-            tests: u2p(ji),
-            residuals: u2p(sa),
-            clauses: u2p(el).cast(),
+            shape: rs,
+            tests: ji,
+            residuals: sa,
+            clauses: el.cast(),
             count: nd as i64,
         };
         Ok(())
@@ -604,7 +571,7 @@ pub(crate) struct DeferredSafety {
 impl DeferredSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        a.raises = u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
+        a.raises = u64::from(safety_pred::planned_expr_may_raise_impl(
             a.root.cast(),
             a.expression,
         )?);
@@ -620,18 +587,15 @@ pub(crate) struct Dimension {
 impl Dimension {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let dim_base = p2u(fd_addr(a.shape, FD_SIFTAGGJOINSHAPE_DIM));
+        let dim_base = (fd_addr(a.shape, FD_SIFTAGGJOINSHAPE_DIM)) as usize as u64;
         let d = (dim_base + (a.count as u64) * 384) as usize as *mut c_void;
-        read_fields!(
-            d,
-            on = FD_SIFTAGGJOINDIM_ON,
-            rel = FD_SIFTAGGJOINDIM_REL,
-            nk = FD_SIFTAGGJOINDIM_NKEYS
-        );
-        let ji = fd_get(u2p(rel), FD_RELOPTINFO_JOININFO);
+        let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
+        let rel = fd_ptr(d, FD_SIFTAGGJOINDIM_REL);
+        let nk = fd_get(d, FD_SIFTAGGJOINDIM_NKEYS);
+        let ji = fd_ptr(rel, FD_RELOPTINFO_JOININFO);
         *a = Self {
-            shape: u2p(on),
-            join_info: u2p(ji),
+            shape: on,
+            join_info: ji,
             count: nk as i64,
         };
         Ok(())
@@ -649,7 +613,7 @@ pub(crate) struct ProbeSafety {
 impl ProbeSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let dim_base = p2u(fd_addr(a.shape, FD_SIFTAGGJOINSHAPE_DIM));
+        let dim_base = (fd_addr(a.shape, FD_SIFTAGGJOINSHAPE_DIM)) as usize as u64;
         let d = (dim_base + (a.dimension as u64) * 384) as usize as *mut c_void;
         let pr = arr_rw(
             fd_addr(d, FD_SIFTAGGJOINDIM_PROBE),
@@ -657,10 +621,10 @@ impl ProbeSafety {
             a.key as u64,
             false,
             0,
-        );
-        a.raises = u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+        ) as usize as *mut c_void;
+        a.raises = u64::from(safety_pred::planned_expr_may_raise_after_impl(
             a.root.cast(),
-            pr as *mut _,
+            pr,
             a.quals,
         )?);
         Ok(())

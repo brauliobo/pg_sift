@@ -5,12 +5,14 @@ use crate::hooks::{
 };
 use crate::ile::pg::{
     TAG_CONST, TAG_PARAM, TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type,
-    list_len, list_nth, node_tag, pg_alloc_in, pg_free, ptr_u64, u64_ptr,
+    list_len, list_nth, node_tag, pg_alloc_in, pg_free, u64_ptr,
 };
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem;
 use core::ptr;
+use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_inset::CSiftAggInSet;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
@@ -54,11 +56,11 @@ fn array_datum_of(
         TAG_CONST => {
             let kv = pg_fields::const_info(e.cast());
             let nul = (kv >> 32) != 0;
-            let raw = leaf::constant_value(ptr_u64(e))?;
+            let raw = leaf::constant_value(e.cast_mut())?;
             Ok((if nul { 2 } else { 3 }, raw))
         }
         TAG_PARAM => {
-            let w = native::param_raw(e as *mut _, ptr_u64(params), ptr_u64(estate))?;
+            let w = native::param_raw(e as *mut _, params, estate.cast())?;
             Ok((w[0] as i32, w[1]))
         }
         _ => Ok((0, 0)),
@@ -93,12 +95,8 @@ pub fn array_ints_impl(
         let el = u64_ptr::<u64>(dw[0]);
         let nl = u64_ptr::<bool>(dw[1]);
         let cnt = dw[2] as i32;
-        let v = pg_alloc_in(
-            keep,
-            (cnt.max(1) as usize) * core::mem::size_of::<i64>(),
-            false,
-        )?
-        .cast::<i64>();
+        let v =
+            pg_alloc_in(keep, (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
         let mut out = 0usize;
         let (el_s, nl_s) = (
             opt_slice(el, cnt.max(0) as usize),
@@ -207,11 +205,11 @@ pub unsafe extern "C" fn sift_agg_text_cost(
     rel: *mut c_void,
     text: *mut c_void,
     quals: *mut c_void,
-    arms: *mut sift_abi::PgList,
+    arms: *mut PgList,
     touch: *mut f64,
 ) -> f64 {
     ile_pg_entry!(0.0, {
-        let mut queries: *mut sift_abi::PgList = ptr::null_mut();
+        let mut queries: *mut PgList = ptr::null_mut();
         for i in 0..super::pg::list_len(arms.cast())? {
             queries = crate::ile::pg::list_concat(
                 queries,

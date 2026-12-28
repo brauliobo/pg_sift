@@ -29,7 +29,7 @@ use crate::scope::store::pg::{
     sift_pg_fuse_scope_check, sift_pg_mem_delete_release, sift_pg_par_barrier_step,
 };
 use crate::scope::store::types::{
-    CGenMap, sift_pg_buffile_close, sift_pg_f2_gate, sift_pg_mcxt_create_exact,
+    CGenMap, gate_scope, sift_pg_buffile_close, sift_pg_mcxt_create_exact,
 };
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
             status = sift_pg_par_barrier_step(lead, 2, 0, ptr::null_mut(), ptr::null_mut(), err);
         }
         if status == SiftStatus::Ok {
-            status = sift_pg_f2_gate(1, err);
+            status = gate_scope(err);
         }
         if status == SiftStatus::Ok {
             let (plcx, old) = match enter_temp_mcxt(c"sift scope fused par plan".as_ptr(), err) {

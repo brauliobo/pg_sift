@@ -22,13 +22,14 @@ use crate::scope::store::cfg::hooks::{
 };
 use crate::scope::store::cow::root::sift_rs_f2b_scope_part_blocks;
 use crate::scope::store::types::{
-    CGenMap, CSecInput, CSiftExtent, sift_pg_base_readiness_eval, sift_pg_bridge_coverage,
-    sift_pg_bulk_run_eligible, sift_pg_f2_gate, sift_pg_fsm_note_orphans, sift_pg_fsm_release,
-    sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_hold_interrupts, sift_pg_horizon_vac_begin,
-    sift_pg_horizon_vac_end, sift_pg_index_ready_ok, sift_pg_manifest_commit_scopes,
-    sift_pg_manifest_read_scopes, sift_pg_meta_map, sift_pg_part_write_scope,
-    sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan, sift_pg_readiness_env,
-    sift_pg_scope_am_owner, sift_pg_scope_am_ref, sift_pg_scope_am_ref_header,
+    CGenMap, CSecInput, CSiftExtent, gate_scope, sift_pg_base_readiness_eval,
+    sift_pg_bridge_coverage, sift_pg_bulk_run_eligible, sift_pg_fsm_note_orphans,
+    sift_pg_fsm_release, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_hold_interrupts,
+    sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end, sift_pg_index_ready_ok,
+    sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_meta_map,
+    sift_pg_part_write_scope, sift_pg_plan_cache_get, sift_pg_plan_cache_get_plan,
+    sift_pg_readiness_env, sift_pg_scope_am_owner, sift_pg_scope_am_ref,
+    sift_pg_scope_am_ref_header,
 };
 use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
@@ -273,7 +274,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
                 }
             }
         }
-        crate::try_status!(sift_pg_f2_gate(1, err));
+        crate::try_status!(gate_scope(err));
         crate::try_status!(sift_pg_manifest_commit_scopes(
             rel,
             refs,
@@ -356,7 +357,7 @@ unsafe fn commit_scopes_cas_inner(
         sift_pg_base::try_status!(st);
         if matched {
             *applied = true;
-            crate::try_status!(sift_pg_f2_gate(1, err));
+            crate::try_status!(gate_scope(err));
             crate::try_status!(sift_pg_manifest_commit_scopes(
                 rel,
                 refs,

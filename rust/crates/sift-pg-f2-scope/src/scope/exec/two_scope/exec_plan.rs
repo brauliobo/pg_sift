@@ -16,10 +16,11 @@ use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMetaC};
 use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL};
 use crate::f2::scope::exec::run::core::{dim_set_init_preds, int_key_of, switch_cx};
 use crate::f2::scope::exec::run::pg::{
-    PV_TWO_LEVEL, f2s_pg_phase_visit, f2s_pg_two_op, init_and_eval_expr, list_len, list_nth,
-    pg_mcxt_create, pg_mcxt_delete, plan_arm_att_typid, rel_close, rel_open, scope_close,
-    scope_dict_find, scope_l2_find, scope_need, scope_open_storage, scope_view, two_base_type_ex,
-    two_cfg_meta_op, two_const_unpack, two_store_of,
+    PV_TWO_LEVEL, element_leaf_supported, f2s_pg_phase_visit, init_and_eval_expr, list_len,
+    list_nth, load_scope_config, pair_layout_supported, pg_mcxt_create, pg_mcxt_delete,
+    plan_arm_att_typid, rel_close, rel_open, scope_close, scope_dict_find, scope_l2_find,
+    scope_need, scope_open_storage, scope_readiness, scope_view, storage_read_step,
+    two_base_type_ex, two_cfg_meta_op, two_const_unpack, two_store_of,
 };
 use crate::f2::scope::exec::run::time_member::key_months;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
@@ -88,17 +89,13 @@ unsafe fn eligible_impl(
                     return Ok(false);
                 }
                 let mut cfg: CSiftF2ScopeCfg = core::mem::zeroed();
-                crate::check_status(f2s_pg_two_op(
-                    2,
+                crate::check_status(load_scope_config(
                     index.cast(),
                     summary.cast(),
                     store_p,
                     (&raw mut cfg).cast(),
                     route.ord,
                     0,
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
                     ptr::null_mut(),
                     err,
                 ))?;
@@ -108,17 +105,13 @@ unsafe fn eligible_impl(
                     if crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0, c as i32) {
                         let lf = ext.elem.col_leaf[c];
                         if lf >= 0 {
-                            crate::check_status(f2s_pg_two_op(
-                                4,
+                            crate::check_status(element_leaf_supported(
                                 store_p,
                                 ptr::null_mut(),
                                 ptr::null_mut(),
                                 ptr::null_mut(),
                                 lf,
                                 0,
-                                0,
-                                ptr::null_mut(),
-                                ptr::null_mut(),
                                 &mut ew_ok,
                                 err,
                             ))?;
@@ -127,17 +120,13 @@ unsafe fn eligible_impl(
                     }
                 }
                 let mut lp_ok = false;
-                crate::check_status(f2s_pg_two_op(
-                    3,
+                crate::check_status(pair_layout_supported(
                     store_p,
                     (&raw mut cfg).cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
                     0,
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
                     &mut lp_ok,
                     err,
                 ))?;
@@ -208,18 +197,14 @@ unsafe fn level_impl(
             return Ok(false);
         }
         let mut ready = 0i64;
-        let st = f2s_pg_two_op(
-            1,
+        let st = scope_readiness(
             index.cast(),
             snap.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             0,
             0,
-            0,
-            ptr::null_mut(),
             &mut ready,
-            ptr::null_mut(),
             err,
         );
         if st != SiftStatus::Ok || ready != SIFT_SCOPE_READY as i64 {
@@ -263,34 +248,24 @@ unsafe fn level_impl(
             };
             let mut cfg: CSiftF2ScopeCfg = core::mem::zeroed();
             let mut list_copy: CSiftScopeListMeasures = core::mem::zeroed();
-            crate::check_status(f2s_pg_two_op(
-                13,
+            crate::check_status(storage_read_step(
                 summary.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                ptr::null_mut(),
                 0,
                 0,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
                 ptr::null_mut(),
                 err,
             ))?;
             let open_meta_res = (|| -> Result<bool, SiftStatus> {
                 let mut meta: SiftScopeMetaC = core::mem::zeroed();
                 let mut opened = false;
-                crate::check_status(f2s_pg_two_op(
-                    13,
+                crate::check_status(storage_read_step(
                     (&raw mut storage).cast(),
                     (&raw mut meta).cast(),
                     ptr::null_mut(),
-                    ptr::null_mut(),
                     1,
                     ord,
-                    0,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
                     &mut opened,
                     err,
                 ))?;
@@ -298,17 +273,13 @@ unsafe fn level_impl(
                     return Ok(false);
                 }
                 let step = (|| -> Result<bool, SiftStatus> {
-                    crate::check_status(f2s_pg_two_op(
-                        2,
+                    crate::check_status(load_scope_config(
                         index.cast(),
                         summary.cast(),
                         store_p,
                         (&raw mut cfg).cast(),
                         ord,
                         0,
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
                         ptr::null_mut(),
                         err,
                     ))?;

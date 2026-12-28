@@ -1,26 +1,29 @@
 use super::*;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::read;
-use crate::plan::host::inlines::read_fields;
+use crate::plan::host::inlines;
 use crate::plan::host::{invoke, operations, pg};
-pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+use core::ffi::c_void;
+pub fn scan_shapes(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
-    let [p0, _, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
+    let [p0, _, p2, p3] = [a.p[0], a.p[1], a.p[2], a.p[3]];
     match sub {
         2 => {
             match a.i[0] {
                 0 => {
                     let ps = a.p[0];
                     let pl = if !ps.is_null() {
-                        fd_get(ps, FD_PLANSTATE_PLAN)
+                        fd_ptr(ps, FD_PLANSTATE_PLAN)
                     } else {
-                        0
+                        core::ptr::null_mut::<c_void>()
                     };
                     let kind: u64 = if ps.is_null()
                         || fd_get(ps, FD_PLANSTATE_INITPLAN) != 0
-                        || fd_get(ps, FD_PLANSTATE_SUBPLAN) != 0
-                        || fd_get(u2p(pl), FD_PLAN_INITPLAN) != 0
+                        || !fd_ptr(ps, FD_PLANSTATE_SUBPLAN).is_null()
+                        || fd_get(pl, FD_PLAN_INITPLAN) != 0
                     {
                         0
                     } else {
@@ -37,7 +40,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         return Ok(true);
                     }
                     let heap = field_pointer(ps, FD_SCANSTATE_SS_CURRENTRELATION);
-                    let scanrelid = fd_get(u2p(pl), FD_SCAN_SCANRELID);
+                    let scanrelid = fd_get(pl, FD_SCAN_SCANRELID);
                     let es = field_pointer(ps, FD_PLANSTATE_STATE);
                     let rte = if !heap.is_null() {
                         let rtbl = field_pointer(es, FD_ESTATE_ES_RANGE_TABLE);
@@ -48,13 +51,12 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let vo = if !rte.is_null()
                         && fd_get(rte.cast(), FD_RANGETBLENTRY_PERMINFOINDEX) > 0
                     {
-                        let perms = fd_get(es, FD_ESTATE_ES_RTEPERMINFOS);
-                        let pi = u2p(invoke::call!(
-                            getRTEPermissionInfo,
-                            ptr_ptr_ptr,
+                        let perms = fd_ptr(es, FD_ESTATE_ES_RTEPERMINFOS);
+                        let pi = invoke::ptr_ptr_ptr(
+                            getRTEPermissionInfo as *mut c_void,
                             perms,
-                            p2u(rte)
-                        )?);
+                            rte.cast(),
+                        )?;
                         fd_get(pi, FD_RTEPERMISSIONINFO_CHECKASUSER)
                     } else {
                         0
@@ -65,27 +67,32 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         0
                     };
                     let bad = heap.is_null()
-                        || read::rte_kind(rte as u64) != 0
+                        || read::rte_kind(rte) != 0
                         || fd_get(rte.cast(), FD_RANGETBLENTRY_SECURITY_BARRIER) != 0
-                        || fd_get(rte.cast(), FD_RANGETBLENTRY_SECURITYQUALS) != 0
-                        || invoke::call!(check_enable_rls, int_u32_u32_bool, relid, vo, 1)? == 2
+                        || !fd_ptr(rte.cast(), FD_RANGETBLENTRY_SECURITYQUALS).is_null()
+                        || invoke::int_u32_u32_bool(check_enable_rls as *mut c_void, relid, vo, 1)?
+                            == 2
                         || (vo != 0
-                            && invoke::call!(check_enable_rls, int_u32_u32_bool, relid, 0, 1)?
-                                == 2);
+                            && invoke::int_u32_u32_bool(
+                                check_enable_rls as *mut c_void,
+                                relid,
+                                0,
+                                1,
+                            )? == 2);
                     if bad {
                         a.u[0] = 0;
                     } else {
                         let td = field_pointer(heap, FD_RELATIONDATA_RD_ATT);
-                        let tl = field_pointer(u2p(pl), FD_PLAN_TARGETLIST);
+                        let tl = field_pointer(pl, FD_PLAN_TARGETLIST);
                         *a = SiftApArgs::default()
                             .ptrs((heap, td, tl))
                             .with_u(&[kind | (scanrelid << 8) | (((-7i32) as u32 as u64) << 32)]);
                     }
                 }
                 1 => {
-                    if p0 == 0
+                    if p0.is_null()
                         || fd_get(a.p[0], FD_PLANSTATE_INITPLAN) != 0
-                        || fd_get(a.p[0], FD_PLANSTATE_SUBPLAN) != 0
+                        || !fd_ptr(a.p[0], FD_PLANSTATE_SUBPLAN).is_null()
                     {
                         a.u[0] = 0;
                     } else {
@@ -114,39 +121,32 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 2 => {
                     let ix = a.p[0];
-                    read_fields!(
-                        ix,
-                        rrel = FD_RELATIONDATA_RD_REL,
-                        rix = FD_RELATIONDATA_RD_INDEX,
-                        iopt = FD_RELATIONDATA_RD_INDOPTION,
-                        icoll = FD_RELATIONDATA_RD_INDCOLLATION,
-                        opf = FD_RELATIONDATA_RD_OPFAMILY
-                    );
-                    let [am, tups] = fd_batch(
-                        u2p(rrel),
-                        [FD_FORMDATA_PG_CLASS_RELAM, FD_FORMDATA_PG_CLASS_RELTUPLES],
-                    );
-                    read_fields!(
-                        u2p(rix),
-                        nka = FD_FORMDATA_PG_INDEX_INDNKEYATTS,
-                        val = FD_FORMDATA_PG_INDEX_INDISVALID,
-                        rdy = FD_FORMDATA_PG_INDEX_INDISREADY
-                    );
+                    let rrel = fd_ptr(ix, FD_RELATIONDATA_RD_REL);
+                    let rix = fd_ptr(ix, FD_RELATIONDATA_RD_INDEX);
+                    let iopt = fd_ptr(ix, FD_RELATIONDATA_RD_INDOPTION);
+                    let icoll = fd_ptr(ix, FD_RELATIONDATA_RD_INDCOLLATION);
+                    let opf = fd_ptr(ix, FD_RELATIONDATA_RD_OPFAMILY);
+                    let am = fd_get(rrel, FD_FORMDATA_PG_CLASS_RELAM);
+                    let tups = fd_get(rrel, FD_FORMDATA_PG_CLASS_RELTUPLES);
+                    let nka = fd_get(rix, FD_FORMDATA_PG_INDEX_INDNKEYATTS);
+                    let val = fd_get(rix, FD_FORMDATA_PG_INDEX_INDISVALID);
+                    let rdy = fd_get(rix, FD_FORMDATA_PG_INDEX_INDISREADY);
                     let mut r1 = SiftApArgs::default();
                     r1.u[0] = 1;
                     r1.p[0] = ix;
                     r1.i[0] = 1;
                     operations::pg_scope_catalog(&mut r1)?;
-                    let ex = invoke::call!(RelationGetIndexExpressions, ptr_ptr, p0)?;
-                    let pr = invoke::call!(RelationGetIndexPredicate, ptr_ptr, p0)?;
-                    let nblk = invoke::call!(RelationGetNumberOfBlocksInFork, u32_ptr_int, p0, 0)?;
+                    let ex = invoke::ptr_ptr(RelationGetIndexExpressions as *mut c_void, p0)?;
+                    let pr = invoke::ptr_ptr(RelationGetIndexPredicate as *mut c_void, p0)?;
+                    let nblk =
+                        invoke::u32_ptr_int(RelationGetNumberOfBlocksInFork as *mut c_void, p0, 0)?;
                     *a = SiftApArgs::default()
-                        .ptrs((r1.p[0], u2p(iopt), u2p(icoll), u2p(opf), u2p(ex)))
+                        .ptrs((r1.p[0], iopt, icoll, opf, ex))
                         .with_u(&[
                             (nka as u32 as u64)
                                 | (u64::from(am == 403 && val != 0 && rdy != 0) << 32),
                             nblk,
-                            u64::from(val != 0 && pr == 0),
+                            u64::from(val != 0 && pr.is_null()),
                         ])
                         .with_d(&[f64::from(f32::from_bits(tups as u32))]);
                 }
@@ -182,16 +182,22 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 _ => {
                     let fs = a.p[0];
                     let (f_ix, ops) = if !fs.is_null() {
-                        let [i, o] = fd_batch(fs, [FD_SIFTAGGSCANSRC_INDEX, FD_SIFTAGGSCANSRC_OPS]);
+                        let i = fd_ptr(fs, FD_SIFTAGGSCANSRC_INDEX);
+                        let o = fd_ptr(fs, FD_SIFTAGGSCANSRC_OPS);
                         (i, o)
                     } else {
-                        (0, 0)
+                        (
+                            core::ptr::null_mut::<c_void>(),
+                            core::ptr::null_mut::<c_void>(),
+                        )
                     };
-                    let sc = fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE);
-                    let pm = fd_get(u2p(sc), FD_SIFTSCOPEOPS_PROBE_MEMBERS);
-                    let sm = if f_ix != 0 && pm != 0 && invoke::call!(ActiveSnapshotSet, bool)? != 0
+                    let sc = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
+                    let pm = fd_ptr(sc, FD_SIFTSCOPEOPS_PROBE_MEMBERS);
+                    let sm = if !f_ix.is_null()
+                        && !pm.is_null()
+                        && invoke::bool(ActiveSnapshotSet as *mut c_void)? != 0
                     {
-                        u2p(invoke::call!(try_index_open, ptr_u32_u32, a.u[1], 1)?)
+                        invoke::ptr_u32_u32(try_index_open as *mut c_void, a.u[1], 1)?
                     } else {
                         ptr::null_mut()
                     };
@@ -201,25 +207,26 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     }
                     let mut kbuf = [0i64; 64];
                     let mut skeys: *mut i64 = ptr::null_mut();
-                    let [cty, cv] = fd_batch(a.p[1], [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
-                    let nk = invoke::call!(
-                        sift_agg_route_keys,
-                        int_u32_u64_ptr_int_ptr,
+                    let base = a.p[1];
+                    let cty = fd_get(base, FD_CONST_CONSTTYPE);
+                    let cv = fd_get(base, FD_CONST_CONSTVALUE);
+                    let nk = invoke::int_u32_u64_ptr_int_ptr(
+                        sift_agg_route_keys as *mut c_void,
                         cty,
                         cv,
-                        p2u(kbuf.as_mut_ptr()),
+                        kbuf.as_mut_ptr().cast(),
                         64,
-                        p2u(&raw mut skeys)
+                        (&raw mut skeys).cast(),
                     )? as i64;
                     let ok = if nk > 0 {
-                        let snap = invoke::call!(GetActiveSnapshot, ptr)?;
+                        let snap = invoke::ptr(GetActiveSnapshot as *mut c_void)?;
                         invoke::bool_ptr_ptr_int_ptr_ptr_int_ptr_int_ptr(
-                            u2p(pm),
+                            pm,
                             f_ix,
-                            p2u(sm),
+                            sm,
                             a.i[1] as u64,
                             snap,
-                            p2u(skeys),
+                            skeys.cast(),
                             nk as u64,
                             p2,
                             a.u[2],
@@ -229,9 +236,9 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         false
                     };
                     if ok {
-                        crate::plan::host::inlines::pgstat_count_index_scan(sm)?;
+                        inlines::pgstat_count_index_scan(sm)?;
                     }
-                    invoke::call!(index_close, void_ptr_u32, p2u(sm), 0)?;
+                    invoke::void_ptr_u32(index_close as *mut c_void, sm, 0)?;
                     if !skeys.is_null() && skeys != kbuf.as_mut_ptr() {
                         let _ = pg::free(skeys.cast())?;
                     }

@@ -1,3 +1,8 @@
+use super::api::{
+    CFuseCtx, fuse_arm, fuse_children, fuse_compatible, fuse_derived, fuse_exact, fuse_item,
+    fuse_ordering, fuse_params, fuse_paths, fuse_raises, fuse_root, fuse_subplan,
+    fuse_unconditional,
+};
 use crate::guard::opt_slice;
 use crate::plan::abi::join::visit_spec_base_cols;
 use core::ffi::{CStr, c_int, c_void};
@@ -7,8 +12,7 @@ use sift_ht::fuse_safety::{
     FS_AGG_AVG, FS_AGG_AVG_DISTINCT, FS_AGG_STDDEV_POP, FS_AGG_SUM, FS_AGG_SUM_DISTINCT,
     FS_AGG_VAR_SAMP, FS_OID_FLOAT4, FS_OID_FLOAT8, FS_SDB_OK, FS_SVD_ARITH, FS_SVD_NUM_EXPR,
     FS_SVD_PG_EXPR, FuseAggIr, FuseColIr, FuseElemIr, FuseSafetyHost, FuseSourceBoundsOut,
-    FuseSpecSummary, fuse_cursor_exec_check, fuse_run_arm_ok, fuse_run_const_params,
-    fuse_run_plan_paths, fuse_run_probe_spec_may_raise, fuse_run_spec_may_raise,
+    FuseSpecSummary,
 };
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -31,7 +35,7 @@ impl Default for CFuseIo {
         }
     }
 }
-pub type CFuseCb = unsafe fn(c_int, *const c_void, *mut CFuseIo, *mut SiftErrBuf) -> SiftStatus;
+type FuseStep = unsafe fn(*const CFuseCtx, &mut CFuseIo, *mut SiftErrBuf) -> SiftStatus;
 #[inline]
 fn col_from_c(c: &CSiftAggCol) -> FuseColIr {
     FuseColIr {
@@ -86,17 +90,22 @@ const fn agg_from_c(a: &CSiftAggCall) -> FuseAggIr {
         kind: a.kind,
     }
 }
-struct PgFuseHost {
-    cb: CFuseCb,
-    ctx: *const c_void,
+pub(super) struct PgFuseHost<'a> {
+    ctx: &'a CFuseCtx,
     spec: *const CSiftAggSpec,
-    root: *const HostPlannerInfo,
-    fact_spec: *const CSiftAggSpec,
+    pub(super) fact_spec: *const CSiftAggSpec,
 }
-impl PgFuseHost {
-    fn call(&self, op: c_int, io: &mut CFuseIo) -> Result<(), SiftError> {
+impl<'a> PgFuseHost<'a> {
+    pub(super) fn new(ctx: &'a CFuseCtx) -> Self {
+        Self {
+            ctx,
+            spec: ctx.spec,
+            fact_spec: core::ptr::null(),
+        }
+    }
+    pub(super) fn call(&self, step: FuseStep, io: &mut CFuseIo) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { (self.cb)(op, self.ctx, io, &mut eb) };
+        let st = unsafe { step(self.ctx, io, &mut eb) };
         if st == SiftStatus::Ok {
             Ok(())
         } else {
@@ -116,10 +125,10 @@ impl PgFuseHost {
         io.i[0] = i64::from(kind);
         io.p[0] = root.cast();
         io.p[1] = node;
-        self.call(0, &mut io)?;
+        self.call(fuse_raises, &mut io)?;
         Ok(io.b[0])
     }
-    fn plan_ok(&self, root: *const HostPlannerInfo) -> Result<(bool, bool), SiftError> {
+    pub(super) fn plan_ok(&self, root: *const HostPlannerInfo) -> Result<(bool, bool), SiftError> {
         let s = unsafe { &*self.spec };
         let mut date_raises = false;
         if s.affine
@@ -146,7 +155,7 @@ impl PgFuseHost {
             io.i[0] = 6;
             io.p[0] = root.cast();
             io.p[1] = s.pgexpr;
-            self.call(0, &mut io)?;
+            self.call(fuse_raises, &mut io)?;
             if io.b[0] {
                 return Ok((false, date_raises));
             }
@@ -160,7 +169,7 @@ impl PgFuseHost {
             io.p[0] = root.cast();
             io.p[1] = gen_list;
             io.b[0] = use_written;
-            self.call(0, &mut io)?;
+            self.call(fuse_raises, &mut io)?;
             if io.b[0] {
                 return Ok((false, date_raises));
             }
@@ -196,7 +205,7 @@ impl PgFuseHost {
         }
         Ok((true, date_raises))
     }
-    fn group_order_raises(&self) -> Result<bool, SiftError> {
+    pub(super) fn group_order_raises(&self) -> Result<bool, SiftError> {
         let s = unsafe { &*self.spec };
         if s.nord <= 0 {
             return Ok(false);
@@ -217,7 +226,7 @@ impl PgFuseHost {
             io.p[0] = s.ord_expr;
             io.u[0] = s.ord[i].sortop;
             io.u[1] = key_typid;
-            self.call(1, &mut io)?;
+            self.call(fuse_ordering, &mut io)?;
             if !fuse_sort_op_safe(io.u[0], io.u[1], io.u[2], io.b[0]) {
                 return Ok(true);
             }
@@ -225,7 +234,7 @@ impl PgFuseHost {
         Ok(false)
     }
 }
-impl FuseSafetyHost for PgFuseHost {
+impl FuseSafetyHost for PgFuseHost<'_> {
     fn spec_summary(&mut self, check_arm: bool) -> Result<FuseSpecSummary, SiftError> {
         let s = unsafe { &*self.spec };
         let (plan_ok, plan_dr) = if check_arm {
@@ -251,7 +260,7 @@ impl FuseSafetyHost for PgFuseHost {
         let mut io = CFuseIo::default();
         io.b[0] = check_arm;
         io.b[1] = has_ext;
-        self.call(2, &mut io)?;
+        self.call(fuse_arm, &mut io)?;
         let arm_early_bad = check_arm
             && (s.may_raise
                 || io.b[1]
@@ -324,7 +333,7 @@ impl FuseSafetyHost for PgFuseHost {
                     io.i[0] = k as i64;
                     io.p[0] = pg_cols.as_mut_ptr().cast::<c_void>();
                     io.i[1] = 32;
-                    self.call(3, &mut io)?;
+                    self.call(fuse_derived, &mut io)?;
                     for c in &pg_cols[..io.i[0].clamp(0, 32) as usize] {
                         out.push(col_from_c(c));
                     }
@@ -382,7 +391,7 @@ impl FuseSafetyHost for PgFuseHost {
             b: [has_unnest, false, false, false],
             ..CFuseIo::default()
         };
-        self.call(4, &mut io)?;
+        self.call(fuse_paths, &mut io)?;
         Ok(FuseSourceBoundsOut {
             plan_not_cheap: io.b[0],
             has_f8_hook: io.b[1],
@@ -398,7 +407,7 @@ impl FuseSafetyHost for PgFuseHost {
         let mut io = CFuseIo::default();
         io.u[0] = u32::from(raise_mask);
         io.b[0] = check_siblings;
-        self.call(5, &mut io)?;
+        self.call(fuse_unconditional, &mut io)?;
         Ok(io.b[0])
     }
     fn probe_recordset_pair(&mut self) -> Result<Option<(FuseElemIr, FuseElemIr)>, SiftError> {
@@ -421,7 +430,7 @@ impl FuseSafetyHost for PgFuseHost {
                 }
             }
             let mut io = CFuseIo::default();
-            self.call(6, &mut io)?;
+            self.call(fuse_compatible, &mut io)?;
             Ok(io.b[0].then(|| (elem_from_c(&x.elem), elem_from_c(&o.elem))))
         }
     }
@@ -429,7 +438,7 @@ impl FuseSafetyHost for PgFuseHost {
         let mut io = CFuseIo::default();
         io.p[0] = leaves.as_ptr().cast::<c_void>();
         io.i[0] = leaves.len() as i64;
-        self.call(7, &mut io)?;
+        self.call(fuse_exact, &mut io)?;
         Ok(io.b[0])
     }
     fn const_param_sets(&mut self) -> Result<(Vec<u32>, Vec<Vec<u32>>, Vec<Vec<u32>>), SiftError> {
@@ -437,7 +446,7 @@ impl FuseSafetyHost for PgFuseHost {
         let mut init_ext = Vec::new();
         let mut init_set = Vec::new();
         let mut io = CFuseIo::default();
-        self.call(8, &mut io)?;
+        self.call(fuse_root, &mut io)?;
         let root_plan = io.p[0];
         let mut buf = [0u32; 64];
         let mut read_bms = |bms_ptr: *const c_void, is_list: bool| -> Result<Vec<u32>, SiftError> {
@@ -453,7 +462,7 @@ impl FuseSafetyHost for PgFuseHost {
                 bio.i[0] = off;
                 bio.i[1] = 64;
                 bio.b[0] = is_list;
-                self.call(10, &mut bio)?;
+                self.call(fuse_params, &mut bio)?;
                 let got = bio.i[0].clamp(0, 64) as usize;
                 out.extend_from_slice(&buf[..got]);
                 if !bio.b[0] {
@@ -471,7 +480,7 @@ impl FuseSafetyHost for PgFuseHost {
             }
             let mut pio = CFuseIo::default();
             pio.p[0] = p;
-            self.call(9, &mut pio)?;
+            self.call(fuse_children, &mut pio)?;
             let n_inits = pio.i[0].max(0) as usize;
             let n_kids = pio.i[1].max(0) as usize;
             let inits_list = pio.p[3];
@@ -486,8 +495,7 @@ impl FuseSafetyHost for PgFuseHost {
                 let mut kio = CFuseIo::default();
                 kio.p[0] = kids_list;
                 kio.i[0] = ki as i64;
-                kio.b[0] = false;
-                self.call(11, &mut kio)?;
+                self.call(fuse_item, &mut kio)?;
                 if !kio.p[0].is_null() {
                     stack.push(kio.p[0]);
                 }
@@ -496,8 +504,7 @@ impl FuseSafetyHost for PgFuseHost {
                 let mut iio = CFuseIo::default();
                 iio.p[0] = inits_list;
                 iio.i[0] = ii as i64;
-                iio.b[0] = true;
-                self.call(11, &mut iio)?;
+                self.call(fuse_subplan, &mut iio)?;
                 if iio.b[0] {
                     init_ext.push(read_bms(iio.p[0], false)?);
                     init_set.push(read_bms(iio.p[1], true)?);
@@ -505,104 +512,5 @@ impl FuseSafetyHost for PgFuseHost {
             }
         }
         Ok((arm_ext, init_ext, init_set))
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_fuse_run(
-    mode: u8,
-    arg0: u32,
-    arg1: c_int,
-    b0: bool,
-    b1: bool,
-    spec: *const CSiftAggSpec,
-    root: *const HostPlannerInfo,
-    fact_spec: *const CSiftAggSpec,
-    cb: Option<CFuseCb>,
-    ctx: *const c_void,
-    bool_out: *mut bool,
-    bool2_out: *mut bool,
-    u8_out: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if mode == 5 {
-            let ans = fuse_cursor_exec_check(
-                (arg0 & 1) != 0,
-                (arg0 & 2) != 0,
-                (arg0 & 4) != 0,
-                (arg0 & 8) != 0,
-                (arg0 & 16) != 0,
-                (arg0 & 32) != 0,
-                (arg0 & 64) != 0,
-            );
-            if let Some(o) = bool_out.as_mut() {
-                *o = ans;
-            }
-            return Ok(());
-        }
-        let Some(cb_fn) = cb else {
-            return Err(SiftError::invariant("null fuse host cb"));
-        };
-        let mut host = PgFuseHost {
-            cb: cb_fn,
-            ctx,
-            spec,
-            root,
-            fact_spec,
-        };
-        match mode {
-            0 => {
-                let (raises, skip_kids) = fuse_run_spec_may_raise(&mut host, arg0 as u8, b0)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = raises;
-                }
-                if let Some(o) = bool2_out.as_mut() {
-                    *o = skip_kids;
-                }
-            }
-            1 => {
-                let raises = fuse_run_probe_spec_may_raise(&mut host, b0)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = raises;
-                }
-            }
-            2 => {
-                let flags = fuse_run_plan_paths(&mut host)?;
-                if let Some(o) = u8_out.as_mut() {
-                    *o = flags;
-                }
-            }
-            3 => {
-                let (ok, mask) = fuse_run_arm_ok(&mut host, arg1)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = ok;
-                }
-                if let Some(o) = u8_out.as_mut() {
-                    *o = mask;
-                }
-            }
-            4 => {
-                let ok = fuse_run_const_params(&mut host, b0, b1)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = ok;
-                }
-            }
-            6 => {
-                let (ok, dr) = host.plan_ok(host.root)?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = ok;
-                }
-                if let Some(o) = bool2_out.as_mut() {
-                    *o = dr;
-                }
-            }
-            7 => {
-                let raises = host.group_order_raises()?;
-                if let Some(o) = bool_out.as_mut() {
-                    *o = raises;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
     }
 }

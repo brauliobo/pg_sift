@@ -7,9 +7,10 @@ use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::core::date_utc_bucket_safe;
 use crate::scope::exec::run::pg::{
-    f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_entity_months_vec, scope_l2_find,
-    scope_need, scope_overlay_classify_checked, scope_view, scube_add_row_checked, scube_copy,
-    scube_dset_ids, scube_free, scube_init, scube_merge, scube_take_out, smonth_add_row,
+    EntityOp, f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_entity_months_vec,
+    scope_l2_find, scope_need, scope_overlay_classify_checked, scope_view, scube_add_row_checked,
+    scube_copy, scube_dset_ids, scube_free, scube_init, scube_merge, scube_take_out,
+    smonth_add_row,
 };
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_char;
@@ -258,7 +259,7 @@ where
         if !sv.added.is_null() {
             crate::check_status(f2s_pg_entity_op(
                 sc,
-                6,
+                EntityOp::DeltaRuns,
                 key,
                 0,
                 ScopeSpanC::ALL,
@@ -382,7 +383,7 @@ where
                 let mut dirty = false;
                 crate::check_status(f2s_pg_entity_op(
                     sc,
-                    3,
+                    EntityOp::PartitionDirty,
                     part_gen as i64,
                     0,
                     ScopeSpanC::ALL,
@@ -399,7 +400,7 @@ where
                 let (mut nr, mut dc) = (0u32, 0u32);
                 crate::check_status(f2s_pg_entity_op(
                     sc,
-                    4,
+                    EntityOp::DeletedMembers,
                     0,
                     rf.global_granule_idx,
                     ScopeSpanC::ALL,
@@ -422,7 +423,7 @@ where
                 let mut dmap: *const SiftScopeDictMapC = ptr::null();
                 crate::check_status(f2s_pg_entity_op(
                     sc,
-                    5,
+                    EntityOp::DeltaRows,
                     0,
                     rf.global_granule_idx,
                     ScopeSpanC::ALL,
@@ -703,7 +704,7 @@ pub unsafe fn read_ent_cube(
             scube_init(&mut gone, (*ec).shape, err)?;
             let st = f2s_pg_entity_op(
                 sc,
-                7,
+                EntityOp::MemberCube,
                 id,
                 0,
                 span,
@@ -748,7 +749,7 @@ pub unsafe fn read_ent_cube(
         if !sv.added.is_null() {
             crate::check_status(f2s_pg_entity_op(
                 sc,
-                7,
+                EntityOp::MemberCube,
                 id,
                 1,
                 span,

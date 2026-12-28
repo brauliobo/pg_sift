@@ -1,6 +1,7 @@
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, fast, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, mcxt_cur, mcxt_switch, p_u64,
-    pg_op, plan_op, pwt_pg_entry, u64_p,
+    c_try, fast_clear, fast_item, fast_length, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small,
+    mcxt_cur, mcxt_switch, p_u64, pg_op, plan_op, pwt_pg_entry, u64_p,
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll,
@@ -58,7 +59,14 @@ pub(super) fn granule_rows() -> Result<f64, SiftError> {
 fn plan_field(node: u64, field: u64) -> Result<u64, SiftError> {
     let mut fields = [0; 4];
     unsafe {
-        sift_pg_base::host_result!(sift_ile_state(node, field, 0, 0, 0, fields.as_mut_ptr()))
+        sift_pg_base::host_result!(sift_ile_state(
+            crate::abi::pg_leaves::u64_p(node),
+            field,
+            0,
+            core::ptr::null_mut(),
+            0,
+            fields.as_mut_ptr()
+        ))
     }?;
     Ok(fields[0])
 }
@@ -88,11 +96,15 @@ fn const_fields(c: u64) -> Result<(u32, bool, u64), SiftError> {
 }
 #[inline]
 fn pg_list_len(l: u64) -> i32 {
-    if l == 0 { 0 } else { fast(7, l, 0, 0) as i32 }
+    if l == 0 {
+        0
+    } else {
+        fast_length(u64_p(l)) as i32
+    }
 }
 #[inline]
 fn pg_list_nth(l: u64, idx: i32) -> u64 {
-    fast(8, l, idx as u64, 0)
+    fast_item(u64_p(l), idx as u64)
 }
 /* ---- 1. sift_two_fold_direct_inputs ---- */
 fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftError> {
@@ -321,7 +333,7 @@ pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -
 }
 /* ---- 3. sift_agg_pct_cont_of, sift_agg_pct_disc_of ---- */
 fn pct_frac_ok(a: u64) -> Result<bool, SiftError> {
-    let r = crate::shared::fields::aggregate(a);
+    let r = crate::shared::fields::aggregate(a as *const core::ffi::c_void);
     let dargs = r[0];
     let ord = r[1];
     if pg_list_len(dargs) != 1 || pg_list_len(ord) != 1 {
@@ -349,9 +361,9 @@ unsafe fn agg_pct_of(
         if fnoid != expected_fnoid || !pct_frac_ok(p_u64(a))? {
             return Ok(false);
         }
-        let ord = crate::shared::fields::aggregate(p_u64(a))[1];
+        let ord = crate::shared::fields::aggregate(a)[1];
         let sgc = pg_list_nth(ord, 0);
-        let sortop = crate::shared::fields::sort_group(sgc)[0] as u32;
+        let sortop = crate::shared::fields::sort_group(sgc as *const core::ffi::c_void)[0] as u32;
         let mut is_desc = false;
         if !require_float8 || sortop != PG_FLOAT8_LESS_OP {
             let eqop = c_try(|| get_equality_op_for_ordering_op(sortop, &raw mut is_desc))?;
@@ -614,7 +626,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 }
                 Ok(uniq)
             })();
-            let _ = fast(6, p_u64(h.slot), 0, 0);
+            let _ = fast_clear(opaque(h.slot));
             mcxt_switch(old);
             let _ = c_try(|| MemoryContextReset(h.eval_cx));
             let _ = c_try(|| MemoryContextDelete(tmp_cx));
@@ -650,7 +662,7 @@ pub(super) unsafe fn new_fold(
         let res = (|| -> Result<*mut TwoFold, SiftError> {
             let f = mcxt_alloc0(cx, size_of::<TwoFold>())?.cast::<TwoFold>();
             let sp = &*spec;
-            let ninputs = fast(7, p_u64(inputs), 0, 0) as i32;
+            let ninputs = fast_length(opaque(inputs)) as i32;
             (*f).group = c_try(|| crate::host::sift_agg_group_new(spec, cx, desc))?.cast();
             (*f).econtext = econtext;
             (*f).bcx = c_try(|| sift_mem_allocset_create(cx, c"sift agg two cells".as_ptr()))?;
@@ -659,7 +671,7 @@ pub(super) unsafe fn new_fold(
             (*f).inp = mcxt_alloc0(cx, nin * size_of::<TwoIn>())?.cast::<TwoIn>();
             (*f).vec = mcxt_alloc0(cx, nin * size_of::<SiftVec>())?.cast::<SiftVec>();
             for idx in 0..(ninputs.max(0) as usize) {
-                let e = u64_p::<c_void>(fast(8, p_u64(inputs), idx as u64, 0));
+                let e = u64_p::<c_void>(fast_item(opaque(inputs), idx as u64));
                 let inp = &mut *(*f).inp.add(idx);
                 let typid = c_try(|| getBaseType(exprType(e.cast())))?;
                 let vtype = crate::host::sift_agg_vec_type_of(typid);

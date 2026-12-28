@@ -13,129 +13,153 @@ use core::ptr;
 use sift_abi::pg::INT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn f2s_pg_rel_op(
-    op: i32,
+pub(crate) unsafe fn open_relation(
     oid: u32,
     f0: bool,
     f1: bool,
+    p0: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut a = F2AggLeafArgs::default();
+    a.w[0] = if f1 {
+        if f0 { 3 } else { 4 }
+    } else if f0 {
+        0
+    } else {
+        1
+    };
+    a.w[1] = oid;
+    a.s[0] = 1;
+    let st = unsafe { call_a(A_REL_OPEN_CLOSE, &mut a, err) };
+    if st == SiftStatus::Ok {
+        unsafe { *p0 = a.p[0] };
+    }
+    st
+}
+pub(crate) unsafe fn close_relation(f0: bool, f1: bool, rel: *mut HostRel) -> SiftStatus {
+    let mut a = F2AggLeafArgs::default();
+    if !rel.is_null() {
+        a.w[0] = if f0 { 8 } else { 7 };
+        a.s[0] = i32::from(f1);
+        a.p[0] = rel.cast();
+        unsafe { call_a(A_REL_OPEN_CLOSE, &mut a, ptr::null_mut()) };
+    }
+    SiftStatus::Ok
+}
+pub(crate) unsafe fn relation_identity(
     rel: *mut HostRel,
-    km: *mut c_void,
-    ord: i32,
-    d: Datum,
-    k: i64,
+    d_out: *mut Datum,
+    k_out: *mut i64,
+) -> SiftStatus {
+    let mut a = F2AggLeafArgs::default();
+    a.p[0] = rel.cast();
+    unsafe {
+        call_a(A_REL_META, &mut a, ptr::null_mut());
+        *k_out = i64::from((a.s[1] as u8) != b'i');
+        *d_out = a.w[0] as usize;
+    }
+    SiftStatus::Ok
+}
+pub(crate) unsafe fn relation_store_shape(
+    f0: bool,
+    rel: *mut HostRel,
     p0: *mut *mut c_void,
     p1: *mut *mut c_void,
     p2: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut a = F2AggLeafArgs::default();
+    a.p[0] = rel.cast();
+    a.b[0] = f0;
+    crate::try_status!(unsafe { call_a(A_STORE_META, &mut a, err) });
+    let sc = unsafe { &*a.p[1].cast::<crate::shared::SiftColSchema>() };
+    unsafe {
+        *p0 = sc.cols.cast();
+        *p1 = a.p[2];
+    }
+    if !p2.is_null() {
+        if f0 {
+            unsafe { *p2 = ptr::null_mut() };
+        } else {
+            let mut rm = leaf::primitives::RelationGetDescr::new(rel.cast());
+            unsafe {
+                rm.call(err);
+                *p2 = rm.arg3;
+            }
+        }
+    }
+    SiftStatus::Ok
+}
+pub(crate) unsafe fn encode_scope_key(
+    oid: u32,
+    km: *mut c_void,
+    d: Datum,
+    k_out: *mut i64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut a = leaf::custom_scan::ScopeKeyCode::new(oid, km, d as u64);
+    let st = unsafe { a.call(err) };
+    if st == SiftStatus::Ok {
+        unsafe { *k_out = a.number0 };
+    }
+    st
+}
+pub(crate) unsafe fn decode_scope_key(
+    oid: u32,
+    km: *mut c_void,
+    k: i64,
     d_out: *mut Datum,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut a = leaf::custom_scan::ScopeKeyDatum::new(oid, km, k);
+    let st = unsafe { a.call(err) };
+    if st == SiftStatus::Ok {
+        unsafe { *d_out = a.value0 as usize };
+    }
+    st
+}
+pub(crate) unsafe fn plan_keymap(
+    oid: u32,
+    rel: *mut HostRel,
+    ord: i32,
+    p0: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let mut a = leaf::custom_scan::F2ScopePlanKeymap::new(oid, ord, rel.cast());
+    let st = unsafe { a.call(err) };
+    if st == SiftStatus::Ok {
+        unsafe { *p0 = a.arg0 };
+    }
+    st
+}
+pub(crate) unsafe fn release_relation(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+    let mut a = F2AggLeafArgs::default();
+    a.w[0] = 8;
+    a.p[0] = rel.cast();
+    unsafe { call_a(A_REL_META, &mut a, err) }
+}
+pub(crate) unsafe fn repeatable_read_state(
+    p0: *mut *mut c_void,
     k_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default();
-    match op {
-        1 => {
-            if !rel.is_null() {
-                a.w[0] = if f0 { 8 } else { 7 };
-                a.s[0] = i32::from(f1);
-                a.p[0] = rel.cast();
-                unsafe { call_a(A_REL_OPEN_CLOSE, &mut a, ptr::null_mut()) };
-            }
-            SiftStatus::Ok
-        }
-        2 => {
-            a.p[0] = rel.cast();
-            unsafe {
-                call_a(A_REL_META, &mut a, ptr::null_mut());
-                *k_out = i64::from((a.s[1] as u8) != b'i');
-                *d_out = a.w[0] as usize;
-            }
-            SiftStatus::Ok
-        }
-        0 => {
-            a.w[0] = if f1 {
-                if f0 { 3 } else { 4 }
-            } else if f0 {
-                0
-            } else {
-                1
-            };
-            a.w[1] = oid;
-            a.s[0] = 1;
-            let st = unsafe { call_a(A_REL_OPEN_CLOSE, &mut a, err) };
-            if st == SiftStatus::Ok {
-                unsafe { *p0 = a.p[0] };
-            }
-            st
-        }
-        3 => {
-            a.p[0] = rel.cast();
-            a.b[0] = f0;
-            crate::try_status!(unsafe { call_a(A_STORE_META, &mut a, err) });
-            let sc = unsafe { &*a.p[1].cast::<crate::shared::SiftColSchema>() };
-            unsafe {
-                *p0 = sc.cols.cast();
-                *p1 = a.p[2];
-            }
-            if !p2.is_null() {
-                if f0 {
-                    unsafe { *p2 = ptr::null_mut() };
-                } else {
-                    let mut rm = leaf::primitives::RelationGetDescr::new(rel.cast());
-                    unsafe {
-                        rm.call(err);
-                        *p2 = rm.arg3;
-                    }
-                }
-            }
-            SiftStatus::Ok
-        }
-        4 => {
-            let mut a = leaf::custom_scan::ScopeKeyCode::new(oid, km, d as u64);
-            let st = unsafe { a.call(err) };
-            if st == SiftStatus::Ok {
-                unsafe { *k_out = a.number0 };
-            }
-            st
-        }
-        5 => {
-            let mut a = leaf::custom_scan::ScopeKeyDatum::new(oid, km, k);
-            let st = unsafe { a.call(err) };
-            if st == SiftStatus::Ok {
-                unsafe { *d_out = a.value0 as usize };
-            }
-            st
-        }
-        6 => {
-            let mut a = leaf::custom_scan::F2ScopePlanKeymap::new(oid, ord, rel.cast());
-            let st = unsafe { a.call(err) };
-            if st == SiftStatus::Ok {
-                unsafe { *p0 = a.arg0 };
-            }
-            st
-        }
-        7 => {
-            a.w[0] = 8;
-            a.p[0] = rel.cast();
-            unsafe { call_a(A_REL_META, &mut a, err) }
-        }
-        _ => {
-            let mut env = leaf::primitives::Catalog231::new(1);
-            unsafe { env.call(err) };
-            if !env.flag1 {
-                unsafe { *k_out = 0 };
-                return SiftStatus::Ok;
-            }
-            a.w[0] = 3;
-            a.s[0] = 15;
-            a.p[0] = unsafe { *p0 };
-            let st = unsafe { call_c(201, &mut a, err) };
-            if st == SiftStatus::Ok {
-                unsafe { *k_out = i64::from(a.b[0]) };
-            }
-            st
-        }
+    let mut env = leaf::primitives::Catalog231::new(1);
+    unsafe { env.call(err) };
+    if !env.flag1 {
+        unsafe { *k_out = 0 };
+        return SiftStatus::Ok;
     }
+    a.w[0] = 3;
+    a.s[0] = 15;
+    a.p[0] = unsafe { *p0 };
+    let st = unsafe { call_c(201, &mut a, err) };
+    if st == SiftStatus::Ok {
+        unsafe { *k_out = i64::from(a.b[0]) };
+    }
+    st
 }
+
 #[repr(C)]
 struct F2sVarFind {
     ninputs: c_int,

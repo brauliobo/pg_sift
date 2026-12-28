@@ -4,7 +4,10 @@ use crate::crt::explain_json::{
     sift_explain_pct, sift_rs_r3_explain_format_refusal,
 };
 use crate::crt::host::cache_prog::CSiftPhase;
+use crate::crt::host::leaf::op;
+use crate::crt::host::leaf::q_rt;
 use crate::crt::host::pg;
+use crate::crt::host::pg_syms;
 use crate::crt::host::prog_sql::{explain_resource_inner, resource_identity_inner};
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, sift_par_host_pfree};
 use crate::crt::memcensus_limits::{
@@ -20,12 +23,14 @@ use crate::crt::small::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use core::slice;
 use sift_abi::{HostCallInfo, HostRel, PgExplainState, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 #[inline]
 pub(crate) unsafe fn sift_r3_host_explain_init_buf(buf: *mut CStringInfoData) {
-    unsafe { crate::crt::host::leaf::q_rt::explain_init_buf(buf.cast()) };
+    unsafe { q_rt::explain_init_buf(buf.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_explain_append(
@@ -33,7 +38,7 @@ pub(crate) unsafe fn sift_r3_host_explain_append(
     s: *const c_char,
     len: usize,
 ) {
-    unsafe { crate::crt::host::leaf::q_rt::explain_append(buf.cast(), s.cast(), len as i64) };
+    unsafe { q_rt::explain_append(buf.cast(), s.cast(), len as i64) };
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_explain_is_text(es: *mut PgExplainState) -> bool {
@@ -84,7 +89,7 @@ pub(crate) unsafe fn sift_r3_host_explain_prop_text(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_wait_event_new(name: *const c_char) -> u32 {
-    unsafe { crate::crt::host::leaf::q_rt::wait_event_new(name.cast()) as u32 }
+    unsafe { q_rt::wait_event_new(name.cast()) as u32 }
 }
 pub(crate) unsafe fn sift_r3_host_wait_latch(
     wait_event: u32,
@@ -95,11 +100,11 @@ pub(crate) unsafe fn sift_r3_host_wait_latch(
 }
 #[inline]
 pub(crate) fn sift_r3_host_coll_ctype_is_c(collid: u32) -> bool {
-    unsafe { crate::crt::host::pg::sift_crt_pg_ctype_c(collid) }
+    unsafe { pg::sift_crt_pg_ctype_c(collid) }
 }
 #[inline]
 pub(crate) fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool {
-    unsafe { crate::crt::host::pg::sift_crt_pg_deterministic(collid) }
+    unsafe { pg::sift_crt_pg_deterministic(collid) }
 }
 pub(crate) unsafe fn sift_r3_host_coll_ascii_lower_probe(
     collid: u32,
@@ -118,7 +123,7 @@ pub(crate) fn sift_r3_host_opclass_memo_begin() -> u64 {
 }
 #[inline]
 pub(crate) fn sift_r3_host_opclass_memo_valid(gen_id: u64) -> bool {
-    crate::crt::host::leaf::q_rt::op_memo_valid(gen_id as i64) != 0
+    q_rt::op_memo_valid(gen_id as i64) != 0
 }
 #[inline]
 pub(crate) fn sift_r3_host_opclass_memo_slot() -> usize {
@@ -137,15 +142,11 @@ pub(crate) unsafe fn sift_r3_host_get_default_btree_opclass(
 }
 #[inline]
 pub(crate) fn sift_r3_host_get_opclass_family(opclass: u32) -> u32 {
-    unsafe {
-        (u64::from(crate::crt::host::pg_syms::get_opclass_family(
-            (i64::from(opclass)) as u32,
-        ))) as u32
-    }
+    unsafe { (u64::from(pg_syms::get_opclass_family((i64::from(opclass)) as u32))) as u32 }
 }
 #[inline]
 pub(crate) fn sift_r3_host_census_kb() -> i32 {
-    unsafe { crate::crt::host::pg_syms::sift_r3_census_kb_val }
+    unsafe { pg_syms::sift_r3_census_kb_val }
 }
 #[repr(C)]
 struct CCensusSampleOut {
@@ -174,13 +175,13 @@ pub(crate) unsafe fn sift_r3_host_census_sample(
     };
     let want_db = i64::from(!out_db.is_null());
     unsafe {
-        crate::crt::host::leaf::q_rt::census_sample((&raw mut s).cast(), want_db);
+        q_rt::census_sample((&raw mut s).cast(), want_db);
         *out_hwm_kb = s.hwm;
         *out_top = s.top;
         *out_kept = s.kept;
         *out_cache = s.cache;
         *out_pid = s.pid;
-        sift_pg_base::guard::write_opt(out_db, s.db);
+        guard::write_opt(out_db, s.db);
     }
 }
 pub(crate) unsafe fn sift_r3_host_census_collect_sift_ctxs(
@@ -191,11 +192,7 @@ pub(crate) unsafe fn sift_r3_host_census_collect_sift_ctxs(
 ) {
     let mut nsums: i32 = 0;
     let total = unsafe {
-        crate::crt::host::leaf::q_rt::census_ctxs(
-            sums.cast(),
-            (&raw mut nsums).cast(),
-            i64::from(max_sums),
-        ) as usize
+        q_rt::census_ctxs(sums.cast(), (&raw mut nsums).cast(), i64::from(max_sums)) as usize
     };
     *out_nsums = nsums;
     *out_total = total;
@@ -235,12 +232,7 @@ pub unsafe fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
         let mut st = CSiftIndexStats::default();
         let ok = pg_global::call_out(false, |out, eb| {
             crate::crt::host::return_value(out, |result| {
-                crate::crt::host::leaf::op::explain_index_stats(
-                    (&raw mut st).cast(),
-                    u64::from(indexoid),
-                    result,
-                    eb,
-                )
+                op::explain_index_stats((&raw mut st).cast(), u64::from(indexoid), result, eb)
             })
         });
         if !ok {
@@ -315,7 +307,7 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
         if n == 0 || notes_ptr.is_null() {
             return SiftStatus::Ok;
         }
-        let notes = core::slice::from_raw_parts(notes_ptr, n);
+        let notes = slice::from_raw_parts(notes_ptr, n);
         let is_text = sift_r3_host_explain_is_text(es);
         let st = (|| -> SiftStatus {
             if is_text {
@@ -539,8 +531,9 @@ pub(crate) fn sift_crt_in_follow_refresh() -> bool {
 }
 unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
     unsafe {
-        let lib = ((crate::crt::host::pg_syms::sift_library_build() as usize as u64) as usize
-            as *mut c_void)
+        let lib = pg_syms::sift_library_build()
+            .cast_mut()
+            .cast::<c_void>()
             .cast::<c_char>();
         pg_global::call(|eb| {
             let st = sift_rs_r3_build_guard_check(lib, other, max_len, eb);
@@ -555,23 +548,18 @@ unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
 }
 pub unsafe fn sift_parallel_check_build() {
     if unsafe { pg::sift_crt_pg_parallel_worker() != 0 } {
-        let sess = unsafe { crate::crt::host::pg_syms::sift_r3_session_build_val };
+        let sess = unsafe { pg_syms::sift_r3_session_build_val };
         unsafe { build_check_raise(sess, 0) };
     }
 }
 pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
-    unsafe {
-        crate::crt::host::pg::sift_crt_pg_stamp_worker(
-            bw,
-            crate::crt::host::pg_syms::sift_library_build(),
-        )
-    };
+    unsafe { pg::sift_crt_pg_stamp_worker(bw, pg_syms::sift_library_build()) };
 }
 pub unsafe extern "C" fn sift_bgw_check_build() {
     unsafe {
         build_check_raise(
-            crate::crt::host::pg::sift_crt_pg_worker_build(),
-            crate::crt::host::pg_syms::SIFT_DSM_CODE_ID_BYTES - 1,
+            pg::sift_crt_pg_worker_build(),
+            pg_syms::SIFT_DSM_CODE_ID_BYTES - 1,
         )
     };
 }
@@ -636,11 +624,11 @@ pub(crate) unsafe fn sift_crt_test_limits(
             eff: ptr::null(),
             count: 0,
         };
-        crate::crt::host::leaf::q_rt::limit_info((&raw mut info).cast());
+        q_rt::limit_info((&raw mut info).cast());
         let (rows, defs, eff) = (
-            core::slice::from_raw_parts(info.rows, info.count),
-            core::slice::from_raw_parts(info.defs, info.count),
-            core::slice::from_raw_parts(info.eff, info.count),
+            slice::from_raw_parts(info.rows, info.count),
+            slice::from_raw_parts(info.defs, info.count),
+            slice::from_raw_parts(info.eff, info.count),
         );
         for i in 0..info.count {
             let mut d0 = 0u64;

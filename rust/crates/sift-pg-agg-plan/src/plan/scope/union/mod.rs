@@ -1,15 +1,19 @@
 #[cfg(feature = "host-pg")]
 pub mod exec;
+use crate::guard;
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
+use crate::plan::host::scope::summary;
 use crate::plan::join::lookup_found::CSiftConnKeys;
 use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
 use crate::plan::scope::matching::{key_clause, scope_quals};
 use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg::cat;
+use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_ACCESS_SHARE, bms_is_member, bms_is_subset, cat, copy_obj, cost_snapshot, exec,
-    expr_eq, expr_type_mod_coll, guc_snapshot, lappend, list_free, list_len, list_make1, list_nth,
-    list_nth_oid, p2u, rte_fetch, scope_pg_call, sift_agg_scope_union_path_methods,
+    PG_LOCK_ACCESS_SHARE, bms_is_member, bms_is_subset, copy_obj, cost_snapshot, expr_eq,
+    expr_type_mod_coll, guc_snapshot, lappend, list_free, list_len, list_make1, list_nth,
+    list_nth_oid, rte_fetch, scope_pg_call, sift_agg_scope_union_path_methods,
     sift_agg_scope_union_semi_probe_methods, tag, u2p,
 };
 use crate::plan::scope::union_probe::{
@@ -29,7 +33,6 @@ use sift_scope_plan::union_probe::{
 };
 const OID_OID: u32 = 26;
 use crate::abi::consts::BTREE_AM_OID;
-const ACCESS_METHOD_REL_ID: u64 = 2601;
 const DEPEND_REL_ID: u64 = 2608;
 const OPCLASS_REL_ID: u64 = 2616;
 const OPFAMILY_REL_ID: u64 = 2753;
@@ -92,54 +95,54 @@ fn i64_to_datum(v: i64, typid: u32) -> u64 {
 }
 /* ---- Direct helpers called by `scope_union_probe.rs` ---- */
 pub fn union_open_scope_ix(scope_ix: u32) -> Result<*mut c_void, SiftError> {
-    let ix = cat(3, u64::from(scope_ix), 2, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
-    if ix == 0 {
+    let ix = cat::rel_misc_try_index_open(u64::from(scope_ix))?;
+    if ix.is_null() {
         return Ok(ptr::null_mut());
     }
-    let meta = cat(3, ix, 4, 2, &[])?;
-    if (meta[2] & 1) == 0 {
-        let _ = cat(3, ix, 7, 0, &[PG_LOCK_ACCESS_SHARE])?;
+    let meta = cat::tail::relation_shape(ix)?;
+    if (meta.2 & 1) == 0 {
+        let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
         return Ok(ptr::null_mut());
     }
-    Ok(u2p(ix))
+    Ok(ix)
 }
 pub fn union_find_rev_idx(
     relid: u32,
     lead_attno: i16,
     via_pred: *mut c_void,
 ) -> Result<u32, SiftError> {
-    let rel = cat(3, u64::from(relid), 3, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
-    let idxlist = cat(3, rel, 0, 2, &[])?[0];
+    let rel = cat::relation_open(u64::from(relid))?;
+    let idxlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut best = 0u32;
     for i in 0..list_len(idxlist)? {
         let ixoid = list_nth_oid(idxlist, i)?;
-        let ix = cat(3, u64::from(ixoid), 1, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
-        let meta = cat(3, ix, 4, 2, &[])?;
-        let nkey = ((meta[2] >> 8) & 0xFFFF) as u16;
-        let k0 = if nkey >= 1 && meta[3] != 0 {
-            unsafe { *u2p::<i16>(meta[3]) }
+        let ix = cat::index_open(u64::from(ixoid))?;
+        let meta = cat::tail::relation_shape(ix)?;
+        let nkey = ((meta.2 >> 8) & 0xFFFF) as u16;
+        let k0 = if nkey >= 1 && meta.3 != 0 {
+            unsafe { *u2p::<i16>(meta.3) }
         } else {
             0
         };
-        if meta[0] as u32 == BTREE_AM_OID && (meta[2] & 3) == 3 && nkey >= 1 && k0 == lead_attno {
-            let pred = cat(3, ix, 1, 2, &[])?[0];
-            if pred != 0 && !via_pred.is_null() && expr_eq(pred, p2u(via_pred))? {
+        if meta.0 as u32 == BTREE_AM_OID && (meta.2 & 3) == 3 && nkey >= 1 && k0 == lead_attno {
+            let pred = cat::tail::index_predicate(ix)?;
+            if !pred.is_null() && !via_pred.is_null() && expr_eq(pred, via_pred)? {
                 best = ixoid;
-                let _ = cat(3, ix, 7, 0, &[PG_LOCK_ACCESS_SHARE])?;
+                let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
                 break;
             }
-            if pred == 0 && best == 0 {
+            if pred.is_null() && best == 0 {
                 best = ixoid;
             }
         }
-        let _ = cat(3, ix, 7, 0, &[PG_LOCK_ACCESS_SHARE])?;
+        let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
     }
     list_free(idxlist)?;
-    let _ = cat(3, rel, 8, 0, &[PG_LOCK_ACCESS_SHARE])?;
+    let _ = cat::relation_close(rel)?;
     Ok(best)
 }
 pub fn union_init_qual(pred: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(exec(2, p2u(pred), 0, 0, &[0, 0, 0, 0, 0, 0, 0, 5])?[0]))
+    Ok(crate::plan::scope::pg::exec::init_qual(pred)?)
 }
 pub fn union_probe_pair(
     heap: *mut HostRel,
@@ -155,32 +158,27 @@ pub fn union_probe_pair(
     if idx.is_null() {
         return Ok(false);
     }
-    let meta = cat(3, p2u(idx), 4, 2, &[])?;
-    let nkey = ((meta[2] >> 8) & 0xFFFF) as usize;
-    if meta[3] == 0 {
+    let meta = cat::tail::relation_shape(idx)?;
+    let nkey = ((meta.2 >> 8) & 0xFFFF) as usize;
+    if meta.3 == 0 {
         return Ok(false);
     }
-    let indkeys = unsafe { crate::guard::opt_slice(u2p::<i16>(meta[3]), nkey) };
+    let indkeys = unsafe { guard::opt_slice(u2p::<i16>(meta.3), nkey) };
     let plan = plan_pair_probe(indkeys, a1, v1, t1, a2, v2, t2);
     if !plan.ok {
         return Ok(false);
     }
-    let found = exec(
-        3,
-        p2u(heap),
-        p2u(idx),
-        0,
-        &[
-            2,
-            plan.att0 as u64,
-            u64::from(plan.eq0),
-            i64_to_datum(plan.val0, plan.typ0),
-            plan.att1 as u64,
-            u64::from(plan.eq1),
-            i64_to_datum(plan.val1, plan.typ1),
-            p2u(snap),
-        ],
-    )?[0];
+    let found = crate::plan::scope::pg::exec::exec_ap_scope_exec_2_24(
+        heap.cast(),
+        idx,
+        plan.att0 as u64,
+        u64::from(plan.eq0),
+        i64_to_datum(plan.val0, plan.typ0),
+        plan.att1 as u64,
+        u64::from(plan.eq1),
+        i64_to_datum(plan.val1, plan.typ1),
+        snap.cast(),
+    )?;
     Ok(found != 0)
 }
 pub fn union_probe_twohop(
@@ -195,10 +193,10 @@ pub fn union_probe_twohop(
             return Ok(false);
         }
         let leg = &p.legs[1];
-        let meta = cat(3, p2u(p.via_idx), 4, 2, &[])?;
-        let nkey = ((meta[2] >> 8) & 0xFFFF) as usize;
-        let imem = if meta[3] != 0 {
-            let ik = crate::guard::opt_slice(u2p::<i16>(meta[3]), nkey);
+        let meta = cat::tail::relation_shape(p.via_idx)?;
+        let nkey = ((meta.2 >> 8) & 0xFFFF) as usize;
+        let imem = if meta.3 != 0 {
+            let ik = guard::opt_slice(u2p::<i16>(meta.3), nkey);
             find_index_attno(ik, leg.via_member)
         } else {
             0
@@ -207,42 +205,32 @@ pub fn union_probe_twohop(
         if imem != 1 || eq_fn == 0 || !i64_fits_type(member, p.via_mtype) {
             return Ok(false);
         }
-        let r = exec(
-            3,
-            p2u(p.via_rel),
-            p2u(p.via_idx),
-            0,
-            &[
-                1,
-                imem as u64,
-                u64::from(eq_fn),
-                i64_to_datum(member, p.via_mtype),
-                0,
-                0,
-                0,
-                p2u(snap),
-            ],
+        let r = crate::plan::scope::pg::exec::exec_ap_scope_exec_1_24(
+            p.via_rel,
+            p.via_idx,
+            imem as u64,
+            u64::from(eq_fn),
+            i64_to_datum(member, p.via_mtype),
+            snap.cast(),
         )?;
-        let (sc, slot) = (r[0], r[1]);
+        let (sc, slot) = (r.0, r.1);
         let mut found = false;
-        while exec(3, sc, slot, 0, &[0, 0, 0, 0, 0, 0, 0, 1])?[0] != 0 {
+        while crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(sc, slot, 1)? != 0 {
             if !p.via_pred_state.is_null() && !econtext.is_null() {
-                let ok = exec(
-                    2,
-                    p2u(p.via_pred_state),
-                    p2u(econtext),
-                    0,
-                    &[slot, 0, 0, 0, 0, 0, 0, 7],
-                )?[0];
+                let ok = crate::plan::scope::pg::exec::exec_qual(
+                    p.via_pred_state,
+                    econtext.cast(),
+                    slot,
+                )?;
                 if ok == 0 {
                     continue;
                 }
             }
-            let ga = exec(2, slot, 6, 2, &[leg.via_join as u64])?;
-            if ga[1] != 0 {
+            let ga = crate::plan::scope::pg::exec::slot_attr(slot, leg.via_join as u64)?;
+            if ga.1 != 0 {
                 continue;
             }
-            let Some(via_val) = datum_to_i64(ga[0], p.via_vtype) else {
+            let Some(via_val) = datum_to_i64(ga.0, p.via_vtype) else {
                 continue;
             };
             if union_probe_pair(
@@ -260,65 +248,59 @@ pub fn union_probe_twohop(
                 break;
             }
         }
-        let _ = exec(3, sc, slot, 0, &[0, 0, 0, 0, 0, 0, 0, 2])?;
+        let _ = crate::plan::scope::pg::exec::exec_ap_scope_exec_0_24(sc, slot, 2)?;
         Ok(found)
     }
 }
 pub fn union_match_precheck(
     subq: *const c_void,
 ) -> Result<Option<(u32, bool, u64, u64, u32)>, SiftError> {
-    let _ = cat(3, 0, 101, 4, &[])?;
-    let ci = cat(3, 0, 100, 4, &[])?;
-    let scope_am = ci[0] as u32;
+    let _ = cat::tail::watched_snapshot()?;
+    let ci = cat::tail::catalog_state()?;
+    let scope_am = ci.0 as u32;
     if subq.is_null() || scope_am == 0 {
         return Ok(None);
     }
-    let q0 = scope_pg::query_fields(p2u(subq), 0)?;
-    let so = scope_pg::query_fields(p2u(subq), 1)?[0];
-    if so == 0
-        || tag(so)? != 48
-        || (scope_pg::node_fields(so, 0, 23)?[0] & 1) == 0
+    let q0 = scope_pg::query_shape(subq.cast_mut())?;
+    let so = scope_pg::query_clauses(subq.cast_mut())?.0;
+    if so.is_null()
+        || tag(so as usize as u64)? != 48
+        || (nodes::setoperationstmt_op_fields(so)?[0] & 1) == 0
         || list_len(q0[3])? != 1
     {
         return Ok(None);
     }
-    let memo = cat(5, 0, 3, 2, &[])?;
-    Ok(Some((scope_am, memo[0] != 0, memo[1], ci[2], ci[3] as u32)))
+    let memo = cat::tail::plan_memo_state()?;
+    Ok(Some((scope_am, memo.0 != 0, memo.1, ci.2, ci.3 as u32)))
 }
 fn depend_refs_step(
-    drel: u64,
+    drel: *mut c_void,
     ref_class: u64,
     in_list: u64,
     obj_class: u64,
 ) -> Result<u64, SiftError> {
     let mut out = 0u64;
     for i in 0..list_len(in_list)? {
-        out = cat(
-            3,
+        out = cat::tail::dependent_objects(
             drel,
             ref_class,
-            4,
-            &[u64::from(list_nth_oid(in_list, i)?), obj_class, out],
-        )?[0];
+            u64::from(list_nth_oid(in_list, i)?),
+            obj_class,
+            out,
+        )?;
     }
     Ok(out)
 }
 pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
-    let drel = cat(3, DEPEND_REL_ID, 0, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
-    let opfams = cat(
-        3,
-        drel,
-        ACCESS_METHOD_REL_ID,
-        4,
-        &[u64::from(scope_am), OPFAMILY_REL_ID, 0],
-    )?[0];
+    let drel = cat::table_open(DEPEND_REL_ID)?;
+    let opfams = cat::tail::access_method_dependents(drel, u64::from(scope_am))?;
     let opcls = depend_refs_step(drel, OPFAMILY_REL_ID, opfams, OPCLASS_REL_ID)?;
     let cands = depend_refs_step(drel, OPCLASS_REL_ID, opcls, RELATION_REL_ID)?;
-    let _ = cat(3, drel, 6, 0, &[PG_LOCK_ACCESS_SHARE])?;
+    let _ = cat::table_close(drel, PG_LOCK_ACCESS_SHARE)?;
     let mut verified = Vec::new();
     for i in 0..list_len(cands)? {
         let oid = list_nth_oid(cands, i)?;
-        if cat(3, u64::from(oid), 2, 3, &[])?[0] as u32 == scope_am {
+        if cat::tail::lookup_class(u64::from(oid))? as u32 == scope_am {
             verified.push(oid);
         }
     }
@@ -328,11 +310,11 @@ pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     Ok(verified)
 }
 fn extract_union_key_const(
-    matched: u64,
+    matched: *mut c_void,
     leg: &CSiftScopeLeg,
 ) -> Result<Option<(i64, u32)>, SiftError> {
-    let jt = scope_pg::query_fields(matched, 0)?[2];
-    let quals = scope_quals(scope_pg::node_fields(jt, 0, 13)?[1])?;
+    let jt = scope_pg::query_shape(matched)?[2];
+    let quals = scope_quals(nodes::fromexpr_fromlist_fields(jt)?.1)?;
     let (mut kexpr, mut found) = (0u64, false);
     for i in 0..list_len(quals)? {
         let mut k = 0u64;
@@ -361,17 +343,17 @@ pub fn union_try_match_ix(
     ix_oid: u32,
 ) -> Result<Option<(i32, i64, u32, u32)>, SiftError> {
     unsafe {
-        let ix = cat(3, u64::from(ix_oid), 4, 0, &[PG_LOCK_ACCESS_SHARE])?[0];
-        if ix == 0 {
+        let ix = cat::cat_ap_relation_open(u64::from(ix_oid))?;
+        if ix.is_null() {
             return Ok(None);
         }
-        let meta = cat(3, ix, 4, 2, &[])?;
+        let meta = cat::tail::relation_shape(ix)?;
         let mut out = None;
-        if (meta[1] as u8) == b'i' && meta[0] as u32 == scope_am && (meta[2] & 1) != 0 {
-            let nspecs = cat(5, ix, 19, 4, &[])?[0] as i32;
+        if (meta.1 as u8) == b'i' && meta.0 as u32 == scope_am && (meta.2 & 1) != 0 {
+            let nspecs = summary::spec_count(ix)? as i32;
             let mut legs: [CSiftScopeLeg; 2] = MaybeUninit::zeroed().assume_init();
             for ord in 0..nspecs {
-                let nlegs = cat(5, ix, 17, 4, &[ord as u64, p2u(legs.as_mut_ptr())])?[0] as i32;
+                let nlegs = summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())? as i32;
                 if nlegs != 2 {
                     continue;
                 }
@@ -380,7 +362,7 @@ pub fn union_try_match_ix(
                 if matched.is_null() {
                     continue;
                 }
-                let Some((kv, kty)) = extract_union_key_const(p2u(matched), &legs[0])? else {
+                let Some((kv, kty)) = extract_union_key_const(matched, &legs[0])? else {
                     continue;
                 };
                 if legs[0].btree == 0
@@ -395,7 +377,7 @@ pub fn union_try_match_ix(
                 break;
             }
         }
-        let _ = cat(3, ix, 8, 0, &[PG_LOCK_ACCESS_SHARE])?;
+        let _ = cat::relation_close(ix)?;
         Ok(out)
     }
 }

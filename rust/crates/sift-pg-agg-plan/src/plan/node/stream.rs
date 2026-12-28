@@ -7,24 +7,11 @@ use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::plan::node_stream::{
     CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec,
 };
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum StreamNodeOp {
-    PlanEligible = 1,
-    PlanNsources = 2,
-    PlanSrcUsable = 3,
-    PlanTrySrc = 4,
-    SpecCounts = 5,
-    SpecAlloc = 6,
-    SpecReadKey = 7,
-    SpecReadAgg = 8,
-    SpecInternFilter = 9,
-    SpecCommit = 10,
-}
+type StreamStep = unsafe fn(&mut CStreamArgs) -> Result<(), SiftError>;
 #[inline]
-fn stream_op(ctx: *mut c_void, op: u32, a: &mut CStreamArgs) -> Result<(), SiftError> {
+fn stream_op(ctx: *mut c_void, step: StreamStep, a: &mut CStreamArgs) -> Result<(), SiftError> {
     a.ctx = ctx;
-    unsafe { crate::hooks::stream_host_rs(op, a) }
+    unsafe { step(a) }
 }
 struct StreamBridge {
     ctx: *mut c_void,
@@ -33,12 +20,12 @@ impl StreamHost for StreamBridge {
     type Err = SiftError;
     fn plan_eligible(&mut self) -> Result<bool, Self::Err> {
         let mut a = CStreamArgs::default();
-        stream_op(self.ctx, StreamNodeOp::PlanEligible as u32, &mut a)?;
+        stream_op(self.ctx, crate::hooks::stream_plan_eligible, &mut a)?;
         Ok(a.flag_a)
     }
     fn plan_nsources(&mut self) -> Result<usize, Self::Err> {
         let mut a = CStreamArgs::default();
-        stream_op(self.ctx, StreamNodeOp::PlanNsources as u32, &mut a)?;
+        stream_op(self.ctx, crate::hooks::stream_plan_source_count, &mut a)?;
         Ok(a.i32_a.max(0) as usize)
     }
     fn plan_source_usable_ordered(&mut self, idx: usize) -> Result<bool, Self::Err> {
@@ -46,7 +33,7 @@ impl StreamHost for StreamBridge {
             i32_a: idx as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, StreamNodeOp::PlanSrcUsable as u32, &mut a)?;
+        stream_op(self.ctx, crate::hooks::stream_plan_source_usable, &mut a)?;
         Ok(a.flag_a)
     }
     fn plan_try_source(&mut self, idx: usize) -> Result<(), Self::Err> {
@@ -54,11 +41,11 @@ impl StreamHost for StreamBridge {
             i32_a: idx as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, StreamNodeOp::PlanTrySrc as u32, &mut a)
+        stream_op(self.ctx, crate::hooks::stream_plan_try_source, &mut a)
     }
     fn spec_counts(&mut self) -> Result<(usize, usize), Self::Err> {
         let mut a = CStreamArgs::default();
-        stream_op(self.ctx, StreamNodeOp::SpecCounts as u32, &mut a)?;
+        stream_op(self.ctx, crate::hooks::stream_spec_counts, &mut a)?;
         Ok((a.i32_a.max(0) as usize, a.i32_b.max(0) as usize))
     }
     fn spec_alloc(&mut self, nkeys: usize, naggs: usize) -> Result<(), Self::Err> {
@@ -67,14 +54,14 @@ impl StreamHost for StreamBridge {
             i32_b: naggs as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, StreamNodeOp::SpecAlloc as u32, &mut a)
+        stream_op(self.ctx, crate::hooks::stream_spec_alloc, &mut a)
     }
     fn spec_read_key(&mut self, i: usize) -> Result<Option<RawKeyInfo>, Self::Err> {
         let mut a = CStreamArgs {
             i32_a: i as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, StreamNodeOp::SpecReadKey as u32, &mut a)?;
+        stream_op(self.ctx, crate::hooks::stream_spec_read_key, &mut a)?;
         if !a.flag_a {
             return Ok(None);
         }
@@ -95,7 +82,7 @@ impl StreamHost for StreamBridge {
             i32_a: j as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, StreamNodeOp::SpecReadAgg as u32, &mut a)?;
+        stream_op(self.ctx, crate::hooks::stream_spec_read_aggregate, &mut a)?;
         if !a.flag_a {
             return Ok(None);
         }
@@ -115,7 +102,7 @@ impl StreamHost for StreamBridge {
             ptr_a: filter_ptr as *mut c_void,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, StreamNodeOp::SpecInternFilter as u32, &mut a)?;
+        stream_op(self.ctx, crate::hooks::stream_spec_intern_filter, &mut a)?;
         Ok(a.i32_a)
     }
     fn spec_commit(&mut self, st: &StreamSpecState) -> Result<(), Self::Err> {
@@ -137,7 +124,7 @@ impl StreamHost for StreamBridge {
             i32_d: aggs.len() as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, StreamNodeOp::SpecCommit as u32, &mut a)
+        stream_op(self.ctx, crate::hooks::stream_spec_commit, &mut a)
     }
 }
 pub unsafe fn sift_rs_stream_build_spec(

@@ -7,9 +7,10 @@ use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_mem_leaf;
 use crate::scope::store::cfg::rt::col_meta;
 use crate::scope::store::cfg::structs::{CColDef, CF2Store, CRowBuf, CScopeCfgFull};
 use crate::scope::store::pg::{
+    count_replace_updates, count_replaced_partitions, raise_replace_peak, record_replace_fallback,
     sift_pg_mem_bytes_raw, sift_pg_mem_code_lookup_raw, sift_pg_mem_open_rel,
     sift_pg_replace_delta_close, sift_pg_replace_delta_next, sift_pg_replace_delta_open,
-    sift_pg_replace_gran_patches, sift_pg_replace_patch_rb, sift_pg_replace_xs_fb,
+    sift_pg_replace_gran_patches, sift_pg_replace_patch_rb,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -186,9 +187,7 @@ unsafe fn replace_rows_rust(
             sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb, eb)
         });
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
-            sift_pg_replace_xs_fb(
-                0,
-                0,
+            record_replace_fallback(
                 c"delta_unsupported_patch".as_ptr(),
                 c"patched columns cannot be decoded exactly".as_ptr(),
             );
@@ -256,7 +255,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
         let mut read = vec![false; p.mr_n.max(1) as usize];
         Phase::Replacements.visit();
         sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-            crate::scope::store::types::sift_pg_f2_gate(7, eb)
+            crate::scope::store::types::gate_scope_deltas(eb)
         });
         sift_mem_init(
             (&raw mut mt).cast(),
@@ -294,7 +293,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                 *patched_slot = pl.cast();
             }
             if !read[k as usize] {
-                sift_pg_replace_xs_fb(1, 1, ptr::null(), ptr::null());
+                count_replaced_partitions(1);
                 read[k as usize] = true;
             }
             let mut cd_cx: *mut HostMemCtx = ptr::null_mut();
@@ -360,9 +359,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
             } else if !map.is_null() {
                 let _ = super::slot_meta_rt::sift_f2s_slot_phys(p_ptr, s_ptr, sc.member_leaf);
                 if !s.map.is_null() {
-                    sift_pg_replace_xs_fb(
-                        0,
-                        0,
+                    record_replace_fallback(
                         c"delta_schema_conversion".as_ptr(),
                         c"column delta requires schema conversion".as_ptr(),
                     );
@@ -494,9 +491,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                             n = 0;
                         }
                         if u64::from(n) > rem {
-                            sift_pg_replace_xs_fb(
-                                0,
-                                0,
+                            record_replace_fallback(
                                 c"delta_row_limit".as_ptr(),
                                 c"column delta row limit exceeded".as_ptr(),
                             );
@@ -529,25 +524,21 @@ pub(crate) unsafe fn sift_f2s_replacements(
                     }
                 }
             }
-            {
-                sift_pg_replace_delta_close(rdr.as_mut_ptr().cast());
-                let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
-                sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
-                    crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cd_cx, eb)
-                });
-            }
+            sift_pg_replace_delta_close(rdr.as_mut_ptr().cast());
+            let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
+            sift_pg_base::pg::frame::pg_rs_call(p.rel, |eb| {
+                crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cd_cx, eb)
+            });
         }
         if !ok {
-            sift_pg_replace_xs_fb(
-                0,
-                0,
+            record_replace_fallback(
                 c"delta_overlay_memory_limit".as_ptr(),
                 c"column delta memory limit exceeded".as_ptr(),
             );
         } else {
-            sift_pg_replace_xs_fb(2, limit - rem, ptr::null(), ptr::null());
+            count_replace_updates(limit - rem);
         }
-        sift_pg_replace_xs_fb(3, mt.peak_bytes as u64, ptr::null(), ptr::null());
+        raise_replace_peak(mt.peak_bytes as u64);
         crate::host::sift_mem_end(&mut mt);
         ok
     }

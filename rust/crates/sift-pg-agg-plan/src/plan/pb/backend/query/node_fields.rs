@@ -1,9 +1,16 @@
 use super::*;
+use crate::plan::host::client::fd_get;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::fd_ptrs;
+use crate::plan::host::client::fd_set;
+use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::read;
-use crate::plan::host::inlines::read_fields;
+use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke};
+use core::ffi::c_void;
+use core::ptr;
 pub fn restriction(p0: *mut c_void) -> *mut c_void {
     field_pointer(p0, FD_INDEXCLAUSE_RINFO)
 }
@@ -35,7 +42,7 @@ pub fn placeholder_id(p0: *mut c_void) -> u64 {
     fd_get(p0, FD_PLACEHOLDERVAR_PHID)
 }
 pub fn param_kind(p0: *mut c_void) -> u64 {
-    read::param_kind(p0 as u64)
+    read::param_kind(p0)
 }
 #[derive(Clone, Copy, Debug)]
 pub struct NullTest {
@@ -44,14 +51,11 @@ pub struct NullTest {
     pub kind: u64,
 }
 pub fn null_test(p0: *mut c_void) -> NullTest {
-    read_fields!(
-        p0,
-        arg = FD_NULLTEST_ARG,
-        ar = FD_NULLTEST_ARGISROW,
-        nt = FD_NULLTEST_NULLTESTTYPE
-    );
+    let arg = fd_ptr(p0, FD_NULLTEST_ARG);
+    let ar = fd_get(p0, FD_NULLTEST_ARGISROW);
+    let nt = fd_get(p0, FD_NULLTEST_NULLTESTTYPE);
     NullTest {
-        arg: u2p(arg),
+        arg: arg,
         row: ar,
         kind: nt,
     }
@@ -62,9 +66,10 @@ pub struct BooleanExpr {
     pub kind: u64,
 }
 pub fn boolean_expr(p0: *mut c_void) -> BooleanExpr {
-    let [args, bo] = fd_batch(p0, [FD_BOOLEXPR_ARGS, FD_BOOLEXPR_BOOLOP]);
+    let args = fd_ptr(p0, FD_BOOLEXPR_ARGS);
+    let bo = fd_get(p0, FD_BOOLEXPR_BOOLOP);
     BooleanExpr {
-        args: u2p(args),
+        args: args,
         kind: bo,
     }
 }
@@ -77,12 +82,10 @@ pub struct Cte {
     pub recursive: u64,
 }
 pub fn cte(p0: *mut c_void) -> Cte {
-    let [nm, rc] = fd_batch(
-        p0,
-        [FD_COMMONTABLEEXPR_CTENAME, FD_COMMONTABLEEXPR_CTERECURSIVE],
-    );
+    let nm = fd_ptr(p0, FD_COMMONTABLEEXPR_CTENAME);
+    let rc = fd_get(p0, FD_COMMONTABLEEXPR_CTERECURSIVE);
     Cte {
-        name: u2p(nm),
+        name: nm,
         recursive: rc,
     }
 }
@@ -99,13 +102,14 @@ pub fn subroot(p0: *mut c_void, p1: *mut c_void, i0: i64) -> *mut c_void {
                 .cast(),
                 pid - 1,
             )
+            .cast::<c_void>()
         } else {
-            0
+            ptr::null_mut::<c_void>()
         }
     } else {
-        0
+        ptr::null_mut::<c_void>()
     };
-    u2p(sr)
+    sr
 }
 pub fn relabel_arg(p0: *mut c_void) -> *mut c_void {
     field_pointer(p0, FD_RELABELTYPE_ARG)
@@ -119,9 +123,10 @@ pub struct AggregateInfo {
     pub transno: i64,
 }
 pub fn aggregate_info(p0: *mut c_void) -> AggregateInfo {
-    let [ar, tn] = fd_batch(p0, [FD_AGGINFO_AGGREFS, FD_AGGINFO_TRANSNO]);
+    let ar = fd_ptr(p0, FD_AGGINFO_AGGREFS);
+    let tn = fd_get(p0, FD_AGGINFO_TRANSNO);
     AggregateInfo {
-        aggref: list_node(u2p(ar).cast(), 0).cast(),
+        aggref: list_node(ar.cast(), 0).cast(),
         transno: tn as i64,
     }
 }
@@ -140,11 +145,9 @@ pub struct FromExpr {
     pub quals: *mut c_void,
 }
 pub fn from_expr(p0: *mut c_void) -> FromExpr {
-    let [fl, q] = fd_batch(p0, [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS]);
-    FromExpr {
-        from: u2p(fl),
-        quals: u2p(q),
-    }
+    let fl = fd_ptr(p0, FD_FROMEXPR_FROMLIST);
+    let q = fd_ptr(p0, FD_FROMEXPR_QUALS);
+    FromExpr { from: fl, quals: q }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct JoinExpr {
@@ -154,11 +157,14 @@ pub struct JoinExpr {
     pub kind: u64,
 }
 pub fn join_expr(p0: *mut c_void) -> JoinExpr {
-    let [la, ra, q, jt] = fd_batch(p0, JOIN_EXPR_FIELDS);
+    let la = fd_ptr(p0, FD_JOINEXPR_LARG);
+    let ra = fd_ptr(p0, FD_JOINEXPR_RARG);
+    let q = fd_ptr(p0, FD_JOINEXPR_QUALS);
+    let jt = fd_get(p0, FD_JOINEXPR_JOINTYPE);
     JoinExpr {
-        left: u2p(la),
-        right: u2p(ra),
-        quals: u2p(q),
+        left: la,
+        right: ra,
+        quals: q,
         kind: jt,
     }
 }
@@ -168,9 +174,10 @@ pub struct Sublink {
     pub kind: u64,
 }
 pub fn sublink(p0: *mut c_void) -> Sublink {
-    let [ss, slt] = fd_batch(p0, [FD_SUBLINK_SUBSELECT, FD_SUBLINK_SUBLINKTYPE]);
+    let ss = fd_ptr(p0, FD_SUBLINK_SUBSELECT);
+    let slt = fd_get(p0, FD_SUBLINK_SUBLINKTYPE);
     Sublink {
-        query: u2p(ss),
+        query: ss,
         kind: slt,
     }
 }
@@ -182,12 +189,13 @@ pub struct Scores {
     pub max_score: u64,
 }
 pub fn scores(p0: *mut c_void) -> Scores {
-    let [ptl, parse] = fd_batch(p0, [FD_PLANNERINFO_PROCESSED_TLIST, FD_PLANNERINFO_PARSE]);
-    let hq = fd_get(u2p(parse), FD_QUERY_HAVINGQUAL);
-    let g8 = crate::plan::host::snapshot::scan_settings();
+    let ptl = fd_ptr(p0, FD_PLANNERINFO_PROCESSED_TLIST);
+    let parse = fd_ptr(p0, FD_PLANNERINFO_PARSE);
+    let hq = fd_ptr(parse, FD_QUERY_HAVINGQUAL);
+    let g8 = snapshot::scan_settings();
     Scores {
-        targets: u2p(ptl),
-        having: u2p(hq),
+        targets: ptl,
+        having: hq,
         score: g8.score,
         max_score: g8.max_score,
     }
@@ -202,12 +210,22 @@ pub struct Window {
     pub options: i64,
 }
 pub fn window(p0: *mut c_void) -> Window {
-    let [so, eo, oc, pc, wr, fo] = fd_batch(p0, WINDOW_BOUNDS_FIELDS);
+    let [so, eo, oc, pc] = fd_ptrs(
+        p0,
+        [
+            FD_WINDOWCLAUSE_STARTOFFSET,
+            FD_WINDOWCLAUSE_ENDOFFSET,
+            FD_WINDOWCLAUSE_ORDERCLAUSE,
+            FD_WINDOWCLAUSE_PARTITIONCLAUSE,
+        ],
+    );
+    let wr = fd_get(p0, FD_WINDOWCLAUSE_WINREF);
+    let fo = fd_get(p0, FD_WINDOWCLAUSE_FRAMEOPTIONS);
     Window {
-        start: u2p(so),
-        end: u2p(eo),
-        order: u2p(oc),
-        partition: u2p(pc),
+        start: so,
+        end: eo,
+        order: oc,
+        partition: pc,
         reference: wr,
         options: fo as i64,
     }
@@ -218,7 +236,8 @@ pub struct WindowFunction {
     pub reference: u64,
 }
 pub fn window_function(p0: *mut c_void) -> WindowFunction {
-    let [wf, wr] = fd_batch(p0, [FD_WINDOWFUNC_WINFNOID, FD_WINDOWFUNC_WINREF]);
+    let wf = fd_get(p0, FD_WINDOWFUNC_WINFNOID);
+    let wr = fd_get(p0, FD_WINDOWFUNC_WINREF);
     WindowFunction {
         function: wf,
         reference: wr,
@@ -232,23 +251,17 @@ pub fn string_width(
     p1: *mut sift_abi::HostIndexOptInfo,
     i0: i64,
 ) -> f64 {
-    read_fields!(
-        p1.cast(),
-        nc = FD_INDEXOPTINFO_NCOLUMNS,
-        ik = FD_INDEXOPTINFO_INDEXKEYS,
-        ot = FD_INDEXOPTINFO_OPCINTYPE
-    );
-    read_fields!(
-        p0.cast(),
-        ma = FD_RELOPTINFO_MAX_ATTR,
-        mna = FD_RELOPTINFO_MIN_ATTR,
-        aw = FD_RELOPTINFO_ATTR_WIDTHS
-    );
+    let nc = fd_get(p1.cast(), FD_INDEXOPTINFO_NCOLUMNS);
+    let ik = fd_ptr(p1.cast(), FD_INDEXOPTINFO_INDEXKEYS);
+    let ot = fd_ptr(p1.cast(), FD_INDEXOPTINFO_OPCINTYPE);
+    let ma = fd_get(p0.cast(), FD_RELOPTINFO_MAX_ATTR);
+    let mna = fd_get(p0.cast(), FD_RELOPTINFO_MIN_ATTR);
+    let aw = fd_ptr(p0.cast(), FD_RELOPTINFO_ATTR_WIDTHS);
     if i0 >= 0 && i0 < nc as i64 {
-        let att = arr_rw(u2p(ik), 4, i0 as u64, false, 1) as i64;
-        let ty = arr_rw(u2p(ot), 4, i0 as u64, false, 0);
+        let att = arr_rw(ik, 4, i0 as u64, false, 1) as i64;
+        let ty = arr_rw(ot, 4, i0 as u64, false, 0);
         if att > 0 && (ty == 25 || ty == 1043 || ty == 1042) && att <= ma as i64 {
-            arr_rw(u2p(aw), 4, (att - mna as i64) as u64, false, 1) as i64 as f64
+            arr_rw(aw, 4, (att - mna as i64) as u64, false, 1) as i64 as f64
         } else {
             0.0
         }
@@ -266,31 +279,24 @@ pub fn sift_id_check(p0: *mut c_void, u0: u64) -> u64 {
     }
 }
 pub fn count_specs() {
-    unsafe { crate::plan::host::snapshot::sift_ap_count_specs() }
+    unsafe { snapshot::sift_ap_count_specs() }
 }
 pub fn count_legs() {
-    unsafe { crate::plan::host::snapshot::sift_ap_count_legs() }
+    unsafe { snapshot::sift_ap_count_legs() }
 }
 pub fn memo_ring(ring: *mut c_void) -> (*mut c_void, usize, usize) {
-    let [base, stride, count] = fd_batch(
-        ring,
-        [
-            FD_SIFTSCOPEMEMORING_RING,
-            FD_SIFTSCOPEMEMORING_STRIDE,
-            FD_SIFTSCOPEMEMORING_N,
-        ],
-    );
-    (u2p(base), stride as usize, count as usize)
+    let base = fd_ptr(ring, FD_SIFTSCOPEMEMORING_RING);
+    let stride = fd_get(ring, FD_SIFTSCOPEMEMORING_STRIDE);
+    let count = fd_get(ring, FD_SIFTSCOPEMEMORING_N);
+    (base, stride as usize, count as usize)
 }
 pub fn memo_slot(slot: *mut sift_abi::HostSlot) -> (*mut c_void, u64) {
-    let [context, used] = fd_batch(
-        slot.cast(),
-        [FD_SIFTSCOPEMEMOSLOT_CX, FD_SIFTSCOPEMEMOSLOT_USED],
-    );
-    (u2p(context), used)
+    let context = fd_ptr(slot.cast(), FD_SIFTSCOPEMEMOSLOT_CX);
+    let used = fd_get(slot.cast(), FD_SIFTSCOPEMEMOSLOT_USED);
+    (context, used)
 }
 pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
-    Ok(invoke::call!(sift_cache_used_in_xact, bool_u64, used)? != 0)
+    Ok(invoke::bool_u64(sift_cache_used_in_xact as *mut c_void, used)? != 0)
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AggplanInfo {
@@ -305,32 +311,30 @@ pub struct AggplanInfo {
     pub dimensions: i64,
 }
 pub fn aggplan_info(p0: *mut c_void) -> AggplanInfo {
-    read_fields!(
-        p0,
-        rt = FD_AGGPLAN_ROOT,
-        rl = FD_AGGPLAN_REL,
-        out = FD_AGGPLAN_OUT,
-        xs = FD_AGGPLAN_XSEED,
-        stl = FD_AGGPLAN_SCAN_TLIST,
-        kb = FD_AGGPLAN_KEY_BIT,
-        inf = FD_AGGPLAN_IN_FILTER,
-        bo = FD_AGGPLAN_BATCH_OK
-    );
+    let rt = fd_ptr(p0, FD_AGGPLAN_ROOT);
+    let rl = fd_ptr(p0, FD_AGGPLAN_REL);
+    let out = fd_ptr(p0, FD_AGGPLAN_OUT);
+    let xs = fd_ptr(p0, FD_AGGPLAN_XSEED);
+    let stl = fd_ptr(p0, FD_AGGPLAN_SCAN_TLIST);
+    let kb = fd_ptr(p0, FD_AGGPLAN_KEY_BIT);
+    let inf = fd_get(p0, FD_AGGPLAN_IN_FILTER);
+    let bo = fd_get(p0, FD_AGGPLAN_BATCH_OK);
     let sp = fd_addr(p0, FD_AGGPLAN_SPEC);
-    let (un, nd) = if xs != 0 {
-        let [u, n] = fd_batch(u2p(xs), [FD_SIFTAGGEXT_UNNEST, FD_SIFTAGGEXT_NDIMS]);
+    let (un, nd) = if !xs.is_null() {
+        let u = fd_get(xs, FD_SIFTAGGEXT_UNNEST);
+        let n = fd_get(xs, FD_SIFTAGGEXT_NDIMS);
         (u, n as i64)
     } else {
         (0, 0)
     };
     AggplanInfo {
-        root: u2p(rt),
-        rel: u2p(rl).cast(),
+        root: rt,
+        rel: rl.cast(),
         spec: sp,
-        output: u2p(out).cast(),
-        seed: u2p(xs),
-        scan_targets: u2p(stl),
-        key_bit: u2p(kb),
+        output: out.cast(),
+        seed: xs,
+        scan_targets: stl,
+        key_bit: kb,
         flags: inf | (bo << 1) | (un << 2),
         dimensions: nd,
     }
@@ -346,9 +350,15 @@ pub struct SpecInfo {
     pub sets_count: i64,
 }
 pub fn spec_info(p0: *mut c_void) -> SpecInfo {
-    let [sm, tr, tl, th, nk, na, ns] = fd_batch(p0, AGG_SETS_FIELDS);
+    let sm = fd_ptr(p0, FD_SIFTAGGSPEC_SET_MASK);
+    let tr = fd_get(p0, FD_SIFTAGGSPEC_TID_RANGE);
+    let tl = fd_get(p0, FD_SIFTAGGSPEC_TID_LO);
+    let th = fd_get(p0, FD_SIFTAGGSPEC_TID_HI);
+    let nk = fd_get(p0, FD_SIFTAGGSPEC_NKEYS);
+    let na = fd_get(p0, FD_SIFTAGGSPEC_NAGGS);
+    let ns = fd_get(p0, FD_SIFTAGGSPEC_NSETS);
     SpecInfo {
-        sets: u2p(sm),
+        sets: sm,
         tid_range: tr,
         tid_lo: tl,
         tid_hi: th,
@@ -358,14 +368,9 @@ pub fn spec_info(p0: *mut c_void) -> SpecInfo {
     }
 }
 pub fn set_tid_range(p0: *mut c_void, lo: u64, hi: u64) {
-    fd_set_batch(
-        p0,
-        [
-            (FD_SIFTAGGSPEC_TID_RANGE, 1),
-            (FD_SIFTAGGSPEC_TID_LO, lo),
-            (FD_SIFTAGGSPEC_TID_HI, hi),
-        ],
-    );
+    fd_set(p0, FD_SIFTAGGSPEC_TID_RANGE, 1);
+    fd_set(p0, FD_SIFTAGGSPEC_TID_LO, lo);
+    fd_set(p0, FD_SIFTAGGSPEC_TID_HI, hi);
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RefuseCandInfo {
@@ -376,14 +381,11 @@ pub struct RefuseCandInfo {
     pub linked_ratio: f64,
 }
 pub fn refuse_cand_info(p0: *mut c_void) -> RefuseCandInfo {
-    read_fields!(
-        p0,
-        io_ = FD_SIFTREFUSALCANDIDATE_INDEXOID,
-        am = FD_SIFTREFUSALCANDIDATE_AMOID,
-        co = FD_SIFTREFUSALCANDIDATE_CUBE_ORDINAL,
-        cv = FD_SIFTREFUSALCANDIDATE_COVERAGE,
-        lr = FD_SIFTREFUSALCANDIDATE_LINKED_RATIO
-    );
+    let io_ = fd_get(p0, FD_SIFTREFUSALCANDIDATE_INDEXOID);
+    let am = fd_get(p0, FD_SIFTREFUSALCANDIDATE_AMOID);
+    let co = fd_get(p0, FD_SIFTREFUSALCANDIDATE_CUBE_ORDINAL);
+    let cv = fd_get(p0, FD_SIFTREFUSALCANDIDATE_COVERAGE);
+    let lr = fd_get(p0, FD_SIFTREFUSALCANDIDATE_LINKED_RATIO);
     RefuseCandInfo {
         index_oid: io_,
         am_oid: am,
@@ -405,17 +407,14 @@ pub struct TextQualInfo {
     pub len: u64,
 }
 pub fn text_qual_info(p0: *mut c_void) -> TextQualInfo {
-    read_fields!(
-        p0,
-        lk = FD_SIFTTEXTQUAL_LIKE,
-        ng = FD_SIFTTEXTQUAL_NEGATE,
-        sh = FD_SIFTTEXTQUAL_SHAPE,
-        by = FD_SIFTTEXTQUAL_BYTES,
-        ln = FD_SIFTTEXTQUAL_LEN
-    );
+    let lk = fd_get(p0, FD_SIFTTEXTQUAL_LIKE);
+    let ng = fd_get(p0, FD_SIFTTEXTQUAL_NEGATE);
+    let sh = fd_get(p0, FD_SIFTTEXTQUAL_SHAPE);
+    let by = fd_ptr(p0, FD_SIFTTEXTQUAL_BYTES);
+    let ln = fd_get(p0, FD_SIFTTEXTQUAL_LEN);
     let nd = fd_addr(p0, FD_SIFTTEXTQUAL_NEEDLE);
     TextQualInfo {
-        bytes: u2p(by),
+        bytes: by,
         needle: nd,
         flags: lk | (ng << 1),
         shape: sh,
@@ -423,15 +422,10 @@ pub fn text_qual_info(p0: *mut c_void) -> TextQualInfo {
     }
 }
 pub fn write_text_qual(p0: *mut c_void, p1: *mut c_void, u0: u64, shape: u64, len: u64) {
-    fd_set_batch(
-        p0,
-        [
-            (FD_SIFTTEXTQUAL_LIKE, u64::from((u0 & 1) != 0)),
-            (FD_SIFTTEXTQUAL_NEGATE, u64::from((u0 & 2) != 0)),
-            (FD_SIFTTEXTQUAL_SHAPE, shape),
-            (FD_SIFTTEXTQUAL_BYTES, p2u(p1)),
-        ],
-    );
+    fd_set(p0, FD_SIFTTEXTQUAL_LIKE, u64::from((u0 & 1) != 0));
+    fd_set(p0, FD_SIFTTEXTQUAL_NEGATE, u64::from((u0 & 2) != 0));
+    fd_set(p0, FD_SIFTTEXTQUAL_SHAPE, shape);
+    fd_set_ptr(p0, FD_SIFTTEXTQUAL_BYTES, p1);
     fd_set(p0, FD_SIFTTEXTQUAL_LEN, len & 0xFFFF_FFFF);
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -441,12 +435,9 @@ pub struct AggCallInfo {
     pub json_leaf: i64,
 }
 pub fn agg_call_info(p0: *mut c_void) -> AggCallInfo {
-    read_fields!(
-        p0,
-        k = FD_SIFTAGGCALL_KIND,
-        ty = FD_SIFTAGGCALL_ARG_TYPID,
-        jl = FD_SIFTAGGCALL_ARG_JLEAF
-    );
+    let k = fd_get(p0, FD_SIFTAGGCALL_KIND);
+    let ty = fd_get(p0, FD_SIFTAGGCALL_ARG_TYPID);
+    let jl = fd_get(p0, FD_SIFTAGGCALL_ARG_JLEAF);
     AggCallInfo {
         kind: k,
         arg_type: ty,
@@ -454,46 +445,20 @@ pub fn agg_call_info(p0: *mut c_void) -> AggCallInfo {
     }
 }
 pub fn set_target_expr(p: *mut c_void, expr: *mut c_void) {
-    fd_set(p, FD_TARGETENTRY_EXPR, p2u(expr))
+    fd_set_ptr(p, FD_TARGETENTRY_EXPR, expr)
 }
 pub fn set_placeholder_expr(p: *mut c_void, expr: *mut c_void) {
-    fd_set(p, FD_PLACEHOLDERVAR_PHEXPR, p2u(expr))
+    fd_set_ptr(p, FD_PLACEHOLDERVAR_PHEXPR, expr)
 }
 pub fn set_rows(p: *mut c_void, rows: f64) {
     fd_set(p, FD_RELOPTINFO_ROWS, rows.to_bits())
 }
 pub fn set_quals(p: *mut c_void, quals: *mut c_void) {
-    fd_set(p, FD_FROMEXPR_QUALS, p2u(quals))
+    fd_set_ptr(p, FD_FROMEXPR_QUALS, quals)
 }
 pub fn set_targets(p: *mut c_void, targets: *mut c_void, having: *mut c_void) {
-    fd_set_batch(
-        p,
-        [
-            (FD_QUERY_TARGETLIST, p2u(targets)),
-            (FD_QUERY_HAVINGQUAL, p2u(having)),
-        ],
-    )
+    {
+        fd_set_ptr(p, FD_QUERY_TARGETLIST, targets);
+        fd_set_ptr(p, FD_QUERY_HAVINGQUAL, having);
+    }
 }
-const JOIN_EXPR_FIELDS: [u16; 4] = [
-    FD_JOINEXPR_LARG,
-    FD_JOINEXPR_RARG,
-    FD_JOINEXPR_QUALS,
-    FD_JOINEXPR_JOINTYPE,
-];
-const WINDOW_BOUNDS_FIELDS: [u16; 6] = [
-    FD_WINDOWCLAUSE_STARTOFFSET,
-    FD_WINDOWCLAUSE_ENDOFFSET,
-    FD_WINDOWCLAUSE_ORDERCLAUSE,
-    FD_WINDOWCLAUSE_PARTITIONCLAUSE,
-    FD_WINDOWCLAUSE_WINREF,
-    FD_WINDOWCLAUSE_FRAMEOPTIONS,
-];
-const AGG_SETS_FIELDS: [u16; 7] = [
-    FD_SIFTAGGSPEC_SET_MASK,
-    FD_SIFTAGGSPEC_TID_RANGE,
-    FD_SIFTAGGSPEC_TID_LO,
-    FD_SIFTAGGSPEC_TID_HI,
-    FD_SIFTAGGSPEC_NKEYS,
-    FD_SIFTAGGSPEC_NAGGS,
-    FD_SIFTAGGSPEC_NSETS,
-];

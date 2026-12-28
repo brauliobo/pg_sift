@@ -383,8 +383,6 @@ typedef struct ScanDiscovery
 extern HTAB *sift_cte_scan_memo_table(const char *name, Size key, Size entry);
 extern bool sift_cte_discover_scans(Node *n, ScanDiscovery *d);
 extern bool sift_cte_reads_scannable_walker(Node *n, ScanWalk *w);
-extern bool sift_cte_lateral_share_eligible(const CommonTableExpr *cte, const Query *owner, const Query *top, const CteRead *read);
-extern bool sift_cte_keep_shared_non_scope_dim(const CommonTableExpr *cte, const CteRead *read, const CteWalk *w);
 typedef struct SiftAggLeaves
 {
 	const SiftColSchema *schema;

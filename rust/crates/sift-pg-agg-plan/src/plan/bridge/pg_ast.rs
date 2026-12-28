@@ -1,5 +1,5 @@
-use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::ir::ptr_u;
+use crate::guard;
+use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_FROM_LIST,
     FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE,
@@ -137,44 +137,44 @@ pub fn query_flags(q: PgPtr) -> u32 {
     if q.is_null() {
         return 0;
     }
-    let p = ptr_u(q);
-    let b = |v: u64, bit: u32| if v != 0 { 1u32 << bit } else { 0 };
+    let p = q.raw.cast::<c_void>();
+    let b = |set: bool, bit: u32| u32::from(set) << bit;
     u32::from(read::query_command_type(p) == PG_CMD_SELECT)
-        | b(read::query_has_aggs(p), 1)
-        | b(read::query_has_window_funcs(p), 2)
-        | b(read::query_has_target_srfs(p), 3)
-        | b(read::query_has_sub_links(p), 4)
-        | b(read::query_has_distinct_on(p), 5)
-        | b(read::query_has_modifying_cte(p), 6)
-        | b(read::query_has_row_security(p), 7)
-        | b(fd_get(p, FD_Q_HAS_GROUP_RTE), 8)
-        | b(read::query_grouping_sets(p), 9)
-        | b(read::query_group_clause(p), 10)
-        | b(read::query_distinct_clause(p), 11)
-        | b(read::query_sort_clause(p), 12)
-        | b(read::query_limit_count(p), 13)
-        | b(read::query_row_marks(p), 14)
-        | b(read::query_having_qual(p), 15)
-        | b(read::query_set_operations(p), 16)
-        | b(read::query_cte_list(p), 17)
-        | b(read::query_rteperminfos(p), 18)
-        | b(read::query_limit_offset(p), 19)
+        | b(read::query_has_aggs(p) != 0, 1)
+        | b(read::query_has_window_funcs(p) != 0, 2)
+        | b(read::query_has_target_srfs(p) != 0, 3)
+        | b(read::query_has_sub_links(p) != 0, 4)
+        | b(read::query_has_distinct_on(p) != 0, 5)
+        | b(read::query_has_modifying_cte(p) != 0, 6)
+        | b(read::query_has_row_security(p) != 0, 7)
+        | b(fd_get(p, FD_Q_HAS_GROUP_RTE) != 0, 8)
+        | b(!read::query_grouping_sets(p).is_null(), 9)
+        | b(!read::query_group_clause(p).is_null(), 10)
+        | b(!read::query_distinct_clause(p).is_null(), 11)
+        | b(!read::query_sort_clause(p).is_null(), 12)
+        | b(!read::query_limit_count(p).is_null(), 13)
+        | b(!read::query_row_marks(p).is_null(), 14)
+        | b(!read::query_having_qual(p).is_null(), 15)
+        | b(!read::query_set_operations(p).is_null(), 16)
+        | b(!read::query_cte_list(p).is_null(), 17)
+        | b(!read::query_rteperminfos(p).is_null(), 18)
+        | b(!read::query_limit_offset(p).is_null(), 19)
 }
 #[inline]
 pub fn query_ptrs(q: PgPtr) -> SiftPgQueryPtrs {
     if q.is_null() {
         return SiftPgQueryPtrs::default();
     }
-    let p = ptr_u(q);
+    let p = q.raw.cast::<c_void>();
     SiftPgQueryPtrs {
-        rtable: read::query_rtable(p) as usize as *mut PgList,
-        jointree: read::query_jointree(p) as usize as *mut c_void,
-        setops: read::query_set_operations(p) as usize as *mut c_void,
-        tlist: read::query_target_list(p) as usize as *mut PgList,
-        ctes: read::query_cte_list(p) as usize as *mut c_void,
-        gclause: read::query_group_clause(p) as usize as *mut c_void,
-        wclause: read::query_window_clause(p) as usize as *mut c_void,
-        having: read::query_having_qual(p) as usize as *mut c_void,
+        rtable: read::query_rtable(p),
+        jointree: read::query_jointree(p),
+        setops: read::query_set_operations(p).cast(),
+        tlist: read::query_target_list(p),
+        ctes: read::query_cte_list(p).cast(),
+        gclause: read::query_group_clause(p).cast(),
+        wclause: read::query_window_clause(p).cast(),
+        having: read::query_having_qual(p).cast(),
     }
 }
 pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
@@ -184,27 +184,27 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
     }
     let k = node_kind(node);
     out.kind = k;
-    let p = ptr_u(node);
+    let p = node.raw.cast::<c_void>();
     match k {
         NK_RTR => out.rti = fd_get(p, FD_RTR_RTI) as i32,
         NK_FROM => {
-            out.a = fd_get(p, FD_FROM_LIST) as usize as *mut c_void;
-            out.quals = fd_get(p, FD_FROM_QUALS) as usize as *mut PgList;
+            out.a = fd_ptr(p, FD_FROM_LIST);
+            out.quals = fd_ptr(p, FD_FROM_QUALS).cast::<sift_abi::PgList>();
         }
         NK_JOIN => {
             out.jtype = enc_jtype_u8(fd_get(p, FD_JOIN_TYPE));
             out.rti = fd_get(p, FD_JOIN_RTI) as i32;
-            out.a = fd_get(p, FD_JOIN_LARG) as usize as *mut c_void;
-            out.b = fd_get(p, FD_JOIN_RARG) as usize as *mut c_void;
-            out.quals = fd_get(p, FD_JOIN_QUALS) as usize as *mut PgList;
+            out.a = fd_ptr(p, FD_JOIN_LARG);
+            out.b = fd_ptr(p, FD_JOIN_RARG);
+            out.quals = fd_ptr(p, FD_JOIN_QUALS).cast::<PgList>();
         }
         NK_SETOP => {
             out.jtype = u8::from(
                 fd_get(p, FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
                     && fd_get(p, FD_SET_COMBINE_ALL) != 0,
             );
-            out.a = fd_get(p, FD_SET_COMBINE_LARG) as usize as *mut c_void;
-            out.b = fd_get(p, FD_SET_COMBINE_RARG) as usize as *mut c_void;
+            out.a = fd_ptr(p, FD_SET_COMBINE_LARG);
+            out.b = fd_ptr(p, FD_SET_COMBINE_RARG);
         }
         _ => {}
     }
@@ -214,21 +214,21 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
     if rte.is_null() {
         return SiftPgRteInfo::default();
     }
-    let p = ptr_u(rte);
+    let p = rte.raw.cast::<c_void>();
     let rk = read::rte_kind(p);
     let rkind = read::rte_relkind(p);
     let flags = u32::from(read::rte_lateral(p) != 0)
         | (u32::from(read::rte_self_reference(p) != 0) << 1)
-        | (u32::from(read::rte_security_quals(p) != 0) << 2)
-        | (u32::from(read::rte_tablesample(p) != 0) << 3)
+        | (u32::from(!read::rte_security_quals(p).is_null()) << 2)
+        | (u32::from(!read::rte_tablesample(p).is_null()) << 3)
         | (u32::from(read::rte_security_barrier(p) != 0) << 4)
         | (u32::from(read::rte_inh(p) != 0) << 5)
         | (u32::from(rkind == PG_RELKIND_PARTITIONED) << 6)
         | (u32::from(rkind == PG_RELKIND_FOREIGN) << 7);
     let aux = if rk == PG_RTE_JOIN {
-        read::rte_joinaliasvars(p)
+        read::rte_joinaliasvars(p).cast::<c_void>()
     } else {
-        read::rte_functions(p)
+        read::rte_functions(p).cast::<c_void>()
     };
     SiftPgRteInfo {
         kind: enc_rte_kind_u8(rk),
@@ -236,16 +236,16 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
         flags,
         relid: read::rte_relid(p) as u32,
         ctelevelsup: read::rte_ctelevelsup(p) as u32,
-        subquery: read::rte_subquery(p) as usize as *mut c_void,
-        aux: aux as usize as *mut c_void,
-        ctename: read::rte_ctename(p) as usize as *const c_char,
+        subquery: read::rte_subquery(p).cast(),
+        aux: aux,
+        ctename: read::rte_ctename(p).cast(),
     }
 }
 pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
     if cte.is_null() {
         return SiftPgCteInfo::default();
     }
-    let p = ptr_u(cte);
+    let p = cte.raw.cast::<c_void>();
     let m = fd_get(p, FD_CTE_MAT);
     SiftPgCteInfo {
         mat: if m == PG_CTE_MAT_ALWAYS {
@@ -257,15 +257,15 @@ pub fn cte_fields(cte: PgPtr) -> SiftPgCteInfo {
         },
         recursive: fd_get(p, FD_CTE_REC) != 0,
         refcount: fd_get(p, FD_CTE_REFCOUNT) as i32,
-        ctequery: fd_get(p, FD_CTE_QUERY) as usize as *mut c_void,
-        name: fd_get(p, FD_CTE_NAME) as usize as *const c_char,
+        ctequery: fd_ptr(p, FD_CTE_QUERY),
+        name: fd_ptr(p, FD_CTE_NAME).cast(),
     }
 }
 pub fn var_fields(var: PgPtr) -> SiftPgVarInfo {
     if var.is_null() {
         return SiftPgVarInfo::default();
     }
-    let p = ptr_u(var);
+    let p = var.raw.cast::<c_void>();
     SiftPgVarInfo {
         varno: read::var_no(p) as u32,
         levelsup: read::var_levelsup(p) as u32,
@@ -294,22 +294,23 @@ pub fn pg_contain_volatile(node: PgPtr) -> Result<bool, SiftError> {
 }
 pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
     let mut out = Vec::new();
-    if read::query_has_sub_links(ptr_u(q)) == 0 {
+    if read::query_has_sub_links(q.raw) == 0 {
         return Ok(out);
     }
     walk_query(
-        ptr_u(q),
+        q.raw.cast::<c_void>(),
         QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
         true,
         &mut |n| {
-            let (_, kind, _) = node_tags(n);
+            let (_, kind, _) = node_tags(n as usize as *mut c_void);
             if kind == NK_QUERY {
                 return Ok(WalkCtrl::Skip);
             }
             if kind == NK_SUBLINK {
-                let sub = fd_get(n, FD_SL_SUBSELECT);
-                if sub != 0 && node_tags(sub).1 == NK_QUERY {
-                    out.push(pg_ptr(sub));
+                let sub =
+                    fd_ptr(n as usize as *mut c_void, FD_SL_SUBSELECT).cast::<sift_abi::PgNode>();
+                if !sub.is_null() && node_tags(sub.cast()).1 == NK_QUERY {
+                    out.push(PgPtr::new(sub));
                 }
             }
             Ok(WalkCtrl::Recurse)
@@ -342,7 +343,7 @@ where
                 *slot = f(&mut host)?;
                 Ok(())
             };
-            crate::guard::run_ffi(err, _f)
+            guard::run_ffi(err, _f)
         }
     }
 }
@@ -393,7 +394,7 @@ impl PgAstRead for PgCteHost {
     }
     fn rte_info(&self, rte: PgPtr) -> PgRteInfo {
         let r = rte_fields(rte);
-        let ctename = cstr_u64(r.ctename as usize as u64);
+        let ctename = cstr_u64((r.ctename.cast_mut().cast::<c_void>()) as usize as u64);
         PgRteInfo {
             kind: r.kind,
             jtype: r.jtype,
@@ -418,7 +419,7 @@ impl PgAstRead for PgCteHost {
     }
     fn cte_info(&self, cte: PgPtr) -> PgCteInfo {
         let c = cte_fields(cte);
-        let name = cstr_u64(c.name as usize as u64);
+        let name = cstr_u64((c.name.cast_mut().cast::<c_void>()) as usize as u64);
         PgCteInfo {
             mat: c.mat,
             recursive: c.recursive,

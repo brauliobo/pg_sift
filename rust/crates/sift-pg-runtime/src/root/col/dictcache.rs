@@ -4,6 +4,9 @@ pub(super) use crate::crt::host::cache_prog::{
 };
 use core::ffi::c_void;
 #[cfg(feature = "testing")]
+use core::mem;
+use core::ptr;
+#[cfg(feature = "testing")]
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -22,7 +25,7 @@ pub struct SiftCDictCacheStats {
     pub zone_hits: AtomicU64,
 }
 #[cfg(feature = "testing")]
-const _: () = assert!(core::mem::size_of::<SiftCDictCacheStats>() == 48);
+const _: () = assert!(mem::size_of::<SiftCDictCacheStats>() == 48);
 #[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Debug)]
@@ -32,7 +35,7 @@ pub struct SiftStreamDictStats {
     pub peak: AtomicU64,
 }
 #[cfg(feature = "testing")]
-const _: () = assert!(core::mem::size_of::<SiftStreamDictStats>() == 24);
+const _: () = assert!(mem::size_of::<SiftStreamDictStats>() == 24);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_cdict_cache_stats: SiftCDictCacheStats = SiftCDictCacheStats {
@@ -107,7 +110,7 @@ unsafe extern "C" fn dict_bytes_cb(_ctx: *mut c_void) -> usize {
     }
 }
 pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut c_void) {
-    let ent_id = arg as usize as u64;
+    let ent_id = (arg) as usize as u64;
     let (cx, stale, old_size) = {
         let Ok(st) = state().lock() else {
             return;
@@ -179,7 +182,7 @@ pub(super) fn ensure_init() -> *mut HostMemCtx {
                 on_relcache_changed,
             );
             if cx.is_null() {
-                return core::ptr::null_mut();
+                return ptr::null_mut();
             }
             if let Ok(mut st) = state().lock() {
                 st.cache_cx = cx as usize;

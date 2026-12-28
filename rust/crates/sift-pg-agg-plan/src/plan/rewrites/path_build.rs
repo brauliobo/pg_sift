@@ -7,8 +7,14 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::cte::leaf;
+use crate::plan::host::fields;
 use crate::plan::host::invoke;
+use crate::plan::host::rewrite::catalog;
+use crate::plan::host::rewrite::throwing;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::PgList;
 
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
@@ -37,28 +43,26 @@ use crate::plan::bridge::pg::run_pg;
 use crate::plan::bridge::pg::tag_of;
 use crate::plan::bridge::pg::tlist_add;
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::p2u;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
 
 pub fn make_path_impl(
-    output_rel: u64,
-    methods: u64,
+    output_rel: *mut c_void,
+    methods: *mut c_void,
     startup: f64,
     total: f64,
     rows: f64,
-    pathkeys: u64,
-    custom_private: u64,
-    custom_paths: u64,
-) -> Result<u64, SiftError> {
-    let cp = crate::plan::host::pg::make_or_copy(21, core::ptr::null_mut())? as u64;
+    pathkeys: *mut c_void,
+    custom_private: *mut c_void,
+    custom_paths: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let cp = crate::plan::host::pg::make_or_copy(21, ptr::null_mut())?;
     let target = nodes::relation_target(output_rel)[0];
-    let clamped = pg_try(103, &[rows.to_bits(), 0, 0, 3])?[0];
+    let clamped = catalog::clamp_rows(rows.to_bits())?;
     set::custom_path(cp, methods, custom_paths);
     set::path_parent(cp, output_rel, target);
     set::path_keys(cp, pathkeys, clamped);
@@ -88,7 +92,7 @@ fn path_build_ext(
                 out[1] = p0[3];
             } else {
                 let p2 = nodes::path_children(a as *const _);
-                let t = tag_of(a);
+                let t = tag_of(a as usize as *mut c_void);
                 if matches!(t, 62 | 63 | 64) {
                     out[0] = p2[0];
                     out[1] = p2[1];
@@ -97,43 +101,65 @@ fn path_build_ext(
                 }
             }
         }
-        2 => out[0] = pg_try(103, &[a, b, 0, 2])?[0],
-        3 => out[0] = pg_try(97, &[a, b, c, in_u64[0], (-1.0f64).to_bits(), 0, 0])?[0],
+        2 => out[0] = catalog::compare_total(a as usize as *mut c_void, b as usize as *mut c_void)?,
+        3 => {
+            out[0] = (catalog::sort_path(
+                a as usize as *mut c_void,
+                b as usize as *mut c_void,
+                c as usize as *mut c_void,
+                in_u64[0] as usize as *mut c_void,
+                (-1.0f64).to_bits(),
+            )?) as usize as u64
+        }
         4 => {
             let g2 = nodes::path_children(c as *const _);
-            let fresh = pg_try(
-                100,
-                &[a, b, in_u64[0], copy_object(in_u64[1])?, g2[1], g2[2]],
-            )?[0];
+            let fresh = catalog::grouping_path(
+                a as usize as *mut c_void,
+                b as usize as *mut c_void,
+                in_u64[0] as usize as *mut c_void,
+                copy_object(in_u64[1] as usize as *mut c_void)? as usize as *mut c_void,
+                g2[1],
+                g2[2] as usize as *mut c_void,
+            )?;
             let pp = in_u64[2];
-            let target = in_u64[3];
-            let out_tgt = nodes::relation_target(b)[0];
+            let target = in_u64[3] as usize as *mut c_void;
+            let out_tgt =
+                nodes::relation_target(b as usize as *mut c_void)[0] as usize as *mut c_void;
             if pp != 0 {
-                set::path_parent(fresh, b, read::path_target(c));
-                out[0] = pg_try(97, &[a, b, fresh, target, 0, 0, 2])?[0];
+                set::path_parent(
+                    fresh,
+                    b as usize as *mut c_void,
+                    crate::plan::host::client::fd_get(
+                        c as usize as *mut c_void,
+                        fields::FD_PATH_PATHTARGET,
+                    ),
+                );
+                out[0] = catalog::project_path(a as usize as *mut c_void, b, fresh, target)?;
             } else if target != out_tgt
-                && !pg_equal(read::target_exprs(target), read::target_exprs(out_tgt))?
+                && !pg_equal(
+                    (read::target_exprs(target)).cast(),
+                    (read::target_exprs(out_tgt)).cast(),
+                )?
             {
-                out[0] = pg_try(97, &[a, b, fresh, target, 0, 0, 2])?[0];
+                out[0] = catalog::project_path(a as usize as *mut c_void, b, fresh, target)?;
             } else {
-                out[0] = fresh;
+                out[0] = (fresh) as usize as u64;
             }
         }
-        6 => out[0] = pg_try(103, &[a, b, 0, 4])?[0],
+        6 => out[0] = catalog::pathkeys_contained(a, b as usize as *mut c_void)?,
         7 => {
             let a2 = nodes::path_children(b as *const _);
             let groups = f64::from_bits(a2[1]).max(1.0);
-            let sub_rows = f64::from_bits(read::path_rows(a2[0]));
-            let cost = f64::from_bits(invoke::call!(
-                sift_agg_distinct_sort_cost,
-                f64_ptr_f64,
-                a,
-                (sub_rows / groups).to_bits()
+            let sub_rows = f64::from_bits(read::path_rows(a2[0] as usize as *mut c_void));
+            let cost = f64::from_bits(invoke::f64_ptr_f64(
+                sift_agg_distinct_sort_cost as *mut c_void,
+                a as usize as *mut c_void,
+                (sub_rows / groups).to_bits(),
             )?);
             let p1 = nodes::path_cost(b as *const _);
             let ns = f64::from_bits(p1[1]) + cost;
             let nt = f64::from_bits(p1[2]) + groups * cost;
-            set::path_cost(b, ns.to_bits(), nt.to_bits());
+            set::path_cost(b as usize as *mut c_void, ns.to_bits(), nt.to_bits());
             out[0] = u64::from(cost > 0.0);
         }
         _ => {}
@@ -141,65 +167,68 @@ fn path_build_ext(
     Ok(out)
 }
 
-pub fn collect_params_impl(n: u64, out: &mut u64) -> Result<(), SiftError> {
-    if n == 0 || tag_of(n) == TAG_SUBPLAN {
+pub fn collect_params_impl(n: *mut c_void, out: &mut *mut c_void) -> Result<(), SiftError> {
+    if n.is_null() || tag_of(n) == TAG_SUBPLAN {
         return Ok(());
     }
     if tag_of(n) == TAG_PARAM {
-        *out = lappend(*out, n)?;
+        *out = lappend(*out, n as usize as u64)?;
         return Ok(());
     }
     for k in expr_kids(n, false)? {
-        collect_params_impl(k, out)?;
+        collect_params_impl(k as usize as *mut c_void, out)?;
     }
     Ok(())
 }
 
-pub fn spec_collect_params_impl(spec: *const CSiftAggSpec, out: &mut u64) -> Result<(), SiftError> {
+pub fn spec_collect_params_impl(
+    spec: *const CSiftAggSpec,
+    out: &mut *mut c_void,
+) -> Result<(), SiftError> {
     // SAFETY: `spec` is valid.
     let sp = unsafe { &*spec };
     for n in [
-        p2u(sp.indexqual),
-        p2u(sp.vqual),
-        p2u(sp.filter),
-        p2u(sp.topk_count),
-        p2u(sp.prune_array),
-        p2u(sp.skip),
+        sp.indexqual,
+        sp.vqual,
+        sp.filter,
+        sp.topk_count,
+        sp.prune_array,
+        sp.skip,
     ] {
         collect_params_impl(n, out)?;
     }
-    let mut r = p2u(sp.route);
-    while r != 0 {
+    let mut r = sp.route;
+    while !r.is_null() {
         let ri = nodes::scope_route(r);
-        collect_params_impl(ri[1], out)?;
-        r = ri[0];
+        collect_params_impl(ri[1] as usize as *mut c_void, out)?;
+        r = ri[0] as usize as *mut c_void;
     }
-    for &item in crate::plan::cte::leaf::p_list_slice(p2u(sp.pgexpr)) {
-        collect_params_impl(list_nth(item, 0)?, out)?;
+    for &item in leaf::p_list_slice(sp.pgexpr) {
+        collect_params_impl(list_nth(item as usize as *mut c_void, 0)?.cast(), out)?;
     }
     if sp.ext.is_null() {
         return Ok(());
     }
     // SAFETY: `ext` is non-null.
     let x = unsafe { &*sp.ext };
-    for n in [p2u(x.r#where), p2u(x.heap_where), p2u(x.jexpr)] {
+    for n in [x.r#where, x.heap_where, x.jexpr] {
         collect_params_impl(n, out)?;
     }
-    for &tq in crate::plan::cte::leaf::p_list_slice(p2u(x.test_quals)) {
-        for idx in 0..list_len(tq).min(4) {
-            collect_params_impl(list_nth(tq, idx)?, out)?;
+    for &tq in leaf::p_list_slice(x.test_quals) {
+        for idx in 0..list_len(tq as usize as *mut c_void).min(4) {
+            collect_params_impl(list_nth(tq as usize as *mut c_void, idx)?.cast(), out)?;
         }
     }
     Ok(())
 }
 
-fn renumber_aggs_walk(n: u64, seen: &mut Vec<u64>) -> Result<(), SiftError> {
-    if n == 0 {
+fn renumber_aggs_walk(n: *mut c_void, seen: &mut Vec<*mut c_void>) -> Result<(), SiftError> {
+    if n.is_null() {
         return Ok(());
     }
     if tag_of(n) == TAG_AGGREF {
         if (nodes::aggregate_options(n)[3] as u16) == 0 {
-            let key = copy_object(n)?;
+            let key = copy_object(n)? as usize as *mut c_void;
             set::agg_numbers(key, (-1i64) as u64, (-1i64) as u64);
             let mut idx = -1i32;
             for (i, &s) in seen.iter().enumerate() {
@@ -217,25 +246,27 @@ fn renumber_aggs_walk(n: u64, seen: &mut Vec<u64>) -> Result<(), SiftError> {
         return Ok(());
     }
     for k in expr_kids(n, false)? {
-        renumber_aggs_walk(k, seen)?;
+        renumber_aggs_walk(k as usize as *mut c_void, seen)?;
     }
     Ok(())
 }
 
 pub fn postgres_path_for(
-    root: u64,
-    input_rel: u64,
-    out_rel: u64,
-    target: u64,
-    having: u64,
+    root: *mut c_void,
+    input_rel: *mut c_void,
+    out_rel: *mut c_void,
+    target: *mut c_void,
+    having: *mut c_void,
     groups: f64,
     serial_only: bool,
-) -> Result<u64, SiftError> {
-    let p0 = nodes::planner(root as *const _);
-    let p4 = nodes::planner_global(root as *const _);
-    let parse = p0[0];
+) -> Result<*mut c_void, SiftError> {
+    let p0 = nodes::planner(root.cast());
+    let p4 = nodes::planner_global(root.cast());
+    let parse = p0[0] as usize as *mut c_void;
     let q1 = nodes::grouping(parse);
-    let hashed = p0[2] != 0 && (p4[0] >> 32) as i32 == 0 && pg_try(126, &[p0[2], 0, 0, 0])?[0] != 0;
+    let hashed = p0[2] != 0
+        && (p4[0] >> 32) as i32 == 0
+        && catalog::group_hashable(p0[2] as usize as *mut c_void)? != 0;
     let strategy = if hashed {
         AGG_HASHED
     } else if q1[0] != 0 {
@@ -248,115 +279,125 @@ pub fn postgres_path_for(
         let host = PtRestHost::new(&path_build_ext);
         let mut res = [0u64; 2];
         let args = [
-            root,
-            input_rel,
-            ir1[3],
-            ir1[2],
-            out_rel,
-            read::relopt_pathlist(out_rel),
-            target,
-            having,
+            (root) as usize as u64,
+            (input_rel) as usize as u64,
+            ir1[3] as usize as u64,
+            ir1[2] as usize as u64,
+            (out_rel) as usize as u64,
+            crate::plan::host::client::fd_get(out_rel, fields::FD_RELOPTINFO_PATHLIST),
+            (target) as usize as u64,
+            (having) as usize as u64,
             u64::from(serial_only),
         ];
         run_plan_tail_entry(33, &host, &args, &mut res)?;
-        return Ok(res[0]);
+        return Ok(res[0] as usize as *mut c_void);
     }
     let mut in_p = if serial_only {
         let host = PtRestHost::new(&path_build_ext);
         let mut res = [0u64; 2];
-        run_plan_tail_entry(32, &host, &[ir1[3], ir1[2]], &mut res)?;
-        res[0]
+        run_plan_tail_entry(
+            32,
+            &host,
+            &[ir1[3] as usize as u64, ir1[2] as usize as u64],
+            &mut res,
+        )?;
+        res[0] as usize as *mut c_void
     } else {
         ir1[3]
     };
-    if in_p == 0 {
-        return Ok(0);
+    if in_p.is_null() {
+        return Ok(ptr::null_mut());
     }
-    let agg_target = pg_try(103, &[target, 0, 0, 6])?[0];
-    let agg_having = copy_object(having)?;
-    let tex = copy_object(read::target_exprs(target))?;
+    let agg_target = catalog::copy_target(target)?;
+    let agg_having = copy_object(having)? as usize as *mut c_void;
+    let tex = copy_object((read::target_exprs(target)).cast())?;
     set::target_exprs(agg_target, tex);
     let mut seen = Vec::new();
-    renumber_aggs_walk(tex, &mut seen)?;
+    renumber_aggs_walk(tex as usize as *mut c_void, &mut seen)?;
     renumber_aggs_walk(agg_having, &mut seen)?;
-    let gpks = read::planner_group_keys(root);
-    if !hashed && pg_try(103, &[gpks, read::path_keys(in_p), 0, 4])?[0] == 0 {
-        in_p = pg_try(
-            97,
-            &[root, input_rel, in_p, gpks, (-1.0f64).to_bits(), 0, 0],
-        )?[0];
+    let gpks = read::planner_group_keys(root).cast::<c_void>();
+    if !hashed
+        && catalog::pathkeys_contained((gpks) as usize as u64, read::path_keys(in_p).cast())? == 0
+    {
+        in_p = catalog::sort_path(root, input_rel, in_p, gpks, (-1.0f64).to_bits())?;
     }
-    let _ = pg_try(103, &[root, agg_target, 0, 7])?;
-    Ok(pg_try(
-        99,
-        &[
-            root,
-            out_rel,
-            in_p,
-            agg_target,
-            u64::from(strategy),
-            p0[2],
-            agg_having,
-            groups.to_bits(),
-        ],
-    )?[0])
+    let _ = catalog::cost_target(root, agg_target)?;
+    Ok(catalog::aggregate_path(
+        root,
+        out_rel,
+        in_p,
+        agg_target,
+        u64::from(strategy),
+        p0[2] as usize as *mut c_void,
+        agg_having,
+        groups.to_bits(),
+    )?)
 }
 
-pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
+pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<*mut c_void, SiftError> {
     // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
-    let root = p2u(ap.root);
-    let parse = read::planner_parse(root);
+    let root = ap.root.cast::<c_void>();
+    let parse = read::planner_parse(root).cast::<c_void>();
     let q2 = nodes::ordering(parse);
-    let tf = f64::from_bits(nodes::planner_limits(root as *const _)[1]);
+    let tf = f64::from_bits(nodes::planner_limits(root.cast())[1]);
     if tf != 0.0
         || q2[2] != 0
         || q2[3] != 0
-        || invoke::call!(sift_cte_join_needs_deferred_fence, bool_ptr, root)? != 0
+        || invoke::bool_ptr(sift_cte_join_needs_deferred_fence as *mut c_void, root)? != 0
     {
-        return Ok(0);
+        return Ok(ptr::null_mut());
     }
-    let native = crate::plan::host::pg::make_or_copy(26, p2u(ap.out) as *mut _)? as u64;
-    let mut pl = 0u64;
-    for &path in crate::plan::cte::leaf::p_list_slice(read::relopt_pathlist(p2u(ap.out))) {
-        if invoke::call!(sift_agg_join_has_custom_path, bool_ptr, path)? == 0 {
+    let native = crate::plan::host::pg::make_or_copy(26, ap.out)?;
+    let mut pl = ptr::null_mut::<c_void>();
+    for &path in leaf::p_list_slice(read::relopt_pathlist(ap.out).cast::<c_void>()) {
+        if invoke::bool_ptr(
+            sift_agg_join_has_custom_path as *mut c_void,
+            path as usize as *mut c_void,
+        )? == 0
+        {
             pl = lappend(pl, path)?;
         }
     }
-    if pl == 0 {
-        return Ok(0);
+    if pl.is_null() {
+        return Ok(ptr::null_mut());
     }
     set::paths(native, pl, 0);
-    let _ = pg_try(103, &[native, 0, 0, 1])?;
+    let _ = catalog::cheapest(native)?;
     let best = read::relopt_cheapest_total_path(native);
-    let bpks = read::path_keys(best);
-    let p2 = nodes::planner_keys(root as *const _);
-    if pg_try(103, &[p2[1], bpks, 0, 4])?[0] == 0
-        || pg_try(103, &[p2[2], bpks, 0, 4])?[0] == 0
-        || pg_try(103, &[p2[3], bpks, 0, 4])?[0] == 0
+    let bpks = read::path_keys(best).cast::<c_void>();
+    let p2 = nodes::planner_keys(root.cast());
+    if catalog::pathkeys_contained(p2[1], bpks)? == 0
+        || catalog::pathkeys_contained(p2[2], bpks)? == 0
+        || catalog::pathkeys_contained(p2[3], bpks)? == 0
     {
-        return Ok(0);
+        return Ok(ptr::null_mut());
     }
     let k = match tag_of(best) {
         TAG_AGG_PATH => 27,
         TAG_GROUP_PATH => 28,
         TAG_GSETS_PATH => 29,
         TAG_PROJ_PATH => 30,
-        _ => return Ok(0),
+        _ => return Ok(ptr::null_mut()),
     };
-    Ok(crate::plan::host::pg::make_or_copy(k, best as *mut _)? as u64)
+    Ok(crate::plan::host::pg::make_or_copy(k, best)?)
 }
 
-pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
-    if (nodes::planner_global(root as *const _)[0] >> 32) as i32 == 0 {
+pub fn price_distinct_sorts_impl(root: *mut c_void, out_rel: *mut c_void) -> Result<(), SiftError> {
+    if (nodes::planner_global(root.cast())[0] >> 32) as i32 == 0 {
         return Ok(());
     }
-    let pl = read::relopt_pathlist(out_rel);
+    let pl = read::relopt_pathlist(out_rel).cast::<c_void>();
     let host = PtRestHost::new(&path_build_ext);
     let mut out = [0u64; 2];
-    run_plan_tail_entry(34, &host, &[root, pl], &mut out)?;
+    run_plan_tail_entry(
+        34,
+        &host,
+        &[(root) as usize as u64, (pl) as usize as u64],
+        &mut out,
+    )?;
     if out[0] != 0 {
-        let _ = crate::plan::host::pg::sort_paths(pl as *mut _)?;
+        let _ = crate::plan::host::pg::sort_paths(pl)?;
     }
     Ok(())
 }
@@ -376,10 +417,14 @@ pub unsafe extern "C" fn sift_agg_explain_index(
             } else {
                 b"Index\0".as_slice()
             };
-            let rnm = pg_try(78, &[u64::from(relid), 0, 0, 0, 2])?[0];
-            let _ = pg_try(94, &[2, p2u(lbl.as_ptr()), rnm, p2u(es)])?;
+            let rnm = catalog::relation_name(u64::from(relid))?.0 as usize as *mut c_void;
+            let _ = catalog::explain_text(lbl.as_ptr().cast_mut().cast(), rnm, es.cast())?;
             if !is_table {
-                let _ = invoke::call!(sift_explain_index, void_ptr_u32, p2u(es), u64::from(relid))?;
+                let _ = invoke::void_ptr_u32(
+                    sift_explain_index as *mut c_void,
+                    es.cast(),
+                    u64::from(relid),
+                )?;
             }
             Ok(())
         });
@@ -394,7 +439,7 @@ pub unsafe extern "C" fn sift_agg_explain_count(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
-            let _ = pg_try(94, &[3, p2u(label), value as u64, p2u(es)])?;
+            let _ = catalog::explain_integer(label.cast_mut().cast(), value as u64, es.cast())?;
             Ok(())
         });
     }
@@ -407,24 +452,24 @@ pub unsafe extern "C" fn sift_agg_add_path(
     startup: f64,
     total: f64,
     rows: f64,
-    pathkeys: *mut sift_abi::PgList,
-    custom_private: *mut sift_abi::PgList,
-    custom_paths: *mut sift_abi::PgList,
+    pathkeys: *mut PgList,
+    custom_private: *mut PgList,
+    custom_paths: *mut PgList,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
             let p = make_path_impl(
-                p2u(output_rel),
-                p2u(methods),
+                output_rel.cast(),
+                methods.cast_mut(),
                 startup,
                 total,
                 rows,
-                p2u(pathkeys),
-                p2u(custom_private),
-                p2u(custom_paths),
+                pathkeys.cast(),
+                custom_private.cast(),
+                custom_paths.cast(),
             )?;
-            let _ = pg_try(103, &[p2u(output_rel), p, 0, 0])?;
+            let _ = catalog::add_path(output_rel.cast(), p)?;
             Ok(())
         });
     }
@@ -437,25 +482,25 @@ pub unsafe extern "C" fn sift_agg_make_path(
     startup: f64,
     total: f64,
     rows: f64,
-    pathkeys: *mut sift_abi::PgList,
-    custom_private: *mut sift_abi::PgList,
-    custom_paths: *mut sift_abi::PgList,
+    pathkeys: *mut PgList,
+    custom_private: *mut PgList,
+    custom_paths: *mut PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
+    unsafe {
+        run_pg(ptr::null_mut::<c_void>(), || {
             make_path_impl(
-                p2u(output_rel),
-                p2u(methods),
+                output_rel.cast(),
+                methods.cast_mut(),
                 startup,
                 total,
                 rows,
-                p2u(pathkeys),
-                p2u(custom_private),
-                p2u(custom_paths),
+                pathkeys.cast(),
+                custom_private.cast(),
+                custom_paths.cast(),
             )
         })
-    })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -466,27 +511,27 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     total: f64,
     rows: f64,
     nworkers: i32,
-    pathkeys: *mut sift_abi::PgList,
-    custom_private: *mut sift_abi::PgList,
-    custom_paths: *mut sift_abi::PgList,
+    pathkeys: *mut PgList,
+    custom_private: *mut PgList,
+    custom_paths: *mut PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
+    unsafe {
+        run_pg(ptr::null_mut::<c_void>(), || {
             let p = make_path_impl(
-                p2u(output_rel),
-                p2u(methods),
+                output_rel.cast(),
+                methods.cast_mut(),
                 startup,
                 total,
                 rows,
-                p2u(pathkeys),
-                p2u(custom_private),
-                p2u(custom_paths),
+                pathkeys.cast(),
+                custom_private.cast(),
+                custom_paths.cast(),
             )?;
             set::parallelism(p, 3, i64::from(nworkers) as u64);
             Ok(p)
         })
-    })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_stage_target(
@@ -494,17 +539,17 @@ pub unsafe extern "C" fn sift_agg_stage_target(
     stage: u32,
     output_rel: *mut sift_abi::HostRelOptInfo,
 ) {
-    let t = nodes::upper_target(p2u(root), u64::from(stage));
-    set::rel_target(p2u(output_rel), t);
+    let t = nodes::upper_target(root.cast(), u64::from(stage));
+    set::rel_target(output_rel.cast(), t);
 }
 
 pub unsafe extern "C" fn sift_agg_collect_params(n: *mut c_void, out: *mut *mut c_void) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let mut l = p2u(*out);
-            collect_params_impl(p2u(n), &mut l)?;
-            *out = u2p(l);
+            let mut l = *out;
+            collect_params_impl(n, &mut l)?;
+            *out = l;
             Ok(false)
         })
     }
@@ -517,9 +562,9 @@ pub unsafe extern "C" fn sift_agg_spec_collect_params(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
-            let mut l = p2u(*out);
+            let mut l = *out;
             spec_collect_params_impl(spec, &mut l)?;
-            *out = u2p(l);
+            *out = l;
             Ok(())
         });
     }
@@ -528,77 +573,91 @@ pub unsafe extern "C" fn sift_agg_spec_collect_params(
 pub unsafe extern "C" fn sift_agg_plan_scan(
     root: *mut sift_abi::HostPlannerInfo,
     best: *mut c_void,
-    tlist: *mut sift_abi::PgList,
+    tlist: *mut PgList,
     methods: *const c_void,
     indexoid: u32,
-    exprs: *const sift_abi::PgList,
+    exprs: *const PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
-            let cs = crate::plan::host::pg::make_or_copy(22, core::ptr::null_mut())? as u64;
+    unsafe {
+        run_pg(ptr::null_mut::<c_void>(), || {
+            let cs = crate::plan::host::pg::make_or_copy(22, ptr::null_mut())?;
             let b0 = nodes::path(best.cast());
             let b2 = nodes::path_children(best.cast());
-            set::plan_output(cs, p2u(tlist), 0);
+            set::plan_output(cs, tlist.cast(), ptr::null_mut());
             set::scan_flags(cs, b2[3], (b0[0] >> 17) & 1);
-            set::scan_output(cs, list_nth(b2[2], 1)?, b2[2]);
-            let mut ce = 0u64;
-            collect_params_impl(p2u(exprs), &mut ce)?;
+            set::scan_output(
+                cs,
+                list_nth(b2[2] as usize as *mut c_void, 1)? as usize as u64,
+                b2[2],
+            );
+            let mut ce = ptr::null_mut::<c_void>();
+            collect_params_impl((exprs.cast_mut()).cast(), &mut ce)?;
             set::scan_exprs(cs, ce);
-            set::scan_children(cs, 0, p2u(methods));
+            set::scan_children(cs, ptr::null_mut(), methods.cast_mut());
             let ro = lappend_oid(nodes::planner_global(root.cast())[3], indexoid)?;
-            set::relation_oids(p2u(root), ro);
+            set::relation_oids(root.cast(), ro);
             Ok(cs)
         })
-    })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_scan_tlist(
-    exprs: *const sift_abi::PgList,
+    exprs: *const PgList,
     relid: u32,
     extra: c_int,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
+    unsafe {
+        run_pg(ptr::null_mut::<c_void>(), || {
             let fl = PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS;
-            let vs = pg_try(51, &[p2u(exprs), fl as u64, 0, 0])?[0];
-            let (mut tlist, mut seen_vars) = (0u64, 0u64);
-            for &n in crate::plan::cte::leaf::p_list_slice(vs) {
-                let t = tag_of(n);
+            let vs = throwing::var_clause(exprs.cast_mut().cast(), fl as u64)?;
+            let (mut tlist, mut seen_vars) = (ptr::null_mut::<PgList>(), ptr::null_mut::<c_void>());
+            for &n in leaf::p_list_slice(vs) {
+                let t = tag_of(n as usize as *mut c_void);
                 let is_var = t == TAG_VAR && {
-                    let v0 = nodes::var(n);
+                    let v0 = nodes::var(n as usize as *mut c_void);
                     (v0[0] as u32) == relid && (v0[2] as u32) == 0
                 };
-                let plain_var = is_var && bms_is_empty(read::var_nulling(n));
+                let plain_var = is_var
+                    && bms_is_empty(crate::plan::host::client::fd_get(
+                        n as usize as *mut c_void,
+                        fields::FD_VAR_VARNULLINGRELS,
+                    ));
                 let bit = if plain_var {
-                    (read::var_attno(n) as i64 as i32) - FIRST_LOW_INVALID_HEAP_ATTNO
+                    (read::var_attno(n as usize as *mut c_void) as i64 as i32)
+                        - FIRST_LOW_INVALID_HEAP_ATTNO
                 } else {
                     0
                 };
                 if !is_var && extra == 0 {
-                    return Ok(0);
+                    return Ok(ptr::null_mut());
                 }
                 if !is_var {
                     // SAFETY: every PG `Node` starts with `NodeTag type` (`u32`).
                     let raw_tag = *u2p::<u32>(n);
                     if raw_tag != extra as u32 {
-                        return Ok(0);
+                        return Ok(ptr::null_mut());
                     }
                 }
                 if plain_var {
-                    if bms_is_member(bit, seen_vars)? {
+                    if bms_is_member(bit, seen_vars.cast())? {
                         continue;
                     }
                     seen_vars = bms_add_member(seen_vars, bit)?;
-                } else if pg_try(57, &[n, tlist, 0, 4])?[0] != 0 {
+                } else if !throwing::target_member(n, tlist.cast())?.is_null() {
                     continue;
                 }
-                tlist_add(&mut tlist, copy_object(n)?, 0, false)?;
+                tlist_add(
+                    &mut tlist,
+                    copy_object(n as usize as *mut c_void)?,
+                    ptr::null_mut(),
+                    false,
+                )?;
             }
-            Ok(tlist)
+            Ok(tlist.cast())
         })
-    })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_postgres_path(
@@ -610,19 +669,19 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
     groups: f64,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
+    unsafe {
+        run_pg(ptr::null_mut::<c_void>(), || {
             postgres_path_for(
-                p2u(root),
-                p2u(input_rel),
-                p2u(out),
-                p2u(target),
-                p2u(having),
+                root.cast(),
+                input_rel.cast(),
+                out,
+                target,
+                having,
                 groups,
                 false,
             )
         })
-    })
+    }
 }
 
 pub unsafe fn sift_agg_postgres_serial_path(
@@ -634,24 +693,24 @@ pub unsafe fn sift_agg_postgres_serial_path(
     groups: f64,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe {
-        run_pg(0u64, || {
+    unsafe {
+        run_pg(ptr::null_mut::<c_void>(), || {
             postgres_path_for(
-                p2u(root),
-                p2u(input_rel),
-                p2u(out),
-                p2u(target),
-                p2u(having),
+                root.cast(),
+                input_rel.cast(),
+                out,
+                target,
+                having,
                 groups,
                 true,
             )
         })
-    })
+    }
 }
 
 pub unsafe fn sift_agg_postgres_join_path(p: &mut CAggPlan) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
-    u2p(unsafe { run_pg(0u64, || postgres_join_path_impl(p)) })
+    unsafe { run_pg(ptr::null_mut::<c_void>(), || postgres_join_path_impl(p)) }
 }
 
 pub unsafe fn sift_agg_price_distinct_sorts(
@@ -659,5 +718,5 @@ pub unsafe fn sift_agg_price_distinct_sorts(
     out: *mut c_void,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg((), || price_distinct_sorts_impl(p2u(root), p2u(out))) };
+    unsafe { run_pg((), || price_distinct_sorts_impl(root.cast(), out)) };
 }

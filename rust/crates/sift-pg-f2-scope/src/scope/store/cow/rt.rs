@@ -10,8 +10,8 @@ use crate::scope::store::chunk::cow_plan::{sift_rs_f2b_cow_needs_repack, sift_rs
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, range_within};
 use crate::scope::store::delta::journal::sift_rs_f2b_dj_read_hdr;
 use crate::scope::store::pg_leaf::{
-    PartHdrPrefix, sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_call_sec_read_raw,
-    sift_pg_chunk_stats_add, sift_pg_derived_append, sift_pg_frozen_fxid,
+    PartHdrPrefix, count_cow_bytes, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
+    sift_pg_call_sec_read_raw, sift_pg_derived_append, sift_pg_frozen_fxid,
     sift_pg_maint_can_write_since, sift_pg_maint_objects, sift_pg_manifest_new_gen,
     sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_part_header_blk, sift_pg_part_open,
     sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_read_sec_bytes,
@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
             err
         ));
         sift_pg_maint_objects(desc.nbytes);
-        sift_pg_chunk_stats_add(7, desc.nbytes);
+        count_cow_bytes(desc.nbytes);
         let (mut part_off, first_idx) = (0u64, *idxs);
         for k in 0..(nb as usize) {
             let s = &mut *dir
@@ -735,11 +735,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut HostMemCtx, prev: 
             let mut eb = SiftErrBuf::default();
             let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
         }
-    }
-}
-pub(crate) fn sift_f2b_hook_cow_stats_add(kind: u32) {
-    if kind == 1 || kind == 2 {
-        sift_pg_chunk_stats_add(kind + 4, 1);
     }
 }
 pub(crate) fn sift_f2b_phase_visit_cow_span_index() {

@@ -2,10 +2,17 @@ use crate::hooks::pg_fields;
 use crate::plan::consts::SIFT_AGG_JOINED_DIM;
 use crate::plan::consts::{JOIN_LEFT, JOIN_SEMI};
 use crate::plan::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM};
-use crate::plan::s1::host::{S1Io, pg_list_op, s1_ast_6, s1_ast_q, s1_bms};
+use crate::plan::host::inspect;
+use crate::plan::s1::ast;
+use crate::plan::s1::host::S1Io;
+use crate::plan::s1::star_plan;
 use crate::plan::star::plan::{HoistCtx, dim_nulling_step, hoist_dim_expr, hoist_step};
 use crate::plan::star::run::star_budget_for;
 use core::ffi::{c_int, c_void};
+use core::mem;
+use core::ptr;
+use sift_abi::PgList;
+use sift_abi::PgNode;
 use sift_cost::star::dim_cost::STAR_MAX_KEYS;
 use sift_cost::star::plan::{
     star_add_costs, star_add_key_slot, star_allow_row_tests, star_classify_clause_key,
@@ -22,8 +29,8 @@ use crate::abi::consts::JOIN_FULL;
 use sift_pg_base::abi::sift_types::CSiftAggKey;
 #[derive(Copy, Clone, Default)]
 struct StarDim {
-    rel: u64,
-    path: u64,
+    rel: *mut c_void,
+    path: *mut c_void,
     left: bool,
     limited: bool,
     sparse: bool,
@@ -33,23 +40,23 @@ struct StarDim {
     nkeys: u32,
     fatt: [i16; STAR_MAX_KEYS],
     datt: [i16; STAR_MAX_KEYS],
-    fvar: [u64; STAR_MAX_KEYS],
-    dvar: [u64; STAR_MAX_KEYS],
+    fvar: [*mut c_void; STAR_MAX_KEYS],
+    dvar: [*mut PgNode; STAR_MAX_KEYS],
     kopno: [u32; STAR_MAX_KEYS],
     kcoll: [u32; STAR_MAX_KEYS],
 }
 struct StarGoal {
-    extra: u64,
-    group_exprs: u64,
+    extra: *mut c_void,
+    group_exprs: *mut c_void,
     topk: u32,
-    charge: u64,
+    charge: *mut c_void,
     cut: u64,
 }
 struct StarStmt<'a> {
     dims: &'a mut [StarDim],
     nd: usize,
     goal: &'a StarGoal,
-    input_rel: u64,
+    input_rel: *mut c_void,
     input_rows: f64,
     lift_rows: f64,
     empty_reads: u32,
@@ -62,27 +69,27 @@ struct ClauseKeyCtx<'a> {
     left_mask: u32,
     dims: &'a mut [StarDim],
 }
-fn add_key(d: &mut StarDim, f: u64, v: u64, opno: u32, coll: u32) -> Result<bool, SiftError> {
-    let fvp = pg_fields::var_info(f as *const _);
-    let vvp = pg_fields::var_info(v as *const _);
+fn add_key(
+    d: &mut StarDim,
+    f: *mut PgNode,
+    v: *mut PgNode,
+    opno: u32,
+    coll: u32,
+) -> Result<bool, SiftError> {
+    let fvp = pg_fields::var_info(f.cast_const());
+    let vvp = pg_fields::var_info(v.cast_const());
     let fatt = ((fvp >> 16) & 0xffff) as i16;
     let datt = ((vvp >> 16) & 0xffff) as i16;
-    let ft = pg_fields::var_type(f as *const _) as u32;
-    let vt = pg_fields::var_type(v as *const _) as u32;
-    let agree = s1_ast_6(
-        40,
-        [u64::from(ft), u64::from(vt), u64::from(coll), 0, 0, 0],
-        1,
-        0,
-    )?[0]
-        != 0;
+    let ft = pg_fields::var_type(f.cast_const()) as u32;
+    let vt = pg_fields::var_type(v.cast_const()) as u32;
+    let agree = star_plan::key_types_agree(u64::from(ft), u64::from(vt), u64::from(coll))? != 0;
     let res = star_add_key_slot(&mut d.nkeys, &mut d.fatt, &mut d.datt, fatt, datt, agree);
     if res == 0 {
         return Ok(false);
     }
     if res == 2 {
         let k = (d.nkeys - 1) as usize;
-        d.fvar[k] = f;
+        d.fvar[k] = f.cast();
         d.dvar[k] = v;
         d.kopno[k] = opno;
         d.kcoll[k] = coll;
@@ -90,59 +97,60 @@ fn add_key(d: &mut StarDim, f: u64, v: u64, opno: u32, coll: u32) -> Result<bool
     Ok(true)
 }
 fn equivalence_keys(
-    root: u64,
-    base: u64,
+    root: *mut c_void,
+    base: *mut c_void,
     fact: u32,
     dim_rtis: &[u32],
     dims: &mut [StarDim],
 ) -> Result<bool, SiftError> {
-    let ecs = s1_ast_q(40, root, 0, 0, 0, 2)?[0];
-    let nec = pg_fields::length(ecs as *const _) as i64;
+    let ecs = star_plan::plannerinfo_eq_classes(root)?.cast::<PgList>();
+    let nec = pg_fields::length(ecs.cast_const()) as i64;
     for ei in 0..nec {
-        let ec = pg_fields::nth(ecs as *const _, ei);
-        let eci = s1_ast_q(40, ec, 0, 0, 0, 3)?;
-        if eci[0] == 0 {
+        let ec = pg_fields::nth(ecs.cast_const(), ei);
+        let eci = star_plan::ec_equates(ec)?;
+        if eci.0 == 0 {
             continue;
         }
-        let (members, coll, std_ops) = (eci[1], eci[2] as u32, eci[3] != 0);
-        let nm = pg_fields::length(members as *const _) as i64;
-        let (mut rels, mut fvar, mut computed) = (0u64, 0u64, false);
+        let (members, coll, std_ops) = (eci.1 as usize as *mut PgList, eci.2 as u32, eci.3 != 0);
+        let nm = pg_fields::length(members.cast_const()) as i64;
+        let (mut rels, mut fvar, mut computed) =
+            (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>(), false);
         for mi in 0..nm {
-            let em = pg_fields::nth(members as *const _, mi);
-            let mo = s1_ast_q(40, em, 0, 0, 0, 4)?;
-            if mo[1] != 0 {
+            let em = pg_fields::nth(members.cast_const(), mi);
+            let mo = star_plan::plain_var(em)?;
+            if mo.1 != 0 {
                 continue;
             }
-            let vr = s1_bms(4, s1_bms(14, root, mo[3], 0)?, base, 0)?;
-            rels = s1_bms(5, rels, vr, 0)?;
-            if mo[0] == 0 && s1_bms(17, vr, 0, 0)? == 0 {
+            let vr = ast::bms_intersect(ast::varnos(root, mo.3 as usize as *mut c_void)?, base)?;
+            rels = ast::bms_add_members(rels, vr)?;
+            if mo.0 == 0 && ast::members_empty(vr)? == 0 {
                 computed = true;
             }
-            if mo[0] != 0
-                && fvar == 0
-                && (pg_fields::var_info((mo[0]) as *const _) & 0xffff) as u32 == fact
+            if mo.0 != 0
+                && fvar.is_null()
+                && (pg_fields::var_info(mo.0 as *const _) & 0xffff) as u32 == fact
             {
-                fvar = mo[0];
+                fvar = mo.0 as usize as *mut c_void;
             }
         }
-        if s1_bms(7, rels, 0, 0)? != BMS_MULTIPLE {
+        if ast::membership(rels)? != BMS_MULTIPLE {
             continue;
         }
-        if computed || fvar == 0 || !std_ops {
+        if computed || fvar.is_null() || !std_ops {
             return Ok(false);
         }
         for mi in 0..nm {
-            let em = pg_fields::nth(members as *const _, mi);
-            let mi_out = s1_ast_q(40, em, 0, 0, 0, 4)?;
-            let v = mi_out[0];
-            if v == 0 || mi_out[1] != 0 {
+            let em = pg_fields::nth(members.cast_const(), mi);
+            let mi_out = star_plan::plain_var(em)?;
+            let v = mi_out.0 as usize as *mut PgNode;
+            if v.is_null() || mi_out.1 != 0 {
                 continue;
             }
-            let vno = (pg_fields::var_info(v as *const _) & 0xffff) as u32;
+            let vno = (pg_fields::var_info(v.cast_const()) & 0xffff) as u32;
             let d = star_dim_of(dim_rtis, vno);
             if d >= 0 && !dims[d as usize].left {
-                let eq_opr = mi_out[2] as u32;
-                if !add_key(&mut dims[d as usize], fvar, v, eq_opr, coll)? {
+                let eq_opr = mi_out.2 as u32;
+                if !add_key(&mut dims[d as usize], fvar.cast(), v, eq_opr, coll)? {
                     return Ok(false);
                 }
             }
@@ -150,9 +158,9 @@ fn equivalence_keys(
     }
     Ok(true)
 }
-fn seed_dims(p: u64, dims: &[StarDim]) -> Result<bool, SiftError> {
-    let x_u64 = s1_ast_6(40, [p, dims.len() as u64, 0, 0, 0, 0], 5, 0)?[0];
-    let x = unsafe { &mut *(x_u64 as usize as *mut CSiftAggExt) };
+fn seed_dims(p: *mut c_void, dims: &[StarDim]) -> Result<bool, SiftError> {
+    let x_u64 = star_plan::ext_new(p)?;
+    let x = unsafe { &mut *x_u64.cast::<CSiftAggExt>() };
     x.ndims = dims.len() as c_int;
     for (d, dim) in dims.iter().enumerate() {
         let xd = &mut x.dim[d];
@@ -163,42 +171,40 @@ fn seed_dims(p: u64, dims: &[StarDim]) -> Result<bool, SiftError> {
         };
         xd.nkeys = dim.nkeys as c_int;
         for k in 0..(dim.nkeys as usize) {
-            let out = s1_ast_6(40, [p, dim.fvar[k], dim.rel, dim.dvar[k], 0, 0], 6, 0)?;
-            if out[0] == 0 {
+            let out = star_plan::plan_read_column(p, dim.fvar[k], dim.rel, dim.dvar[k].cast())?;
+            if out.0 == 0 {
                 return Ok(false);
             }
-            xd.fatt[k] = out[1] as i32;
-            xd.ftype[k] = (out[1] >> 32) as u32;
-            xd.ktype[k] = pg_fields::var_type((dim.dvar[k]) as *const _) as u32;
-            xd.kcol[k] = ((pg_fields::var_info((dim.dvar[k]) as *const _) >> 16) & 0xffff) as i16;
+            xd.fatt[k] = out.1 as i32;
+            xd.ftype[k] = (out.1 >> 32) as u32;
+            xd.ktype[k] = pg_fields::var_type((dim.dvar[k]).cast_const()) as u32;
+            xd.kcol[k] = ((pg_fields::var_info((dim.dvar[k]).cast_const()) >> 16) & 0xffff) as i16;
         }
         let mut keys = [CSiftAggKey::default(); STAR_MAX_KEYS];
         for k in 0..(dim.nkeys as usize) {
             keys[k] = CSiftAggKey {
-                expr: dim.dvar[k] as *const c_void,
+                expr: dim.dvar[k].cast(),
                 opno: dim.kopno[k],
                 collid: dim.kcoll[k],
                 null_safe: false,
             };
         }
-        let _ = s1_ast_q(
-            40,
+        let _ = star_plan::membership(
             p,
             dim.rel,
-            keys.as_ptr() as usize as u64,
+            keys.as_ptr().cast_mut().cast(),
             u64::from(dim.nkeys),
-            7,
         )?;
         xd.span = dim.span;
-        xd.plan_rows = f64::from_bits(s1_ast_q(40, dim.rel, 0, 0, 0, 8)?[0]);
+        xd.plan_rows = f64::from_bits(star_plan::relation_estimates(dim.rel)?.0);
         xd.sparse = dim.sparse;
         xd.guard_dims = dim.guard_dims;
         xd.guard_any_row = dim.guard_any_row;
     }
     Ok(true)
 }
-fn star_compile(p: u64, s: &StarStmt<'_>) -> Result<bool, SiftError> {
-    let flags = s1_ast_q(40, p, 0, 0, 0, 9)?[0];
+fn star_compile(p: *mut c_void, s: &StarStmt<'_>) -> Result<bool, SiftError> {
+    let flags = star_plan::features(p)?;
     let is_table = (flags & 1) != 0;
     let rows_morsels = (flags & 2) != 0;
     let unnest_raise = (flags & 4) != 0;
@@ -206,81 +212,63 @@ fn star_compile(p: u64, s: &StarStmt<'_>) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let allow_tests = star_allow_row_tests(s.goal.topk, is_table, rows_morsels, unnest_raise);
-    let tests = allow_tests && !is_table && s1_ast_q(40, p, s.goal.extra, 0, 0, 18)?[0] != 0;
-    let _ = s1_ast_q(40, p, s.input_rel, 0, 0, 19)?;
+    let tests = allow_tests && !is_table && star_plan::unnest_exists_seed(p, s.goal.extra)? != 0;
+    let _ = star_plan::star_plan_features(p, s.input_rel)?;
     if !seed_dims(p, &s.dims[..s.nd])? {
         return Ok(false);
     }
-    let ok = s1_ast_6(
-        40,
-        [
-            p,
-            s.goal.extra,
-            s.goal.group_exprs,
-            u64::from(s.goal.topk),
-            u64::from(tests) | (u64::from(s.cut_equi_only) << 1),
-            u64::from(s.empty_reads) | (u64::from(s.dim_empty_none) << 32),
-        ],
-        20,
-        0,
-    )?[0]
-        != 0;
+    let ok = star_plan::unnest_exists_compile(
+        p,
+        s.goal.extra,
+        s.goal.group_exprs,
+        u64::from(s.goal.topk),
+        u64::from(tests) | (u64::from(s.cut_equi_only) << 1),
+        u64::from(s.empty_reads) | (u64::from(s.dim_empty_none) << 32),
+    )? != 0;
     Ok(ok)
 }
-fn star_add(p: u64, s: &StarStmt<'_>) -> Result<(), SiftError> {
+fn star_add(p: *mut c_void, s: &StarStmt<'_>) -> Result<(), SiftError> {
     let mut found = [false; SIFT_STAR_MAX_DIMS];
     let mut dense = [false; SIFT_STAR_MAX_DIMS];
     let mut dcost = [0.0f64; SIFT_STAR_MAX_DIMS];
     let mut crows = [0.0f64; SIFT_STAR_MAX_DIMS];
-    let mut children = 0u64;
-    let _ = s1_ast_q(40, p, 0, 0, 0, 21)?;
+    let mut children = ptr::null_mut::<c_void>();
+    let _ = star_plan::set_aggplan_spec_key_share_fields(p)?;
     for d in 0..s.nd {
         let dim = &s.dims[d];
         let child = dim_project_pexprs(p, d as c_int, dim.rel, dim.path)?;
-        children = pg_list_op(3, [children, child, 0, 0, 0, 0])?;
-        let ci = s1_ast_6(
-            40,
-            [
-                p,
-                child,
-                dim.rel,
-                if !dim.left && dim.nkeys == 1 {
-                    dim.fvar[0]
-                } else {
-                    0
-                },
-                if !dim.left && dim.nkeys == 1 {
-                    dim.dvar[0]
-                } else {
-                    0
-                },
-                0,
-            ],
-            22,
+        children = ast::append(children, child)?;
+        let ci = star_plan::found_planned(
+            p,
+            child,
+            dim.rel,
+            if !dim.left && dim.nkeys == 1 {
+                dim.fvar[0]
+            } else {
+                ptr::null_mut::<c_void>()
+            },
+            if !dim.left && dim.nkeys == 1 {
+                dim.dvar[0].cast::<c_void>()
+            } else {
+                ptr::null_mut::<c_void>()
+            },
             d as i64,
         )?;
-        found[d] = ci[0] != 0;
-        dcost[d] = f64::from_bits(ci[1]);
-        crows[d] = f64::from_bits(ci[2]);
+        found[d] = ci.0 != 0;
+        dcost[d] = f64::from_bits(ci.1);
+        crows[d] = f64::from_bits(ci.2);
         dense[d] = dim.span > 0.0;
     }
-    let meta = s1_ast_6(
-        40,
-        [
-            p,
-            s.lift_rows.to_bits(),
-            s.input_rows.to_bits(),
-            u64::from(s.goal.topk),
-            0,
-            0,
-        ],
-        23,
-        0,
+    let meta = star_plan::scope_route_price(
+        p,
+        s.lift_rows.to_bits(),
+        s.input_rows.to_bits(),
+        u64::from(s.goal.topk),
     )?;
-    let cpu_op = f64::from_bits(meta[0]);
-    let row_tests = meta[1] != 0;
-    let rt_cost = f64::from_bits(meta[2]);
-    let key_share = f64::from_bits(meta[3]);
+    let cpu_op = f64::from_bits(meta.0);
+    let row_tests = meta.1 != 0;
+    let rt_cost = f64::from_bits(meta.2);
+    let key_share = f64::from_bits(meta.3);
     let (xs, xt) = star_add_costs(
         &found[..s.nd],
         &dcost[..s.nd],
@@ -292,52 +280,49 @@ fn star_add(p: u64, s: &StarStmt<'_>) -> Result<(), SiftError> {
         rt_cost,
         key_share,
     );
-    let mut io24 = S1Io {
-        a: [
-            p,
-            s.goal.extra,
-            s.goal.group_exprs,
-            children,
-            xs.to_bits(),
-            xt.to_bits(),
-        ],
-        i: [24, i64::from(s.goal.topk), 0, 0],
-        f: [s.input_rows, 0.0, 0.0, 0.0],
-        out: [0; 4],
-    };
-    let _ = crate::plan::s1::host::s1_ast(40, &mut io24)?;
+    let mut io24_f: [f64; 4] = [s.input_rows, 0.0, 0.0, 0.0];
+    star_plan::add_star_path(
+        p,
+        s.goal.extra,
+        s.goal.group_exprs,
+        children,
+        xs.to_bits(),
+        xt.to_bits(),
+        i64::from(s.goal.topk),
+        &mut io24_f,
+    )?;
     Ok(())
 }
 fn dims_dominated(
-    root: u64,
-    fact: u64,
+    root: *mut c_void,
+    fact: *mut c_void,
     dims: &[StarDim],
-    output_rel: u64,
+    output_rel: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let pre = s1_ast_q(40, fact, output_rel, 0, 0, 26)?;
-    if pre[0] != 0 {
+    let pre = star_plan::planner_settings(fact, output_rel)?;
+    if !pre.0.is_null() {
         return Ok(false);
     }
-    let ixl = pre[1];
-    for i in 0..(pg_fields::length(ixl as *const _) as i64) {
-        if s1_ast_q(40, pg_fields::nth(ixl as *const _, i), 0, 0, 0, 25)?[0] != 0 {
+    let ixl = pre.1.cast::<PgList>();
+    for i in 0..(pg_fields::length(ixl.cast_const()) as i64) {
+        if star_plan::store_ops_for_oid(pg_fields::nth(ixl.cast_const(), i))? != 0 {
             return Ok(false);
         }
     }
     let mut reads = 0.0f64;
     for dim in dims {
-        reads += f64::from_bits(s1_ast_q(40, root, dim.path, fact, 0, 27)?[0]);
+        reads += f64::from_bits(star_plan::dim_cost(root, dim.path, fact)?);
     }
-    let pl = pre[2];
-    for i in 0..(pg_fields::length(pl as *const _) as i64) {
-        let p = pg_fields::nth(pl as *const _, i);
-        let pi = s1_ast_q(40, root, p, 0, 0, 28)?;
+    let pl = pre.2.cast::<PgList>();
+    for i in 0..(pg_fields::length(pl.cast_const()) as i64) {
+        let p = pg_fields::nth(pl.cast_const(), i);
+        let pi = star_plan::path_total(root, p)?;
         if star_path_dominates(
             reads,
-            (pi[0] & 1) != 0,
-            (pi[0] & 2) != 0,
-            f64::from_bits(pi[1]),
-            (pi[0] & 4) != 0,
+            (pi.0 & 1) != 0,
+            (pi.0 & 2) != 0,
+            f64::from_bits(pi.1),
+            (pi.0 & 4) != 0,
         ) {
             return Ok(true);
         }
@@ -345,49 +330,49 @@ fn dims_dominated(
     Ok(false)
 }
 fn try_fact(
-    root: u64,
-    input_rel: u64,
-    base: u64,
-    output_rel: u64,
-    fact: u64,
+    root: *mut c_void,
+    input_rel: *mut c_void,
+    base: *mut c_void,
+    output_rel: *mut c_void,
+    fact: *mut c_void,
     nd: usize,
     goal: &StarGoal,
 ) -> Result<(), SiftError> {
-    if s1_ast_q(40, root, fact, 0, 0, 29)?[0] == 0 {
+    if star_plan::join_fact_ok(root, fact)? == 0 {
         return Ok(());
     }
     let budget = star_budget_for(nd as c_int)?;
     let mut dims = [StarDim::default(); SIFT_STAR_MAX_DIMS];
     let mut dim_rtis = [0u32; SIFT_STAR_MAX_DIMS];
-    let fact_rti = s1_ast_q(40, fact, 0, 0, 0, 8)?[1] as u32;
+    let fact_rti = star_plan::relation_estimates(fact)?.1 as u32;
     let (mut r, mut idx) = (-1i64, 0usize);
     loop {
-        r = s1_bms(3, base, 0, r)? as i64;
+        r = ast::next(base, r)? as i64;
         if r < 0 {
             break;
         }
-        let rel = s1_ast_6(40, [root, r as u64, 0, 0, 0, 0], 42, 0)?[0];
+        let rel = inspect::simple_rel(root, r);
         if rel == fact {
             continue;
         }
-        let rd = s1_ast_q(40, root, rel, 0, 0, 30)?;
-        if rd[1] == 0 {
+        let rd = star_plan::dim_rel_readable_lim(root, rel)?;
+        if rd.1 == 0 {
             return Ok(());
         }
-        dim_rtis[idx] = s1_ast_q(40, rel, 0, 0, 0, 8)?[1] as u32;
+        dim_rtis[idx] = star_plan::relation_estimates(rel)?.1 as u32;
         dims[idx].rel = rel;
-        dims[idx].limited = rd[0] != 0;
+        dims[idx].limited = rd.0 != 0;
         idx += 1;
     }
-    let jlist = s1_ast_q(40, root, 0, 0, 0, 31)?[0];
+    let jlist = star_plan::plannerinfo_join_info_list(root)?.cast::<PgList>();
     let mut left_mask = 0u32;
-    for i in 0..(pg_fields::length(jlist as *const _) as i64) {
-        let sji = s1_ast_q(40, pg_fields::nth(jlist as *const _, i), 0, 0, 0, 32)?;
+    for i in 0..(pg_fields::length(jlist.cast_const()) as i64) {
+        let sji = star_plan::star_plan_membership(pg_fields::nth(jlist.cast_const(), i))?;
         if !star_join_step(
             &dim_rtis[..nd],
-            (sji[0] & 0xff) == JOIN_LEFT,
-            ((sji[0] >> 8) & 1) != 0,
-            sji[1] as u32,
+            (sji.0 & 0xff) == JOIN_LEFT,
+            ((sji.0 >> 8) & 1) != 0,
+            sji.1 as u32,
             &mut left_mask,
         ) {
             return Ok(());
@@ -405,26 +390,12 @@ fn try_fact(
         left_mask,
         dims: &mut dims[..nd],
     };
-    if s1_ast_6(
-        40,
-        [
-            root,
-            base,
-            (&mut cctx as *mut ClauseKeyCtx<'_>) as usize as u64,
-            0,
-            0,
-            0,
-        ],
-        33,
-        0,
-    )?[0]
-        == 0
-    {
+    if star_plan::join_for_clauses(root, base, (&mut cctx as *mut ClauseKeyCtx<'_>).cast())? == 0 {
         return Ok(());
     }
-    let sh = s1_ast_6(40, [fact, nd as u64, 0, 0, 0, 0], 34, 0)?[0];
-    let gdims = s1_ast_6(40, [0; 6], 35, 0)?[0];
-    let mut d_rels = [0u64; SIFT_STAR_MAX_DIMS];
+    let sh = star_plan::tail::alloc_zero(fact, nd as u64)?;
+    let gdims = star_plan::tail::star_plan_alloc_zero()?;
+    let mut d_rels = [ptr::null_mut::<c_void>(); SIFT_STAR_MAX_DIMS];
     let mut d_modes = [0u32; SIFT_STAR_MAX_DIMS];
     for d in 0..nd {
         d_rels[d] = dims[d].rel;
@@ -433,63 +404,46 @@ fn try_fact(
         } else {
             SAGG_J_INNER_EQUI
         };
-        let _ = s1_ast_6(
-            40,
-            [
-                sh,
-                d as u64,
-                dims[d].rel,
-                u64::from(d_modes[d]),
-                u64::from(dims[d].nkeys),
-                0,
-            ],
-            34,
-            1,
+        let _ = star_plan::tail::set_aggjoinshape_dim_fields(
+            sh,
+            d as u64,
+            dims[d].rel,
+            u64::from(d_modes[d]),
+            u64::from(dims[d].nkeys),
         )?;
-        let _ = s1_ast_6(
-            40,
-            [
-                gdims,
-                d as u64,
-                dims[d].rel,
-                u64::from(d_modes[d]),
-                u64::from(dims[d].nkeys),
-                0,
-            ],
-            35,
-            1,
+        let _ = star_plan::tail::set_aggguarddim_rels_fields(
+            (gdims) as usize as u64,
+            d as u64,
+            dims[d].rel,
+            u64::from(d_modes[d]),
+            u64::from(dims[d].nkeys),
         )?;
         for k in 0..(dims[d].nkeys as usize) {
             let op_coll = u64::from(dims[d].kopno[k]) | (u64::from(dims[d].kcoll[k]) << 32);
-            let _ = s1_ast_6(
-                40,
-                [
-                    sh,
-                    d as u64,
-                    k as u64,
-                    dims[d].dvar[k],
-                    dims[d].fvar[k],
-                    op_coll,
-                ],
-                34,
-                2,
+            let _ = star_plan::tail::aggjoinshape_dim_fields(
+                sh,
+                d as u64,
+                k as u64,
+                dims[d].dvar[k].cast(),
+                dims[d].fvar[k],
+                op_coll,
             )?;
-            let _ = s1_ast_6(
-                40,
-                [gdims, d as u64, k as u64, dims[d].dvar[k], 0, 0],
-                35,
-                2,
+            let _ = star_plan::tail::aggguarddim_keys(
+                (gdims) as usize as u64,
+                d as u64,
+                k as u64,
+                dims[d].dvar[k].cast(),
             )?;
         }
     }
-    let er = s1_ast_6(40, [root, output_rel, goal.cut, fact, sh, 0], 34, 3)?;
-    let empty_reads = er[0] as u32;
-    let cut_equi_only = er[1] != 0;
-    let none_rels = er[2];
+    let er = star_plan::tail::join_fact_empty_reads(root, output_rel, goal.cut, fact, sh)?;
+    let empty_reads = er.0 as u32;
+    let cut_equi_only = er.1 != 0;
+    let none_rels = er.2 as usize as *mut c_void;
     let mut none_bits = [0u64; 4];
     let (mut overflow, mut rti) = (false, -1i64);
     loop {
-        rti = s1_bms(3, none_rels, 0, rti)? as i64;
+        rti = ast::next(none_rels, rti)? as i64;
         if rti < 0 {
             break;
         }
@@ -500,7 +454,7 @@ fn try_fact(
             break;
         }
     }
-    let _ = s1_bms(2, none_rels, 0, 0)?;
+    let _ = ast::bms_free(none_rels)?;
     if empty_reads == SAGG_EMPTY_UNKNOWN || overflow {
         return Ok(());
     }
@@ -513,73 +467,54 @@ fn try_fact(
         if dims[d].nkeys == 0 {
             return Ok(());
         }
-        let gr = s1_ast_6(
-            40,
-            [root, output_rel, dims[d].rel, gdims, nd as u64, 0],
-            35,
-            3,
-        )?;
-        if gr[0] == 0 {
+        let gr =
+            star_plan::tail::join_dim_quals_raise(root, output_rel, dims[d].rel, gdims, nd as u64)?;
+        if gr.0 == 0 {
             return Ok(());
         }
-        dims[d].guard_dims = gr[1] as u32;
-        dims[d].guard_any_row = gr[2] as u32;
-        let db = s1_ast_6(
-            40,
-            [
-                root,
-                dims[d].rel,
-                dims[d].dvar[0],
-                dims[d].fvar[0],
-                budget,
-                u64::from(d_modes[d]) | (u64::from(dims[d].nkeys) << 32),
-            ],
-            36,
-            0,
+        dims[d].guard_dims = gr.1 as u32;
+        dims[d].guard_any_row = gr.2 as u32;
+        let db = star_plan::tail::var_type(
+            root,
+            dims[d].rel,
+            dims[d].dvar[0].cast(),
+            dims[d].fvar[0],
+            budget,
+            u64::from(d_modes[d]) | (u64::from(dims[d].nkeys) << 32),
         )?;
-        let dense_bytes = f64::from_bits(db[0]);
-        dims[d].span = f64::from_bits(db[1]);
-        dims[d].sparse = db[2] != 0;
+        let dense_bytes = f64::from_bits(db.0);
+        dims[d].span = f64::from_bits(db.1);
+        dims[d].sparse = db.2 != 0;
         if !star_dim_fits(dense_bytes, dims[d].limited, budget) {
             if dims[d].limited {
-                let _ = s1_ast_q(40, dims[d].rel, 0, 0, 0, 37)?;
+                let _ = star_plan::tail::relopt_rows(dims[d].rel)?;
             }
             return Ok(());
         }
-        dims[d].path = s1_ast_6(
-            40,
-            [
-                root,
-                fact,
-                dims[d].rel,
-                dims[d].fatt.as_ptr() as usize as u64,
-                dims[d].dvar.as_ptr() as usize as u64,
-                u64::from(d_modes[d]) | (u64::from(dims[d].nkeys) << 32),
-            ],
-            38,
-            0,
-        )?[0];
+        dims[d].path = star_plan::tail::dim_path(
+            root,
+            fact,
+            dims[d].rel,
+            dims[d].fatt.as_ptr().cast_mut().cast(),
+            dims[d].dvar.as_ptr().cast_mut().cast(),
+            u64::from(d_modes[d]) | (u64::from(dims[d].nkeys) << 32),
+        )?;
         atts[d] = if dims[d].left || dims[d].nkeys != 1 {
             0
         } else {
             dims[d].fatt[0]
         };
     }
-    let input_rows = f64::from_bits(s1_ast_q(40, input_rel, 0, 0, 0, 8)?[0]);
-    let mut io39 = S1Io {
-        a: [
-            root,
-            fact,
-            output_rel,
-            atts.as_ptr() as usize as u64,
-            d_rels.as_ptr() as usize as u64,
-            goal.charge,
-        ],
-        i: [39, nd as i64, 0, 0],
-        f: [input_rows, 0.0, 0.0, 0.0],
-        out: [0; 4],
-    };
-    let lift_rows = f64::from_bits(crate::plan::s1::host::s1_ast(40, &mut io39)?);
+    let input_rows = f64::from_bits(star_plan::relation_estimates(input_rel)?.0);
+    let lift_rows = star_plan::tail::star_lift_rows(
+        root,
+        fact,
+        output_rel,
+        &atts[..nd],
+        &d_rels[..nd],
+        goal.charge,
+        input_rows,
+    )?;
     if dims_dominated(root, fact, &dims[..nd], output_rel)? {
         return Ok(());
     }
@@ -594,37 +529,42 @@ fn try_fact(
         dim_empty_none,
         cut_equi_only,
     };
-    let _ = s1_ast_6(
-        40,
-        [
-            root,
-            fact,
-            output_rel,
-            (&mut stmt as *mut StarStmt<'_>) as usize as u64,
-            0,
-            0,
-        ],
-        40,
-        0,
+    let _ = star_plan::tail::fact_paths(
+        root,
+        fact,
+        output_rel,
+        (&mut stmt as *mut StarStmt<'_>).cast(),
     )?;
     Ok(())
 }
-fn try_facts(root: u64, input_rel: u64, output_rel: u64, goal: &StarGoal) -> Result<(), SiftError> {
-    let info = s1_ast_q(40, root, input_rel, 0, 0, 41)?;
-    let base = info[0];
-    let nrels = s1_bms(8, base, 0, 0)? as usize;
-    if nrels < 2 || nrels > 1 + SIFT_STAR_MAX_DIMS || info[3] != 0 {
+fn try_facts(
+    root: *mut c_void,
+    input_rel: *mut c_void,
+    output_rel: *mut c_void,
+    goal: &StarGoal,
+) -> Result<(), SiftError> {
+    let info = star_plan::tail::plan_base_relids(root, input_rel)?;
+    let base = info.0 as usize as *mut c_void;
+    let nrels = ast::count(base)? as usize;
+    if nrels < 2 || nrels > 1 + SIFT_STAR_MAX_DIMS || info.3 != 0 {
         return Ok(());
     }
-    let (ph_list, ji_list) = (info[1], info[2]);
-    for pi in 0..(pg_fields::length(ph_list as *const _) as i64) {
-        let phi = s1_ast_q(40, pg_fields::nth(ph_list as *const _, pi), 0, 0, 0, 49)?;
-        if s1_bms(15, phi[0], 0, 0)? == 0 {
-            for si in 0..(pg_fields::length(ji_list as *const _) as i64) {
-                let sji = s1_ast_q(40, pg_fields::nth(ji_list as *const _, si), 0, 0, 0, 32)?;
-                let jt = sji[0] & 0xff;
-                if (jt != JOIN_SEMI && s1_bms(6, phi[1], sji[2], 0)? != 0)
-                    || (jt == JOIN_FULL && s1_bms(6, phi[1], sji[3], 0)? != 0)
+    let (ph_list, ji_list) = (
+        info.1 as usize as *mut PgList,
+        info.2 as usize as *mut PgList,
+    );
+    for pi in 0..(pg_fields::length(ph_list.cast_const()) as i64) {
+        let phi = star_plan::tail::placeholderinfo_ph_eval_at_fields(pg_fields::nth(
+            ph_list.cast_const(),
+            pi,
+        ))?;
+        if ast::plain_var(phi.0)?.is_null() {
+            for si in 0..(pg_fields::length(ji_list.cast_const()) as i64) {
+                let sji =
+                    star_plan::star_plan_membership(pg_fields::nth(ji_list.cast_const(), si))?;
+                let jt = sji.0 & 0xff;
+                if (jt != JOIN_SEMI && ast::overlaps(phi.1, sji.2)? != 0)
+                    || (jt == JOIN_FULL && ast::overlaps(phi.1, sji.3)? != 0)
                 {
                     return Ok(());
                 }
@@ -635,25 +575,30 @@ fn try_facts(root: u64, input_rel: u64, output_rel: u64, goal: &StarGoal) -> Res
     let mut tups = [0.0f64; 1 + SIFT_STAR_MAX_DIMS];
     let (mut n, mut r) = (0usize, -1i64);
     loop {
-        r = s1_bms(3, base, 0, r)? as i64;
+        r = ast::next(base, r)? as i64;
         if r < 0 {
             break;
         }
-        let rel = s1_ast_6(40, [root, r as u64, 0, 0, 0, 0], 42, 0)?[0];
+        let rel = inspect::simple_rel(root, r);
         rtis[n] = r as u32;
-        tups[n] = f64::from_bits(s1_ast_q(40, rel, 0, 0, 0, 8)?[3]);
+        tups[n] = f64::from_bits(star_plan::relation_estimates(rel)?.3);
         n += 1;
     }
     star_sort_facts(&mut rtis[..n], &mut tups[..n]);
     for &rti in &rtis[..n] {
-        let fact = s1_ast_6(40, [root, u64::from(rti), 0, 0, 0, 0], 42, 0)?[0];
+        let fact = inspect::simple_rel(root, i64::from(rti));
         try_fact(root, input_rel, base, output_rel, fact, n - 1, goal)?;
     }
     Ok(())
 }
-fn dim_project_pexprs(p: u64, d: c_int, dim_rel: u64, child: u64) -> Result<u64, SiftError> {
-    let pi = s1_ast_6(40, [p, 0, 0, 0, 0, 0], 10, 0)?;
-    let x_ptr = pi[1] as usize as *mut CSiftAggExt;
+fn dim_project_pexprs(
+    p: *mut c_void,
+    d: c_int,
+    dim_rel: *mut c_void,
+    child: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let pi = star_plan::aggplan_spec_ext_fields(p)?;
+    let x_ptr = pi.1.cast::<CSiftAggExt>();
     if x_ptr.is_null() || d < 0 {
         return Ok(child);
     }
@@ -664,7 +609,7 @@ fn dim_project_pexprs(p: u64, d: c_int, dim_rel: u64, child: u64) -> Result<u64,
     let npay = x.dim[d as usize].npay.max(0) as usize;
     let mut any = false;
     for c in 0..npay {
-        if s1_ast_6(40, [p, d as u64, c as u64, 0, 0, 0], 10, 3)?[0] != 0 {
+        if !star_plan::dim_payload_expr(p, d as u64, c as u64)?.is_null() {
             any = true;
             break;
         }
@@ -672,269 +617,314 @@ fn dim_project_pexprs(p: u64, d: c_int, dim_rel: u64, child: u64) -> Result<u64,
     if !any {
         return Ok(child);
     }
-    let target = s1_ast_6(40, [child, 0, 0, 0, 0, 0], 43, 0)?[0];
+    let target = star_plan::tail::copy_target(child)?;
     for c in 0..npay {
-        let pe = s1_ast_6(40, [p, d as u64, c as u64, 0, 0, 0], 10, 3)?[0];
-        if pe != 0 {
-            x.dim[d as usize].pres[c] = s1_ast_6(40, [target, pe, 0, 0, 0, 0], 43, 1)?[0] as c_int;
+        let pe = star_plan::dim_payload_expr(p, d as u64, c as u64)?;
+        if !pe.is_null() {
+            x.dim[d as usize].pres[c] = star_plan::tail::copy(target, pe)? as c_int;
         }
     }
-    Ok(s1_ast_6(40, [pi[0], dim_rel, target, child, 0, 0], 43, 2)?[0])
+    Ok(star_plan::tail::cost_target(pi.0, dim_rel, target, child)?)
 }
-pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
+pub fn star_upper_paths_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    let (root, input_rel, output_rel, extra, group_exprs, charge) = (
+        r.a[0] as usize as *mut c_void,
+        r.a[1] as usize as *mut c_void,
+        r.a[2] as usize as *mut c_void,
+        r.a[3] as usize as *mut c_void,
+        r.a[4] as usize as *mut c_void,
+        r.a[5] as usize as *mut c_void,
+    );
+    let cut = r.i[0] as u64;
+    let info = star_plan::tail::plan_base_relids(root, input_rel)?;
+    let nrels = ast::count(info.0 as usize as *mut c_void)? as i64;
+    let lat = (info.3 & 1) as i64;
+    let refuse_n = if nrels > 1 + (SIFT_STAR_MAX_DIMS as i64) + lat {
+        nrels
+    } else {
+        0
+    };
+    if star_plan::tail::plan_query_ok(root, output_rel, refuse_n)? == 0 {
+        return Ok(());
+    }
+    let goal = StarGoal {
+        extra,
+        group_exprs,
+        topk: 0,
+        charge,
+        cut,
+    };
+    try_facts(root, input_rel, output_rel, &goal)?;
+    Ok(())
+}
+pub fn star_rows_paths_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    let goal = StarGoal {
+        extra: ptr::null_mut(),
+        group_exprs: ptr::null_mut(),
+        topk: r.i[0] as u32,
+        charge: ptr::null_mut(),
+        cut: r.a[3],
+    };
+    try_facts(
+        r.a[0] as usize as *mut c_void,
+        r.a[1] as usize as *mut c_void,
+        r.a[2] as usize as *mut c_void,
+        &goal,
+    )?;
+    Ok(())
+}
+pub fn dim_project_pexprs_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = (dim_project_pexprs(
+        r.a[0] as usize as *mut c_void,
+        r.i[0] as c_int,
+        r.a[1] as usize as *mut c_void,
+        r.a[2] as usize as *mut c_void,
+    )?) as usize as u64;
+    Ok(())
+}
+pub fn star_joined_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
-        match entry {
-            170 => {
-                let (root, input_rel, output_rel, extra, group_exprs, charge) =
-                    (r.a[0], r.a[1], r.a[2], r.a[3], r.a[4], r.a[5]);
-                let cut = r.i[0] as u64;
-                let info = s1_ast_q(40, root, input_rel, 0, 0, 41)?;
-                let nrels = s1_bms(8, info[0], 0, 0)? as i64;
-                let lat = (info[3] & 1) as i64;
-                let refuse_n = if nrels > 1 + (SIFT_STAR_MAX_DIMS as i64) + lat {
-                    nrels
+        let (p, e, out_ptr) = (
+            r.a[0] as usize as *mut c_void,
+            r.a[1] as usize as *mut PgNode,
+            r.a[2] as usize as *mut CSiftAggCol,
+        );
+        let out = &mut *out_ptr;
+        if hoist_dim_expr(p, e, r.i[0] != 0, out)? {
+            r.out[0] = 1;
+            return Ok(());
+        }
+        let info = star_plan::expression_info(p, e.cast(), u64::from(r.i[0] != 0))?;
+        let fl = info.0 as u32;
+        let restype = (info.0 >> 32) as u32;
+        let (ok, unord, last_ord, jrow, scale) = star_joined_col_plan(
+            (fl & 1) != 0,
+            (fl & 2) != 0,
+            (fl & 4) != 0,
+            (fl & 8) != 0,
+            (fl & 16) != 0,
+            (fl & 32) != 0,
+            (fl & 64) != 0,
+            (fl & 128) != 0,
+            (info.1 & 0xffff_ffff) as i32,
+            (info.1 >> 32) as i32,
+            (fl & 256) != 0,
+            (fl & 512) != 0,
+            (fl & 1024) != 0,
+            (fl & 2048) != 0,
+        );
+        if !ok {
+            return Ok(());
+        }
+        let slot_out = star_plan::pair_expr(
+            p,
+            e.cast(),
+            u64::from(unord) | (u64::from(jrow) << 1),
+            last_ord as u32 as u64,
+        )?;
+        if slot_out.0 == 0 {
+            return Ok(());
+        }
+        *out = mem::zeroed();
+        out.typid = restype;
+        out.scale = scale;
+        out.src = SAGG_SRC_DIM;
+        out.dim = SIFT_AGG_JOINED_DIM;
+        out.slot = slot_out.1 as c_int;
+        out.collid = native_ast::collation(e.cast_const())? as u32;
+        r.out[0] = 1;
+    }
+    Ok(())
+}
+pub fn compile_snap_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    crate::plan::star::plan::star_compile_snap(
+        r.a[0] as usize as *mut c_void,
+        r.a[1] as usize as *mut c_void,
+    )?;
+    Ok(())
+}
+pub fn compile_restore_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    crate::plan::star::plan::star_compile_restore(
+        r.a[0] as usize as *mut c_void,
+        r.a[1] as usize as *mut c_void,
+    )?;
+    Ok(())
+}
+pub fn group_key_resno_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = star_plan::tail::query_target_list(r.a[0] as usize as *mut c_void, r.i[0])?;
+    Ok(())
+}
+pub fn star_column_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    unsafe {
+        let (p, e, out_ptr) = (
+            r.a[0] as usize as *mut c_void,
+            r.a[1] as usize as *mut c_void,
+            r.a[2] as usize as *mut CSiftAggCol,
+        );
+        let v = ast::plain_var(e)?.cast::<PgNode>();
+        if !v.is_null()
+            && star_plan::series_column(p, v.cast(), r.a[2] as usize as *mut c_void)? != 0
+        {
+            r.out[0] = 1;
+            return Ok(());
+        }
+        let pi = star_plan::aggplan_spec_ext_fields(p)?;
+        let (x_u64, dim_rels) = (pi.1, pi.2.cast::<PgList>());
+        if x_u64.is_null() || v.is_null() {
+            return Ok(());
+        }
+        let vtype = pg_fields::var_type(v.cast_const()) as u32;
+        if (native_ast::typlen(u32::from(vtype))? as i64) == -2 {
+            return Ok(());
+        }
+        let x = &mut *x_u64.cast::<CSiftAggExt>();
+        let vp = pg_fields::var_info(v.cast_const());
+        let vno = (vp & 0xffff) as u32;
+        let vatt = ((vp >> 16) & 0xffff) as i16;
+        let mut d = -1i32;
+        for i in 0..x.ndims {
+            let dr = pg_fields::nth(dim_rels.cast_const(), i64::from(i));
+            let rids = star_plan::relation_estimates(dr)?.2;
+            if ast::member(rids, i64::from(vno))? != 0 {
+                d = i;
+            }
+        }
+        if d < 0 {
+            return Ok(());
+        }
+        let dr = pg_fields::nth(dim_rels.cast_const(), i64::from(d));
+        if star_plan::in_target(dr, v.cast())? == 0 {
+            return Ok(());
+        }
+        let varno = if star_plan::relation_estimates(dr)?.1 == 0 {
+            vno
+        } else {
+            0
+        };
+        let native = ast::type_native(u64::from(vtype))?.0 != 0;
+        let cls = native_ast::type_class(u32::from(vtype))? as u32;
+        let xd = &mut x.dim[d as usize];
+        let (nk, np) = (xd.nkeys.max(0) as usize, xd.npay.max(0) as usize);
+        let (act, val, scale) = star_resolve_column(
+            xd.mode as u8,
+            nk,
+            &xd.kcol[..nk],
+            &xd.kvarno[..nk],
+            &xd.fsrc[..nk],
+            &xd.kx[..nk],
+            &xd.kres[..nk],
+            xd.null_safe,
+            &xd.ftype[..nk],
+            &xd.ktype[..nk],
+            &xd.fatt[..nk],
+            np,
+            &xd.pcol[..np],
+            &xd.pvarno[..np],
+            vatt,
+            vtype,
+            varno,
+            cls,
+            native,
+        );
+        if act == 0 {
+            return Ok(());
+        }
+        let out = &mut *out_ptr;
+        *out = mem::zeroed();
+        if act == 1 {
+            out.attno = val;
+            out.typid = vtype;
+            out.src = SAGG_SRC_ATTR;
+            r.out[0] = 1;
+            return Ok(());
+        }
+        if act == 3 {
+            let _ = star_plan::set_dim_payload_expr(p, d as u64, val as u64, ptr::null_mut())?;
+            xd.pcol[val as usize] = vatt;
+            xd.ptype[val as usize] = vtype;
+            xd.pvarno[val as usize] = varno;
+            xd.pres[val as usize] = 0;
+            xd.npay += 1;
+        }
+        out.typid = vtype;
+        out.scale = scale;
+        out.src = SAGG_SRC_DIM;
+        out.dim = d;
+        out.slot = val;
+        r.out[0] = 1;
+    }
+    Ok(())
+}
+pub fn star_clause_callback_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    unsafe {
+        match r.i[0] {
+            1 => {
+                let cctx = &mut *(r.a[1] as usize as *mut ClauseKeyCtx<'_>);
+                let ci = star_plan::tail::join_key_op(r.a[0] as usize as *mut c_void)?;
+                let fl = ci.0 as u32;
+                let (a, b, opno_coll) = (
+                    ci.1 as usize as *mut PgNode,
+                    ci.2 as usize as *mut PgNode,
+                    ci.3,
+                );
+                let avno = if !a.is_null() {
+                    (pg_fields::var_info(a.cast_const()) & 0xffff) as u32
                 } else {
                     0
                 };
-                if s1_ast_6(40, [root, output_rel, 0, 0, 0, 0], 44, refuse_n)?[0] == 0 {
-                    return Ok(());
-                }
-                let goal = StarGoal {
-                    extra,
-                    group_exprs,
-                    topk: 0,
-                    charge,
-                    cut,
+                let bvno = if !b.is_null() {
+                    (pg_fields::var_info(b.cast_const()) & 0xffff) as u32
+                } else {
+                    0
                 };
-                try_facts(root, input_rel, output_rel, &goal)?;
-            }
-            171 => {
-                let goal = StarGoal {
-                    extra: 0,
-                    group_exprs: 0,
-                    topk: r.i[0] as u32,
-                    charge: 0,
-                    cut: r.a[3],
-                };
-                try_facts(r.a[0], r.a[1], r.a[2], &goal)?;
-            }
-            172 => r.out[0] = dim_project_pexprs(r.a[0], r.i[0] as c_int, r.a[1], r.a[2])?,
-            173 => {
-                let (p, e, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCol);
-                let out = &mut *out_ptr;
-                if hoist_dim_expr(p, e, r.i[0] != 0, out)? {
-                    r.out[0] = 1;
-                    return Ok(());
-                }
-                let info = s1_ast_6(40, [p, e, u64::from(r.i[0] != 0), 0, 0, 0], 14, 0)?;
-                let fl = info[0] as u32;
-                let restype = (info[0] >> 32) as u32;
-                let (ok, unord, last_ord, jrow, scale) = star_joined_col_plan(
+                let (act, dim, sw) = star_classify_clause_key(
+                    cctx.fact,
+                    cctx.dim_rtis,
+                    cctx.left_mask,
                     (fl & 1) != 0,
                     (fl & 2) != 0,
                     (fl & 4) != 0,
-                    (fl & 8) != 0,
-                    (fl & 16) != 0,
+                    !a.is_null(),
+                    avno,
+                    !b.is_null(),
+                    bvno,
                     (fl & 32) != 0,
                     (fl & 64) != 0,
-                    (fl & 128) != 0,
-                    (info[1] & 0xffff_ffff) as i32,
-                    (info[1] >> 32) as i32,
-                    (fl & 256) != 0,
-                    (fl & 512) != 0,
-                    (fl & 1024) != 0,
-                    (fl & 2048) != 0,
                 );
-                if !ok {
-                    return Ok(());
-                }
-                let slot_out = s1_ast_6(
-                    40,
-                    [
-                        p,
-                        e,
-                        u64::from(unord) | (u64::from(jrow) << 1),
-                        last_ord as u32 as u64,
-                        0,
-                        0,
-                    ],
-                    15,
-                    0,
+                r.out[0] = u64::from(
+                    act == 1
+                        || (act == 2
+                            && add_key(
+                                &mut cctx.dims[dim as usize],
+                                if sw { b } else { a },
+                                if sw { a } else { b },
+                                opno_coll as u32,
+                                (opno_coll >> 32) as u32,
+                            )?),
+                );
+            }
+            2 => {
+                let s = &*(r.a[1] as usize as *const StarStmt<'_>);
+                r.out[0] = u64::from(star_compile(r.a[0] as usize as *mut c_void, s)?);
+            }
+            3 => {
+                let s = &*(r.a[1] as usize as *const StarStmt<'_>);
+                star_add(r.a[0] as usize as *mut c_void, s)?;
+            }
+            5 => {
+                let hc = &mut *(r.a[1] as usize as *mut HoistCtx);
+                r.out[0] = hoist_step(r.a[0] as usize as *mut c_void, hc)?;
+            }
+            6 => {
+                r.out[0] = dim_nulling_step(
+                    r.a[0] as usize as *mut c_void,
+                    r.a[1] as usize as *mut c_void,
                 )?;
-                if slot_out[0] == 0 {
-                    return Ok(());
-                }
-                *out = core::mem::zeroed();
-                out.typid = restype;
-                out.scale = scale;
-                out.src = SAGG_SRC_DIM;
-                out.dim = SIFT_AGG_JOINED_DIM;
-                out.slot = slot_out[1] as c_int;
-                out.collid = native_ast::collation(e as *const _)? as u32;
-                r.out[0] = 1;
             }
-            174 => crate::plan::star::plan::star_compile_snap(r.a[0], r.a[1])?,
-            175 => crate::plan::star::plan::star_compile_restore(r.a[0], r.a[1])?,
-            176 => r.out[0] = s1_ast_6(40, [r.a[0], 0, 0, 0, 0, 0], 47, r.i[0])?[0],
-            177 => {
-                let (p, e, out_ptr) = (r.a[0], r.a[1], r.a[2] as usize as *mut CSiftAggCol);
-                let v = s1_bms(15, e, 0, 0)?;
-                if v != 0 && s1_ast_q(40, p, v, r.a[2], 0, 16)?[0] != 0 {
-                    r.out[0] = 1;
-                    return Ok(());
-                }
-                let pi = s1_ast_6(40, [p, 0, 0, 0, 0, 0], 10, 0)?;
-                let (x_u64, dim_rels) = (pi[1], pi[2]);
-                if x_u64 == 0 || v == 0 {
-                    return Ok(());
-                }
-                let vtype = pg_fields::var_type(v as *const _) as u32;
-                if (native_ast::typlen(u32::from(vtype))? as i64) == -2 {
-                    return Ok(());
-                }
-                let x = &mut *(x_u64 as usize as *mut CSiftAggExt);
-                let vp = pg_fields::var_info(v as *const _);
-                let vno = (vp & 0xffff) as u32;
-                let vatt = ((vp >> 16) & 0xffff) as i16;
-                let mut d = -1i32;
-                for i in 0..x.ndims {
-                    let dr = pg_fields::nth(dim_rels as *const _, i64::from(i));
-                    let rids = s1_ast_q(40, dr, 0, 0, 0, 8)?[2];
-                    if s1_bms(0, rids, 0, i64::from(vno))? != 0 {
-                        d = i;
-                    }
-                }
-                if d < 0 {
-                    return Ok(());
-                }
-                let dr = pg_fields::nth(dim_rels as *const _, i64::from(d));
-                if s1_ast_q(40, dr, v, 0, 0, 17)?[0] == 0 {
-                    return Ok(());
-                }
-                let varno = if s1_ast_q(40, dr, 0, 0, 0, 8)?[1] == 0 {
-                    vno
-                } else {
-                    0
-                };
-                let native = s1_ast_q(21, u64::from(vtype), 0, 0, 0, 0)?[0] != 0;
-                let cls = native_ast::type_class(u32::from(vtype))? as u32;
-                let xd = &mut x.dim[d as usize];
-                let (nk, np) = (xd.nkeys.max(0) as usize, xd.npay.max(0) as usize);
-                let (act, val, scale) = star_resolve_column(
-                    xd.mode as u8,
-                    nk,
-                    &xd.kcol[..nk],
-                    &xd.kvarno[..nk],
-                    &xd.fsrc[..nk],
-                    &xd.kx[..nk],
-                    &xd.kres[..nk],
-                    xd.null_safe,
-                    &xd.ftype[..nk],
-                    &xd.ktype[..nk],
-                    &xd.fatt[..nk],
-                    np,
-                    &xd.pcol[..np],
-                    &xd.pvarno[..np],
-                    vatt,
-                    vtype,
-                    varno,
-                    cls,
-                    native,
-                );
-                if act == 0 {
-                    return Ok(());
-                }
-                let out = &mut *out_ptr;
-                *out = core::mem::zeroed();
-                if act == 1 {
-                    out.attno = val;
-                    out.typid = vtype;
-                    out.src = SAGG_SRC_ATTR;
-                    r.out[0] = 1;
-                    return Ok(());
-                }
-                if act == 3 {
-                    let _ = s1_ast_6(40, [p, d as u64, val as u64, 0, 0, 0], 10, 4)?;
-                    xd.pcol[val as usize] = vatt;
-                    xd.ptype[val as usize] = vtype;
-                    xd.pvarno[val as usize] = varno;
-                    xd.pres[val as usize] = 0;
-                    xd.npay += 1;
-                }
-                out.typid = vtype;
-                out.scale = scale;
-                out.src = SAGG_SRC_DIM;
-                out.dim = d;
-                out.slot = val;
-                r.out[0] = 1;
-            }
-            178 => match r.i[0] {
-                1 => {
-                    let cctx = &mut *(r.a[1] as usize as *mut ClauseKeyCtx<'_>);
-                    let ci = s1_ast_q(40, r.a[0], 0, 0, 0, 48)?;
-                    let fl = ci[0] as u32;
-                    let (a, b, opno_coll) = (ci[1], ci[2], ci[3]);
-                    let avno = if a != 0 {
-                        (pg_fields::var_info(a as *const _) & 0xffff) as u32
-                    } else {
-                        0
-                    };
-                    let bvno = if b != 0 {
-                        (pg_fields::var_info(b as *const _) & 0xffff) as u32
-                    } else {
-                        0
-                    };
-                    let (act, dim, sw) = star_classify_clause_key(
-                        cctx.fact,
-                        cctx.dim_rtis,
-                        cctx.left_mask,
-                        (fl & 1) != 0,
-                        (fl & 2) != 0,
-                        (fl & 4) != 0,
-                        a != 0,
-                        avno,
-                        b != 0,
-                        bvno,
-                        (fl & 32) != 0,
-                        (fl & 64) != 0,
-                    );
-                    r.out[0] = u64::from(
-                        act == 1
-                            || (act == 2
-                                && add_key(
-                                    &mut cctx.dims[dim as usize],
-                                    if sw { b } else { a },
-                                    if sw { a } else { b },
-                                    opno_coll as u32,
-                                    (opno_coll >> 32) as u32,
-                                )?),
-                    );
-                }
-                2 => {
-                    let s = &*(r.a[1] as usize as *const StarStmt<'_>);
-                    r.out[0] = u64::from(star_compile(r.a[0], s)?);
-                }
-                3 => {
-                    let s = &*(r.a[1] as usize as *const StarStmt<'_>);
-                    star_add(r.a[0], s)?;
-                }
-                5 => {
-                    let hc = &mut *(r.a[1] as usize as *mut HoistCtx);
-                    r.out[0] = hoist_step(r.a[0], hc)?;
-                }
-                6 => {
-                    r.out[0] = dim_nulling_step(r.a[0], r.a[1])?;
-                }
-                _ => {
-                    let _ = core::ptr::null::<c_void>();
-                }
-            },
             _ => {
-                return Err(SiftError::invalid(format!(
-                    "s1_star_plan: unknown entry {entry}"
-                )));
+                let _ = ptr::null::<c_void>();
             }
-        }
-        Ok(())
+        };
     }
+    Ok(())
 }

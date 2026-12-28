@@ -301,7 +301,7 @@ pub(crate) fn cut_rels_of_path<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<
     }
 }
 
-pub(crate) fn join_cut_rels<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<RelSet, H::Error> {
+pub fn join_cut_rels<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<RelSet, H::Error> {
     let paths = h.list_ptrs(h.pg(AggJoinOp::OwnPaths as u32, root, out, 0)?[0])?;
     if paths.is_empty() {
         return h.bms_read(h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[0]);

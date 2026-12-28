@@ -1,6 +1,8 @@
 use crate::abi::entry::sift_two_run_raw;
+use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
-    c_try, fast, list_len, list_nth_ptr, mcxt_alloc, mcxt_switch, p_u64, u64_p,
+    c_try, fast_clear, fast_estate, fast_plan_state, fast_scan, fast_store, fast_tuple, list_len,
+    list_nth_ptr, mcxt_alloc, mcxt_switch, p_u64, u64_p,
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecShutdownNode, TTSOpsVirtual, list_concat_copy,
@@ -113,14 +115,14 @@ pub(super) unsafe fn store_dimension(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut ds_i = [0u64; 4];
-        let _ = fast(17, p_u64(slot), p_u64(ds_i.as_mut_ptr()), 0);
+        let _ = fast_tuple(opaque(slot), opaque(ds_i.as_mut_ptr()));
         let dv = u64_p::<u64>(ds_i[0]);
         let dn = u64_p::<bool>(ds_i[1]);
         let (off, nc) = (offset as usize, count as usize);
         if !source.is_null() {
             let _ = crate::abi::pg_leaves::pg_op(6, &[3, p_u64(source)])?;
             let mut sp_i = [0u64; 4];
-            let _ = fast(17, p_u64(source), p_u64(sp_i.as_mut_ptr()), 0);
+            let _ = fast_tuple(opaque(source), opaque(sp_i.as_mut_ptr()));
             let sv = u64_p::<u64>(sp_i[0]);
             let sn = u64_p::<bool>(sp_i[1]);
             ptr::copy_nonoverlapping(sv, dv.add(off), nc);
@@ -163,7 +165,7 @@ pub(super) unsafe fn preaggregate(
         let mut completed: bool;
         let st_p = state_tail(state);
         let mut es_info = [0u64; 2];
-        let _ = fast(24, p_u64(estate), p_u64(es_info.as_mut_ptr()), 0);
+        let _ = fast_estate(opaque(estate), opaque(es_info.as_mut_ptr()));
         let snap = u64_p::<c_void>(es_info[0]);
         let (sub, css) = (subplan, custom_scan);
         let ist = agg_state_tail(inner_state);
@@ -175,9 +177,9 @@ pub(super) unsafe fn preaggregate(
         );
         let gr0 = ist.stats.grans_preagg;
         let mut css_i = [0u64; 9];
-        let _ = fast(18, p_u64(css), p_u64(css_i.as_mut_ptr()), 0);
+        let _ = fast_scan(opaque(css), opaque(css_i.as_mut_ptr()));
         let mut sl_i = [0u64; 4];
-        let _ = fast(17, css_i[1], p_u64(sl_i.as_mut_ptr()), 0);
+        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
         let (desc, ectx) = (u64_p::<c_void>(sl_i[2]), u64_p::<c_void>(css_i[3]));
         completed = true;
         for k in 0..(ist.nsources as usize) {
@@ -393,12 +395,12 @@ pub(super) unsafe fn scope_level(
             return Ok(used_scope);
         }
         let mut css_i = [0u64; 9];
-        let _ = fast(18, p_u64(css), p_u64(css_i.as_mut_ptr()), 0);
+        let _ = fast_scan(opaque(css), opaque(css_i.as_mut_ptr()));
         if src.nrt > 0 {
             c_try(|| ExecIndexEvalRuntimeKeys(u64_p(css_i[3]), src.rtkeys, src.nrt))?;
         }
         let mut es_info = [0u64; 2];
-        let _ = fast(24, p_u64(estate), p_u64(es_info.as_mut_ptr()), 0);
+        let _ = fast_estate(opaque(estate), opaque(es_info.as_mut_ptr()));
         let arm_desc = c_try(|| ExecGetResultType(u64_p(arm_ptr)))?;
         let mut delta = false;
         let f: unsafe extern "C" fn(
@@ -417,7 +419,7 @@ pub(super) unsafe fn scope_level(
             *mut c_void,
             *mut bool,
         ) -> bool = crate::abi::pg_leaves::fn_ptr(f_ptr);
-        let ps = u64_p::<c_void>(fast(15, 4, p_u64(css), 0));
+        let ps = u64_p::<c_void>(fast_plan_state(opaque(css)));
         if c_try(|| {
             f(
                 outer_spec.cast(),
@@ -473,9 +475,9 @@ pub(super) unsafe fn run_stream(
     unsafe {
         let st_p = state_tail(state);
         let mut css_i = [0u64; 9];
-        let _ = fast(18, p_u64(state), p_u64(css_i.as_mut_ptr()), 0);
+        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
         let mut sl_i = [0u64; 4];
-        let _ = fast(17, css_i[1], p_u64(sl_i.as_mut_ptr()), 0);
+        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
         let desc = u64_p::<c_void>(sl_i[2]);
         let (spec, inputs, arms, arm_ids, dim) =
             (st_p.spec, st_p.inputs, remaining, ids, dimension);
@@ -525,7 +527,7 @@ pub(super) unsafe fn init_groups(
         let old_context: *mut c_void;
         let st_p = state_tail(state);
         let mut css_i = [0u64; 9];
-        let _ = fast(18, p_u64(state), p_u64(css_i.as_mut_ptr()), 0);
+        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
         let qcx = u64_p::<sift_abi::HostMemCtx>(css_i[5]);
         old_context = mcxt_switch(qcx).cast();
         st_p.gcx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg two groups".as_ptr()))?.cast();
@@ -540,9 +542,9 @@ pub(super) unsafe fn stream_fallback(
     unsafe {
         let st_p = state_tail(state);
         let mut css_i = [0u64; 9];
-        let _ = fast(18, p_u64(state), p_u64(css_i.as_mut_ptr()), 0);
+        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
         let mut sl_i = [0u64; 4];
-        let _ = fast(17, css_i[1], p_u64(sl_i.as_mut_ptr()), 0);
+        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
         let desc = u64_p::<c_void>(sl_i[2]);
         let (dim, dim_ps) = if st_p.ndims != 0 {
             (
@@ -581,10 +583,10 @@ pub(super) unsafe fn sort_groups(
     unsafe {
         let st_p = state_tail(state);
         let mut css_i = [0u64; 9];
-        let _ = fast(18, p_u64(state), p_u64(css_i.as_mut_ptr()), 0);
+        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
         let sl = u64_p::<c_void>(css_i[1]);
         let mut sl_i = [0u64; 4];
-        let _ = fast(17, css_i[1], p_u64(sl_i.as_mut_ptr()), 0);
+        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
         let (vals, nulls, td) = (
             u64_p::<u64>(sl_i[0]),
             u64_p::<bool>(sl_i[1]),
@@ -606,20 +608,20 @@ pub(super) unsafe fn sort_groups(
         for i in 0..(st_p.n_arm_groups as usize) {
             let ag = (*st_p.arm_groups.add(i)).cast::<CSiftAggGroup>();
             loop {
-                let _ = fast(6, css_i[1], 0, 0);
+                let _ = fast_clear(u64_p(css_i[1]));
                 if !c_try(|| sift_agg_group_next(ag, vals.cast(), nulls))? {
                     break;
                 }
-                let _ = fast(6, css_i[1], 1, 0);
+                let _ = fast_store(u64_p(css_i[1]));
                 c_try(|| tuplesort_puttupleslot(st_p.sorted, sl.cast()))?;
             }
         }
         loop {
-            let _ = fast(6, css_i[1], 0, 0);
+            let _ = fast_clear(u64_p(css_i[1]));
             if !c_try(|| sift_agg_group_next(st_p.group.cast(), vals.cast(), nulls))? {
                 break;
             }
-            let _ = fast(6, css_i[1], 1, 0);
+            let _ = fast_store(u64_p(css_i[1]));
             c_try(|| tuplesort_puttupleslot(st_p.sorted, sl.cast()))?;
         }
         c_try(|| tuplesort_performsort(st_p.sorted))?;
@@ -780,12 +782,12 @@ pub(super) unsafe fn next_row(
         let next_slot: *mut c_void;
         let st_p = state_tail(state);
         let mut css_i = [0u64; 9];
-        let _ = fast(18, p_u64(state), p_u64(css_i.as_mut_ptr()), 0);
+        let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
         let sl = u64_p::<c_void>(css_i[1]);
         let mut sl_i = [0u64; 4];
-        let _ = fast(17, css_i[1], p_u64(sl_i.as_mut_ptr()), 0);
+        let _ = fast_tuple(u64_p(css_i[1]), opaque(sl_i.as_mut_ptr()));
         let (vals, nulls) = (u64_p::<u64>(sl_i[0]), u64_p::<bool>(sl_i[1]));
-        let _ = fast(6, css_i[1], 0, 0);
+        let _ = fast_clear(u64_p(css_i[1]));
         let context = crate::host::projection_context(u64_p(css_i[2]), sl, u64_p(css_i[3]))?;
         mcxt_switch(context.cast());
         if !st_p.sorted.is_null() {
@@ -808,14 +810,14 @@ pub(super) unsafe fn next_row(
             while st_p.arm_group_at < st_p.n_arm_groups {
                 let ag = (*st_p.arm_groups.add(st_p.arm_group_at as usize)).cast::<CSiftAggGroup>();
                 if c_try(|| sift_agg_group_next(ag, vals.cast(), nulls))? {
-                    let _ = fast(6, css_i[1], 1, 0);
+                    let _ = fast_store(u64_p(css_i[1]));
                     next_slot = sl;
                     return Ok(next_slot);
                 }
                 st_p.arm_group_at += 1;
             }
             if c_try(|| sift_agg_group_next(st_p.group.cast(), vals.cast(), nulls))? {
-                let _ = fast(6, css_i[1], 1, 0);
+                let _ = fast_store(u64_p(css_i[1]));
                 next_slot = sl;
             } else {
                 next_slot = ptr::null_mut();
@@ -851,7 +853,7 @@ pub(super) unsafe fn shutdown_arms(
 pub(super) unsafe fn rescan_arms(state: *mut sift_abi::PgCustomScanState) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
-        let ps = u64_p::<c_void>(fast(15, 4, p_u64(state), 0));
+        let ps = u64_p::<c_void>(fast_plan_state(opaque(state)));
         for i in 0..list_len(st_p.arms) {
             let arm = list_nth_ptr(st_p.arms, i);
             c_try(|| crate::host::sift_agg_rescan_child(ps, arm))?;
