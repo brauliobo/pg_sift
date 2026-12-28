@@ -374,10 +374,11 @@ pub unsafe fn sift_rs_col_plan_rel(
             (oid, inval, cid)
         };
         let (quar_active, quar_gen) = quarantine_state();
+        let index_quar = quar_active && sift_pg_col::host::agg::sift_index_quarantined(index);
         let in_plan = am_leaf_plan.load(Ordering::Relaxed) != 0;
         let (hit, need_init, need_reset, can_store) = PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
-            if quar_active {
+            if index_quar {
                 if !st.rel_cache_cx.is_null() && !st.rel_cache.is_empty() {
                     if !in_plan || !st.rel_cache_in_plan_used {
                         return (None, false, true, false);
@@ -454,12 +455,14 @@ pub unsafe fn sift_rs_col_plan_rel(
                 sift_r3_rel_private_try(index, rcx, output, eb)
             })?;
             let (quar_after, quar_gen_after) = quarantine_state();
+            let index_quar_after =
+                quar_after && sift_pg_col::host::agg::sift_index_quarantined(index);
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 if in_plan {
                     st.rel_cache_in_plan_used = true;
                 }
-                if !quar_after
+                if !index_quar_after
                     && quar_gen_after == quar_gen
                     && !st.rel_cache_dirty
                     && st.rel_cache_inval == inval

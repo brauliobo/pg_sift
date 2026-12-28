@@ -6,7 +6,7 @@ use crate::scope::store::Phase;
 use crate::scope::store::chunk::cow::{
     CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode, sift_rs_f2b_cow_open, sift_scope_cow_size,
 };
-use crate::scope::store::chunk::cow_plan::{sift_rs_f2b_cow_needs_repack, sift_rs_f2b_cow_write};
+use crate::scope::store::chunk::cow_plan::{cow_dir_write_cost_rs, sift_rs_f2b_cow_write_from};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, range_within};
 use crate::scope::store::delta::journal::sift_rs_f2b_dj_read_hdr;
 use crate::scope::store::pg_leaf::{
@@ -515,10 +515,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
             let mut old_dir = ptr::null();
             status = sift_rs_f2b_cow_open(rel, old_part, hdr_sec.cast(), &mut old_dir, err);
             if status == SiftStatus::Ok && !old_dir.is_null() && !hdr_sec.is_null() {
-                let (n, mut need) = ((*old_dir).n, false);
+                let (n, mut need, mut batch_cost) = ((*old_dir).n, false, 0u64);
                 if n > 0 {
                     status = crate::guard::run_ffi(err, || {
-                        sift_rs_f2b_cow_needs_repack(rel, root, &mut need)
+                        let (sp, bc) = cow_dir_write_cost_rs(rel, old_dir)?;
+                        need = sp;
+                        batch_cost = bc;
+                        Ok(())
                     });
                 }
                 if status == SiftStatus::Ok && n > 0 && need {
@@ -528,6 +531,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                         ((SIFT_PAGE_PAYLOAD - SIFT_PART_HDR_SIZE - 2 * size_of::<CSecInput>())
                             / size_of::<CSiftExtent>()) as u32;
                     let cost = publication_cost
+                        + batch_cost
                         + sift_pg_part_write_cost(
                             rel,
                             payload_pages(hdr_len + maxalign(dir_size)),
@@ -551,7 +555,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                                 dir_size as usize,
                             );
                             status = crate::guard::run_ffi(err, || {
-                                sift_rs_f2b_cow_write(rel, build, ptr::null(), dir)
+                                sift_rs_f2b_cow_write_from(rel, build, ptr::null(), old_dir, dir)
                             });
                             let (mut enc_ptr, mut enc_len) = (ptr::null_mut(), 0u64);
                             if status == SiftStatus::Ok {

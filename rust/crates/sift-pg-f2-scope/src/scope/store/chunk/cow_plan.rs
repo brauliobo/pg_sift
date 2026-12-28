@@ -324,29 +324,52 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_cow_write(
+pub(crate) unsafe fn cow_dir_write_cost_rs(
     rel: *mut HostRel,
-    build: *mut sift_abi::HostBuildGuard,
-    packed: *const c_void,
-    dir: *mut CScopeCowDir,
-) -> Result<(), sift_host::SiftError> {
+    dir: *const CScopeCowDir,
+) -> Result<(bool, u64), sift_host::SiftError> {
     unsafe {
         let spans = cow_spans(dir);
         if spans.is_empty() {
-            return Ok(());
+            return Ok((false, 0));
         }
         let mut write = vec![false; spans.len()];
-        let _ = cow_dir_select_slice(spans, Some(&mut write));
+        let need = cow_dir_select_slice(spans, Some(&mut write));
+        if !need {
+            return Ok((false, 0));
+        }
+        let mut add_cost = 0u64;
+        cow_dir_batches_exec(spans, &write, |_tag, _idxs, blen| {
+            add_cost += sift_f2b_hook_cow_batch_cost(rel, blen);
+            Ok(())
+        })?;
+        Ok((true, add_cost))
+    }
+}
+pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
+    rel: *mut HostRel,
+    build: *mut sift_abi::HostBuildGuard,
+    packed: *const c_void,
+    src_dir: *const CScopeCowDir,
+    dir: *mut CScopeCowDir,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let src_spans: Vec<CScopeCowSpan> = cow_spans(src_dir).to_vec();
+        if src_spans.is_empty() {
+            return Ok(());
+        }
+        let mut write = vec![false; src_spans.len()];
+        let _ = cow_dir_select_slice(&src_spans, Some(&mut write));
         let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> =
-            vec![ptr::null_mut(); spans.len()];
-        cow_dir_batches_exec(spans, &write, |tag, idxs, blen| {
+            vec![ptr::null_mut(); src_spans.len()];
+        cow_dir_batches_exec(&src_spans, &write, |tag, idxs, blen| {
             sift_pg_base::guard::call_host(|__err| {
                 sift_f2b_hook_cow_flush_batch(
                     crate::scope::store::cow::rt::SiftF2bHookCowFlushBatchArgs {
                         rel: rel,
                         build: build,
                         packed: packed,
-                        src_dir: dir,
+                        src_dir: src_dir,
                         parts_cache: parts_cache.as_mut_ptr(),
                         dir: dir,
                         tag: tag,
@@ -359,6 +382,14 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
             })
         })
     }
+}
+pub(crate) unsafe fn sift_rs_f2b_cow_write(
+    rel: *mut HostRel,
+    build: *mut sift_abi::HostBuildGuard,
+    packed: *const c_void,
+    dir: *mut CScopeCowDir,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_f2b_cow_write_from(rel, build, packed, dir, dir) }
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     rel: *mut HostRel,

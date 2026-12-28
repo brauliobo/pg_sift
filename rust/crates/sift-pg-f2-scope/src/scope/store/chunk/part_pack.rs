@@ -84,11 +84,12 @@ pub unsafe fn sift_scope_l1_exact_delta(
         if span_off < off || footer_off + 16 > off + u64::from(len) {
             return false;
         }
-        let from_slice = slice::from_raw_parts(from, len as usize);
         let fpos = (footer_off - off) as usize;
-        let footer_nrec = le_u32(from_slice, fpos);
-        let footer_flags = le_u32(from_slice, fpos + 4);
-        let pool_len = le_u64(from_slice, fpos + 8);
+        let read_u32 = |pos: usize| u32::from_le_bytes(ptr::read_unaligned(from.add(pos).cast()));
+        let read_u64 = |pos: usize| u64::from_le_bytes(ptr::read_unaligned(from.add(pos).cast()));
+        let footer_nrec = read_u32(fpos);
+        let footer_flags = read_u32(fpos + 4);
+        let pool_len = read_u64(fpos + 8);
         let padded_pool = (pool_len + 7) & !7;
         if footer_nrec != l1_span.nrec || (footer_flags & SIFT_SEC_FOOTER_OFF64) != 0 {
             return false;
@@ -103,9 +104,9 @@ pub unsafe fn sift_scope_l1_exact_delta(
         let mut tmp: Vec<u64> = Vec::new();
         for r in 0..l1_span.nrec {
             let nd_pos = (span_off - off) as usize + (r as usize) * L1_NODE_SIZE as usize;
-            let nd_flags = le_u32(from_slice, nd_pos + 12);
-            let bloom_off = le_u32(from_slice, nd_pos + 64);
-            let bloom_len = le_u32(from_slice, nd_pos + 68);
+            let nd_flags = read_u32(nd_pos + 12);
+            let bloom_off = read_u32(nd_pos + 64);
+            let bloom_len = read_u32(nd_pos + 68);
             if bloom_len == 0 || (nd_flags & SIFT_L1_HAS_BLOOM) != 0 || (bloom_len & 7) != 0 {
                 continue;
             }
@@ -122,21 +123,17 @@ pub unsafe fn sift_scope_l1_exact_delta(
             let at = (l1_off + u64::from(bloom_off) - off) as usize;
             tmp.clear();
             tmp.resize(nm, 0);
-            let to_slice = slice::from_raw_parts_mut(to, len as usize);
             if put {
                 let mut prev = 0u64;
                 for (j, slot) in tmp.iter_mut().enumerate() {
-                    let v = {
-                        let p = from.add(at + j * 8);
-                        u64::from_le_bytes(*p.cast::<[u8; 8]>())
-                    };
+                    let v = read_u64(at + j * 8);
                     *slot = v.wrapping_sub(prev);
                     prev = v;
                 }
                 for (j, &val) in tmp.iter().enumerate() {
                     let bytes = val.to_le_bytes();
                     for (b, &byte) in bytes.iter().enumerate() {
-                        to_slice[at + b * nm + j] = byte;
+                        *to.add(at + b * nm + j) = byte;
                     }
                 }
             } else {
@@ -150,7 +147,7 @@ pub unsafe fn sift_scope_l1_exact_delta(
                 let mut acc = 0u64;
                 for (j, &delta) in tmp.iter().enumerate() {
                     acc = acc.wrapping_add(delta);
-                    to_slice[at + j * 8..at + (j + 1) * 8].copy_from_slice(&acc.to_le_bytes());
+                    ptr::copy_nonoverlapping(acc.to_le_bytes().as_ptr(), to.add(at + j * 8), 8);
                 }
             }
         }
