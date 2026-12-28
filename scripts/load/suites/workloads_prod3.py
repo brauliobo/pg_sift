@@ -163,7 +163,8 @@ def ddl_alter_type_tblspc_live(ctx):
     finally:
         ctx.close_sessions()
         db.q('ALTER TABLE IF EXISTS a_tbl SET TABLESPACE pg_default; ALTER TABLE IF EXISTS a_tw SET TABLESPACE pg_default')
-        db.run('DROP TABLESPACE IF EXISTS load_ts')
+        # Advance the redo point past Tablespace/CREATE before removing loc so a later kill -9 recovery does not replay it.
+        db.run('DROP TABLESPACE IF EXISTS load_ts; CHECKPOINT')
         shutil.rmtree(loc, ignore_errors=True)
 
 
