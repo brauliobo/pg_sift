@@ -309,7 +309,7 @@ F2AS_CALL(sift_f2as_key_union, F2AsKeyUnion, sift_f2_key_set_union(r->dest, r->l
 F2AS_CALL(sift_f2as_time_window, F2AsTimeWindow, r->valid = sift_f2_time_window(r->spec, r->predicates, r->count, r->window);)
 F2AS_CALL(sift_f2as_key_plan, F2AsKeyPlan, sift_f2_key_plan(r->relation, r->spec, r->predicates, r->count, r->keys, r->plan);)
 F2AS_CALL(sift_f2as_rel_key_spec, F2AsRelKeySpec, r->valid = sift_f2_rel_key_spec(r->relation, r->spec);)
-F2AS_CALL(sift_f2as_row_bound, F2AsRowBound, sift_key_plan_row_bound(r->plan, r->key, (SiftKeyOp) r->operator, r->value, r->count);)
+F2AS_CALL(sift_f2as_row_bound, F2AsRowBound, sift_key_plan_row_bound(r->key, r->plan, (SiftKeyOp) r->operator, r->value, r->count);)
 F2AS_CALL(sift_f2as_build_keys, F2AsBuildKeys, sift_key_plan_build(r->plan, r->predicates, r->count, r->keys);)
 F2AS_CALL(sift_f2as_order_matches, F2AsOrderMatches, r->matches = sift_f2_native_order_matches(r->scan);)
 F2AS_CALL(sift_f2as_drain, F2AsDrain, sift_f2_stream_drain(r->scan, (void (*) (F2Scan *, uint64)) r->emit);)
