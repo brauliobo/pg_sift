@@ -228,32 +228,35 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
                     let arms = pa.arms;
                     let desc = &*(*o).desc.cast::<CSiftPartDesc>();
                     let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg((*o).rel);
-                    for i in 0..sh.narms {
-                        if !sh.active[i] {
+                    let mut available = sh.active.clone();
+                    for (i, ready) in available.iter_mut().enumerate() {
+                        if !*ready {
                             continue;
                         }
                         let ctx = &mut *sh.ctxs.add(i);
                         probe_one(ctx, o, no_emb, &mut *err);
                         return_on_error!(err, Ok(()));
-                        if (*arms.add(i)).allow_bail && ctx.permanent_no_cube {
-                            (*arms.add(i)).bailed = true;
-                            sh.active[i] = false;
+                        if (*arms.add(i)).allow_bail {
+                            sh.active[i] = !ctx.permanent_no_cube;
+                            *ready = sh.active[i] && (!ctx.gran_data_rejected || ctx.pb.usable);
                         }
                     }
                     let (pok, pchk) = collect_pair_ptrs(sh);
-                    let mut bailed = vec![false; sh.narms];
-                    for i in 0..sh.narms {
-                        bailed[i] = (*arms.add(i)).bailed;
-                    }
-                    bail_paired_arms(&mut bailed, &mut sh.active, &pok, &pchk);
-                    for i in 0..sh.narms {
-                        (*arms.add(i)).bailed = bailed[i];
+                    let mut bailed: Vec<_> = available.iter().map(|ready| !ready).collect();
+                    bail_paired_arms(&mut bailed, &mut available, &pok, &pchk);
+                    if available.contains(&true) {
+                        sh.active = available;
+                    } else {
+                        for (bail, active) in bailed.iter_mut().zip(&sh.active) {
+                            *bail = !active;
+                        }
+                        bail_paired_arms(&mut bailed, &mut sh.active, &pok, &pchk);
                     }
                     sh.lead_idx = -1;
-                    for i in 0..sh.narms {
-                        if sh.active[i] {
+                    for (i, bail) in bailed.into_iter().enumerate() {
+                        (*arms.add(i)).bailed = bail;
+                        if !bail && sh.lead_idx < 0 {
                             sh.lead_idx = i as i32;
-                            break;
                         }
                     }
                 }

@@ -332,9 +332,6 @@ pub(super) unsafe fn bind_cubes(
             let cd = &ppr.cube[k] as *const _ as *const CSiftPreaggCubeDesc;
             let mut st = CSiftPreaggCubeStats::default();
             sift_f2pg_two_part_cube_stats(pp, k as i32, &mut st);
-            if st.bytes == 0 {
-                continue;
-            }
             let mut cand: CTwoPartBind = FromZeros::new_zeroed();
             cand.pp = pp;
             cand.derived = derived;
@@ -413,6 +410,10 @@ pub(super) unsafe fn bind_cubes(
                 continue;
             }
             schema_ok = true;
+            if st.bytes == 0 {
+                ctx.gran_data_rejected = true;
+                continue;
+            }
             let dscore = sift_agg_preagg_dist_score(
                 opt_slice(cand.dist_mode.as_ptr(), (*ctx.plan).naggs as usize),
                 (*ctx.plan).naggs,

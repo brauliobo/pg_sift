@@ -69,15 +69,21 @@ WITH base AS NOT MATERIALIZED (
 $q$, days)
 $f$;
 
--- Per-fact answers of the full cube (label, band), the label rollup and the fact rollup, in one statement
-CREATE FUNCTION pg_temp.per_fact(days text) RETURNS text LANGUAGE sql AS $f$
-SELECT pg_temp.items(days) || $q$
-, arms AS (
+CREATE FUNCTION pg_temp.label_arms() RETURNS text LANGUAGE sql AS $f$
+SELECT $q$
   SELECT id, site_id, label, band, avg(val) AS val, count(*) FILTER (WHERE flag = 'pos') AS pos
   FROM items WHERE label IS NOT NULL GROUP BY 1, 2, 3, 4
   UNION ALL
   SELECT id, site_id, label, NULL::text, avg(val), count(*) FILTER (WHERE flag = 'pos')
   FROM items WHERE label IS NOT NULL GROUP BY 1, 2, 3
+$q$
+$f$;
+
+-- Per-fact answers of the full cube (label, band), the label rollup and the fact rollup, in one statement
+CREATE FUNCTION pg_temp.per_fact(days text) RETURNS text LANGUAGE sql AS $f$
+SELECT pg_temp.items(days) || $q$
+, arms AS (
+$q$ || pg_temp.label_arms() || $q$
   UNION ALL
   SELECT id, site_id, NULL::text, NULL::text, avg(val), count(*) FILTER (WHERE flag = 'pos')
   FROM items GROUP BY 1, 2
@@ -138,6 +144,23 @@ CREATE INDEX events_monthly ON events USING sift_preagg (site_id, date_trunc('mo
 SELECT $$date '2025-02-01' AND date '2025-05-31'$$ AS months \gset
 SELECT 'month_grain_per_fact', * FROM pg_temp.check(pg_temp.per_fact(:'months'));
 SELECT 'month_grain_by_label', * FROM pg_temp.check(pg_temp.additive(:'months', 'label'));
+
+DROP INDEX events_monthly, events_col;
+UPDATE events SET day = CASE WHEN id <= 768 THEN date '2025-01-01' + ((id - 1) / 64)::int
+                              ELSE date '2025-02-01' END,
+                  doc = doc || '{"mapped":true}'::jsonb;
+VACUUM (FREEZE, ANALYZE) events;
+CREATE INDEX events_col ON events USING sift_col (id, site_id, day, doc)
+  WITH (key_order = 'site_id, day', time_slice = '1 month',
+        paths = 'doc.mapped astext, doc.items[]{tag astext, code astext, flag astext, val float8}', preagg = 'off');
+CREATE INDEX events_daily ON events USING sift_preagg (site_id, day)
+  WITH (base = events_col, unnest = 'doc.items', dims = 'label, band', list_lookup = :'lookup', :pf);
+SELECT 'sparse_first_part', * FROM pg_temp.check(pg_temp.items($$date '2025-01-03' AND date '2025-02-19'$$) || $q$
+, arms AS (
+$q$ || pg_temp.label_arms() || $q$
+)
+SELECT label, band, round(avg(val)::numeric, 6), sum(pos), count(DISTINCT id) FROM arms GROUP BY 1, 2
+$q$);
 
 DROP SCHEMA rollup_fold CASCADE;
 DROP EXTENSION pg_sift;
