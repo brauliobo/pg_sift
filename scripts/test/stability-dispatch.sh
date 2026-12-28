@@ -178,7 +178,7 @@ touch "$fx/sql/sub/a.sql" "$fx/sql/sub/b.sql" "$fx/sql/deep/c.sql"
 
 run_stub_regress() {
 	: >"$calls"
-	env PATH="$bin:$PATH" SIFT_TMP="$tmp/cluster" SIFT_PORT=56100 SIFT_REGRESS_JOBS=1 STUB_CALLS="$calls" "$@" >"$tmp/stub.out" 2>&1
+	env -u SIFT_ROOT -u SIFT_INITDB_TEMPLATE PATH="$bin:$PATH" SIFT_TMP="$tmp/cluster" SIFT_PORT=56100 SIFT_REGRESS_JOBS=1 STUB_CALLS="$calls" "$@" >"$tmp/stub.out" 2>&1
 }
 
 run_stub_regress SIFT_REGRESS_DIR="$fx" "$REPO/scripts/pgtest.sh" regress || bad "stub unsharded regress failed"

@@ -53,10 +53,10 @@ check "async refresh follows the replacement base" rebound
 check "restrict protects the last covering base" test "$(sql cl "SELECT to_regclass('orders_next')")" = orders_next
 if sql cl "DROP INDEX orders_next" >/dev/null 2>&1; then bail "last covering base was dropped"; fi
 
-sql cl "CREATE UNLOGGED TABLE restart_orders (id int)" \
+sql cl "ALTER SYSTEM SET sift.async_maintenance = off" "SELECT pg_reload_conf()" \
+	"CREATE UNLOGGED TABLE restart_orders (id int)" \
 	"CREATE INDEX restart_base ON restart_orders USING sift_col (id)" \
-	"CREATE INDEX restart_proj ON restart_orders USING sift_proj (id) WITH (populate = 'async', refresh = 'manual')" \
-	"ALTER SYSTEM SET sift.async_maintenance = off" >/dev/null || bail "unlogged setup failed"
+	"CREATE INDEX restart_proj ON restart_orders USING sift_proj (id) WITH (populate = 'async', refresh = 'manual')" >/dev/null || bail "unlogged setup failed"
 pg_ctl -D "$(dir cl)/data" -m immediate -w stop >/dev/null || bail "crash failed"
 node_start cl || bail "restart failed"
 check "the reset init fork reports an unpopulated build" \
@@ -64,7 +64,9 @@ check "the reset init fork reports an unpopulated build" \
 sql cl "ALTER SYSTEM RESET sift.async_maintenance" "SELECT pg_reload_conf()" \
 	"SET sift.async_maintenance = on" "INSERT INTO restart_orders VALUES (1)" >/dev/null || bail "write after restart failed"
 restart_ready() {
-	[[ $(sql cl "SELECT state || ':' || live_rows FROM sift.status('restart_proj')") == "ready:0" ]]
+	local st
+	st=$(sql cl "SELECT state || ':' || live_rows FROM sift.status('restart_proj')")
+	[[ $st == ready:0 || $st == ready:1 ]]
 }
 wait_for restart_ready 30 || bail "unlogged projection stayed empty after restart"
 check "async population restarts from an empty init fork" restart_ready

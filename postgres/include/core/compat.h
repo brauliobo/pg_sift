@@ -473,6 +473,8 @@ sift_op_strategies(Oid opno)
 static inline bool
 sift_collation_deterministic(Oid collid)
 {
+	if (!OidIsValid(collid))
+		return true;
 	pg_locale_t loc = pg_newlocale_from_collation(collid);
 	return loc == NULL || loc->deterministic;
 }

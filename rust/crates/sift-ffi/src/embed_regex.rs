@@ -1,14 +1,15 @@
 //! Thin C ABI shim exposing `sift_bm25::regex` as `pg_regcomp`/`pg_regexec`/`pg_regprefix`/
 //! `pg_regfree`/`pg_regerror` for embedded hosts (`host-embed`: SQLite and MariaDB).
 
-use core::ffi::{c_char, c_int, c_long, c_uint, c_void};
+#[cfg(feature = "host-embed")]
+use core::ffi::c_char;
+use core::ffi::{c_int, c_long, c_uint, c_void};
 use core::ptr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use sift_bm25::regex::{
-    REG_EXACT, REG_NOMATCH, REG_OKAY, REG_PREFIX, REG_UBACKREF, RegMatch, Regex, RegexError,
-    error_message,
-};
+#[cfg(feature = "host-embed")]
+use sift_bm25::regex::{REG_EXACT, REG_NOMATCH, REG_PREFIX, error_message};
+use sift_bm25::regex::{REG_OKAY, REG_UBACKREF, RegMatch, Regex, RegexError};
 
 const REMAGIC: c_int = 0xfed7;
 
@@ -31,17 +32,7 @@ struct EmbedRegMatch {
 
 /// Compiles a UCS-4 (`pg_wchar`) pattern into `re`.
 ///
-/// # Safety
-/// `re` must point to a valid writable `EmbedRegexT`; `pattern` must be valid for `len` `u32`
-/// elements when `len > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pg_regcomp(
-    re: *mut EmbedRegexT,
-    pattern: *const u32,
-    len: usize,
-    cflags: c_int,
-    _collation: c_uint,
-) -> c_int {
+fn regcomp_inner(re: *mut EmbedRegexT, pattern: *const u32, len: usize, cflags: c_int) -> c_int {
     let res = catch_unwind(AssertUnwindSafe(|| {
         if re.is_null() || (len > 0 && pattern.is_null()) {
             return RegexError::InvArg.code();
@@ -70,22 +61,43 @@ pub unsafe extern "C" fn pg_regcomp(
     res.unwrap_or_else(|_| RegexError::Assert.code())
 }
 
-/// Executes a compiled regex against `data[..len]` starting at `search_start`.
-///
 /// # Safety
-/// `re` must point to a live `EmbedRegexT` initialized by `pg_regcomp`; `data` must be valid
-/// for `len` `u32` elements when `len > 0`; `pmatch` must be valid for `nmatch` `EmbedRegMatch`
-/// entries when `nmatch > 0`.
+/// `re` must point to a valid writable `EmbedRegexT`; `pattern` must be valid for `len` `u32`
+/// elements when `len > 0`.
+#[cfg(feature = "host-embed")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pg_regexec(
+pub unsafe extern "C" fn pg_regcomp(
+    re: *mut EmbedRegexT,
+    pattern: *const u32,
+    len: usize,
+    cflags: c_int,
+    _collation: c_uint,
+) -> c_int {
+    regcomp_inner(re, pattern, len, cflags)
+}
+
+/// # Safety
+/// Same contract as `pg_regcomp`; exported under `testing` for `test/scaling` without colliding
+/// with PostgreSQL's own `pg_regcomp` symbol.
+#[cfg(all(not(feature = "host-embed"), feature = "testing"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_embed_regcomp(
+    re: *mut EmbedRegexT,
+    pattern: *const u32,
+    len: usize,
+    cflags: c_int,
+    _collation: c_uint,
+) -> c_int {
+    regcomp_inner(re, pattern, len, cflags)
+}
+
+fn regexec_inner(
     re: *mut EmbedRegexT,
     data: *const u32,
     len: usize,
     search_start: usize,
-    _details: *mut c_void,
     nmatch: usize,
     pmatch: *mut c_void,
-    _eflags: c_int,
 ) -> c_int {
     let res = catch_unwind(AssertUnwindSafe(|| {
         if re.is_null() || (len > 0 && data.is_null()) {
@@ -136,10 +148,49 @@ pub unsafe extern "C" fn pg_regexec(
     res.unwrap_or_else(|_| RegexError::Assert.code())
 }
 
+/// Executes a compiled regex against `data[..len]` starting at `search_start`.
+///
+/// # Safety
+/// `re` must point to a live `EmbedRegexT` initialized by `pg_regcomp`; `data` must be valid
+/// for `len` `u32` elements when `len > 0`; `pmatch` must be valid for `nmatch` `EmbedRegMatch`
+/// entries when `nmatch > 0`.
+#[cfg(feature = "host-embed")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_regexec(
+    re: *mut EmbedRegexT,
+    data: *const u32,
+    len: usize,
+    search_start: usize,
+    _details: *mut c_void,
+    nmatch: usize,
+    pmatch: *mut c_void,
+    _eflags: c_int,
+) -> c_int {
+    regexec_inner(re, data, len, search_start, nmatch, pmatch)
+}
+
+/// # Safety
+/// Same contract as `pg_regexec`; exported under `testing` for `test/scaling`.
+#[cfg(all(not(feature = "host-embed"), feature = "testing"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_embed_regexec(
+    re: *mut EmbedRegexT,
+    data: *const u32,
+    len: usize,
+    search_start: usize,
+    _details: *mut c_void,
+    nmatch: usize,
+    pmatch: *mut c_void,
+    _eflags: c_int,
+) -> c_int {
+    regexec_inner(re, data, len, search_start, nmatch, pmatch)
+}
+
 /// Extracts the mandatory literal prefix of `re`, allocating `*string` with `palloc`.
 ///
 /// # Safety
 /// `re`, `string`, and `slength` must be valid non-null pointers.
+#[cfg(feature = "host-embed")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pg_regprefix(
     re: *mut EmbedRegexT,
@@ -181,12 +232,7 @@ pub unsafe extern "C" fn pg_regprefix(
     res.unwrap_or_else(|_| RegexError::Assert.code())
 }
 
-/// Frees the compiled regex owned by `re`.
-///
-/// # Safety
-/// `re` must be null or point to a valid `EmbedRegexT` initialized by `pg_regcomp`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pg_regfree(re: *mut EmbedRegexT) {
+fn regfree_inner(re: *mut EmbedRegexT) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if re.is_null() {
             return;
@@ -205,10 +251,29 @@ pub unsafe extern "C" fn pg_regfree(re: *mut EmbedRegexT) {
     }));
 }
 
+/// Frees the compiled regex owned by `re`.
+///
+/// # Safety
+/// `re` must be null or point to a valid `EmbedRegexT` initialized by `pg_regcomp`.
+#[cfg(feature = "host-embed")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_regfree(re: *mut EmbedRegexT) {
+    regfree_inner(re);
+}
+
+/// # Safety
+/// Same contract as `pg_regfree`; exported under `testing` for `test/scaling`.
+#[cfg(all(not(feature = "host-embed"), feature = "testing"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_embed_regfree(re: *mut EmbedRegexT) {
+    regfree_inner(re);
+}
+
 /// Formats a human-readable regex error message into `errbuf[..errbuf_size]`.
 ///
 /// # Safety
 /// `errbuf` must be valid for `errbuf_size` writable bytes when `errbuf_size > 0`.
+#[cfg(feature = "host-embed")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pg_regerror(
     errcode: c_int,

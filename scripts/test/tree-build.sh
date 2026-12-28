@@ -24,7 +24,7 @@ library() { rm -rf "$TMP/root"; [[ -z $1 ]] || { mkdir -p "${lib%/*}"; printf '\
 expect() {
 	local desc=$1 runs=$2 msg=$3 out; shift 3
 	rm -f "$TMP/ran"; rm -rf "$TMP/c"
-	out=$(PATH=$TMP/bin:$PATH SIFT_TMP=$TMP/c SIFT_ROOT=$TMP/root SIFT_PORT=56990 SIFT_PORT_MAX=56999 "$REPO/scripts/pgtest.sh" "$@" 2>&1)
+	out=$(env -u SIFT_INITDB_TEMPLATE PATH="$TMP/bin:$PATH" SIFT_TMP="$TMP/c" SIFT_ROOT="$TMP/root" SIFT_PORT=56990 SIFT_PORT_MAX=56999 "$REPO/scripts/pgtest.sh" "$@" 2>&1)
 	if [[ $runs == yes ]]; then
 		[[ -s $TMP/ran ]] && echo "ok: $desc" || { echo "FAIL: $desc: nothing ran"$'\n'"$out"; fail=1; }
 	elif [[ -s $TMP/ran ]]; then echo "FAIL: $desc: $(<"$TMP/ran") ran on a library that is not this tree's"$'\n'"$out"; fail=1

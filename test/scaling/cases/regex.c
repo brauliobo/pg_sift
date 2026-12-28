@@ -9,6 +9,10 @@
 
 #include "op_counters.h"
 
+extern int sift_embed_regcomp(regex_t *re, const pg_wchar *pattern, size_t len, int cflags, Oid collation);
+extern int sift_embed_regexec(regex_t *re, const pg_wchar *data, size_t len, size_t search_start, void *details, size_t nmatch, void *pmatch, int eflags);
+extern void sift_embed_regfree(regex_t *re);
+
 static void
 match(const char *pattern, uint32_t len, char fill, int want)
 {
@@ -21,7 +25,7 @@ match(const char *pattern, uint32_t len, char fill, int want)
 		pat[i] = (unsigned char) pattern[i];
 	for (uint32_t i = 0; i < len; i++)
 		text[i] = (unsigned char) fill;
-	int			rc = pg_regcomp(&re, pat, plen, REG_ADVANCED, C_COLLATION_OID);
+	int			rc = sift_embed_regcomp(&re, pat, plen, REG_ADVANCED, C_COLLATION_OID);
 
 	if (rc != REG_OKAY)
 	{
@@ -29,14 +33,14 @@ match(const char *pattern, uint32_t len, char fill, int want)
 		abort();
 	}
 	OP_BEGIN();
-	rc = pg_regexec(&re, text, len, 0, NULL, 0, NULL, 0);
+	rc = sift_embed_regexec(&re, text, len, 0, NULL, 0, NULL, 0);
 	OP_END();
 	if (rc != want)
 	{
-		fprintf(stderr, "regex case: %s on %u chars: pg_regexec %d, want %d\n", pattern, len, rc, want);
+		fprintf(stderr, "regex case: %s on %u chars: sift_embed_regexec %d, want %d\n", pattern, len, rc, want);
 		abort();
 	}
-	pg_regfree(&re);
+	sift_embed_regfree(&re);
 	free(pat);
 	free(text);
 }

@@ -9,6 +9,7 @@ $(eval $(call sift_rs_harness,$(OUT),host-pg))
 $(eval $(call sift_host_pg_archive,$(OUT),$(OUT)/pg))
 # a build of one use, inside the scratch of a CI job: no incremental state
 export CARGO_PROFILE_SIFT_OPT_INCREMENTAL := false
+unexport RUSTC_WRAPPER
 export RUSTC_WORKSPACE_WRAPPER := $(abspath rustc-sancov.sh)
 export RUSTC_SANCOV := -Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=3 -Cllvm-args=-sanitizer-coverage-trace-pc -Cllvm-args=-sanitizer-coverage-trace-compares
 SHELL    = bash

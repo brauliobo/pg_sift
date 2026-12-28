@@ -173,7 +173,7 @@ if [[ $MODE == --selftest ]]; then
 		for f in postgres/rt/session.c "$REPO"/sql/*.sql "$REPO"/sql/[0-9]*/*.sql; do
 			f=${f#"$REPO"/}
 			_areas_regex_into "$f"
-			[[ $_AREA_OUT == *'|.' ]] || { echo "FAIL: areas: $f does not select every job"; bad=1; }
+			[[ $_AREA_OUT == '.' || $_AREA_OUT == *'|.' ]] || { echo "FAIL: areas: $f does not select every job"; bad=1; }
 		done
 		# transitive SQL include consumers: every \i and \ir edge in both selectors, plus deliberate edge-removal control and compat_push_sql
 		out=$(python3 -I "$REPO/scripts/ci/sql-inputs.py" --selftest 2>&1) || { echo "FAIL: sql-inputs --selftest: $out"; bad=1; }

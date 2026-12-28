@@ -268,7 +268,12 @@ static bool ioss_walk(PlanState *ps, void *context) {
 	}
 	return planstate_tree_walker(ps, ioss_walk, context);
 }
-void sift_col_ioss_want(QueryDesc *qd) { (void) ioss_walk(qd->planstate, qd->plannedstmt); }
+void sift_col_ioss_want(QueryDesc *qd) {
+	PlanState *ps = qd->planstate;
+	if (!ps || (IsA(ps, IndexScanState) && ps->initPlan == NIL && ps->subPlan == NIL))
+		return;
+	(void) ioss_walk(ps, qd->plannedstmt);
+}
 bool sift_col_ioss_take(Relation index, bool *ordered, bool *ordpair, Bitmapset **want) {
 	IossWant *cur = sift_rs_ioss_cur();
 	return (*ordered = *ordpair = false), (*want = NULL),
@@ -278,14 +283,22 @@ bool sift_col_ioss_take(Relation index, bool *ordered, bool *ordpair, Bitmapset 
 			   : false;
 }
 static void col_executor_start(QueryDesc *qd, int eflags) {
+	bool writes = qd->operation != CMD_SELECT || qd->plannedstmt->hasModifyingCTE;
 	(void) (prev_col_executor_start ? (prev_col_executor_start(qd, eflags), 0)
 									: (standard_ExecutorStart(qd, eflags), 0),
 			!(eflags & EXEC_FLAG_EXPLAIN_ONLY)
 				? (sift_col_ioss_want(qd), (qd->plannedstmt->parallelModeNeeded ? (sift_col_flush_held(), 0) : 0),
-				   sift_col_stmt_start(qd), 0)
+				   (writes ? (sift_col_stmt_start(qd), 0) : 0))
 				: 0);
 }
-static void col_executor_finish(QueryDesc *qd) { (void) (sift_col_stmt_finish(qd), prev_col_executor_finish ? (prev_col_executor_finish(qd), 0) : (standard_ExecutorFinish(qd), 0)); }
+static void col_executor_finish(QueryDesc *qd) {
+	if (qd->operation != CMD_SELECT || qd->plannedstmt->hasModifyingCTE)
+		sift_col_stmt_finish(qd);
+	if (prev_col_executor_finish)
+		prev_col_executor_finish(qd);
+	else
+		standard_ExecutorFinish(qd);
+}
 typedef struct ColCheckOps {
 	Oid			indexoid;
 	const SiftColFormatOps *ops;

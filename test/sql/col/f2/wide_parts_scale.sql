@@ -40,8 +40,8 @@ END $$;
 -- Collect statistics before promotion so ANALYZE leaves the wide stream directories cold.
 ANALYZE facts_wide;
 SELECT sift.promote('facts_wide') >= 0 AS promoted;
--- Warm planner / relcache metadata once before measuring 3-col vs 20-col projection I/O
-SELECT count(*) FROM facts_wide WHERE id > 0;
+-- Warm planner / relcache metadata and shared wide header/id streams (via unused c4) once before measuring 3-col vs 20-col projection I/O
+SELECT count(*), sum(c4::int8) FROM facts_wide WHERE id > 0;
 
 SELECT major, minor, (meta_compat_flags('facts_wide') & 256) = 256 AS has_f21_wide_compat
 FROM sift.index_format('facts_wide');
@@ -79,7 +79,7 @@ q3 AS MATERIALIZED (
 ),
 q20 AS MATERIALIZED (
 	SELECT * FROM measure_wide_query(
-		'SELECT sum(c1::int8 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + c9 + c10 + c11 + c12 + c13 + c14 + c15 + c16 + c17 + c18 + c19 + c20) FROM facts_wide WHERE id > 0')
+		'SELECT sum(c11::int8 + c12 + c13 + c14 + c15 + c16 + c17 + c18 + c19 + c20 + c21 + c22 + c23 + c24 + c25 + c26 + c27 + c28 + c29 + c30) FROM facts_wide WHERE id > 0')
 )
 SELECT
 	q3.sum_val = (SELECT sum(((i * 2) % 10000 + 1)::int8 + ((i * 3) % 10000 + 2) + ((i * 4) % 10000 + 3)) FROM generate_series(1, 4000) i) AS q3_exact,

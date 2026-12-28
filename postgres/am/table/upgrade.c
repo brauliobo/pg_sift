@@ -421,7 +421,23 @@ static bool f2_pr_walk_ps(PlanState *ps, void *est) {
 	}
 	return planstate_tree_walker(ps, f2_pr_walk_ps, est);
 }
-static void f2_pr_exec_start(QueryDesc *qd, int ef) { f2_exec_start_run(qd, ef, f2_pr_prev_exec_start, f2_pr_walk_ps, false); }
+static void f2_pr_exec_start(QueryDesc *qd, int ef) {
+	PlanState *ps;
+	if (f2_pr_prev_exec_start)
+		f2_pr_prev_exec_start(qd, ef);
+	else
+		standard_ExecutorStart(qd, ef);
+	ps = qd->planstate;
+	if ((ef & EXEC_FLAG_EXPLAIN_ONLY) || !ps ||
+		(IsA(ps, IndexScanState) && ps->initPlan == NIL && ps->subPlan == NIL) ||
+		!sift_db_has_extension())
+		return;
+	{
+		MemoryContext old = MemoryContextSwitchTo(qd->estate->es_query_cxt);
+		(void) f2_pr_walk_ps(ps, qd->estate);
+		MemoryContextSwitchTo(old);
+	}
+}
 F2_LEAF(void, sift_f2_pg_pr_init_hook, (void)) {
 	f2_pr_prev_exec_start = ExecutorStart_hook;
 	ExecutorStart_hook = f2_pr_exec_start;
@@ -474,7 +490,16 @@ static bool epq_walk_plan(PlanState *ps, void *arg pg_attribute_unused()) {
 	}
 	return planstate_tree_walker(ps, epq_walk_plan, arg);
 }
-static void epq_executor_start(QueryDesc *qd, int eflags) { f2_exec_start_run(qd, eflags, prev_epq_executor_start, epq_walk_plan, true); }
+static void epq_executor_start(QueryDesc *qd, int eflags) {
+	if (qd->operation == CMD_SELECT && !qd->plannedstmt->hasModifyingCTE) {
+		if (prev_epq_executor_start)
+			prev_epq_executor_start(qd, eflags);
+		else
+			standard_ExecutorStart(qd, eflags);
+		return;
+	}
+	f2_exec_start_run(qd, eflags, prev_epq_executor_start, epq_walk_plan, true);
+}
 void sift_epq_init(void) {
 	prev_epq_executor_start = ExecutorStart_hook;
 	ExecutorStart_hook = epq_executor_start;
