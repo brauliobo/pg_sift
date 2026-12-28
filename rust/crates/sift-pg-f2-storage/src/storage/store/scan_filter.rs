@@ -127,7 +127,7 @@ unsafe extern "C" fn store_gf_load_whole(
         let (r, s, gb) = (&*(*gf.p).r, &*(*gf.p).s, &*gf.gb);
         let o = &*s.o;
         let np = o.npreds.max(0) as usize;
-        let chunks_base = gb.view.hdr.add(16).cast::<CSiftChunkRef>();
+        let chunks_base = gb.view.hdr.add(1).cast::<CSiftChunkRef>();
         let mut cands = Vec::with_capacity(np);
         for k in 0..np {
             let pcol = (*r.phys_preds.add(k)).col;
@@ -230,7 +230,7 @@ unsafe extern "C" fn store_gf_chunk_len(ctx: *mut c_void, _g: u32, col: c_int) -
             return 0;
         }
         {
-            let chunks_base = (*gf.gb).view.hdr.add(16).cast::<CSiftChunkRef>();
+            let chunks_base = (*gf.gb).view.hdr.add(1).cast::<CSiftChunkRef>();
             (*chunks_base.add((pcol + 1) as usize)).len
         }
     }

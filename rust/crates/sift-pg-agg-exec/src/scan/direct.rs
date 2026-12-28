@@ -453,10 +453,9 @@ pub fn prepare_group(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             let info = css_info(a.p0.cast());
             let desc = slot_desc(u64_p(info[1]));
             if sp.nparts == 0 && sp.ext.is_null() && sp.text_indexoid == 0 {
-                let (plan, qual) = crate::host::scan_plan_qual(a.p0)?;
+                let (_plan, qual) = crate::host::scan_plan_qual(a.p0)?;
                 let has_qual = !qual.is_null();
-                let plan_rows = crate::abi::pg_leaves::node_fields(15, plan.cast_const().cast())
-                    .map_or(0.0, |r| f64::from_bits(r[5]));
+                let plan_rows = crate::leaf::rows_th::sift_r3_th_plan_rows(a.p0.cast());
                 let s0 = &*st.sources;
                 st.group = c_try(|| {
                     sift_agg_gpu_agg(SiftAggGpuAggArgs {
