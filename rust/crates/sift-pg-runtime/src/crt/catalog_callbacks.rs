@@ -796,30 +796,30 @@ pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut 
                 0
             }
             Some(CoreCallback::InitQuarantineSet) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::qset_init_rs(a.cast());
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::qset_init_rs(a.cast());
                 0
             }
             Some(CoreCallback::InitQuarantine) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::quar_init_rs(a.cast());
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quar_init_rs(a.cast());
                 0
             }
             Some(CoreCallback::ForgetFlag) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::flag_forget_rs(a.cast());
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::flag_forget_rs(a.cast());
                 0
             }
             Some(CoreCallback::EndTransaction) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_xact_rs();
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_xact_rs();
                 0
             }
             Some(CoreCallback::QuarantineRows) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_rows_srf(a.cast());
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_rows_srf(a.cast());
                 0
             }
             Some(CoreCallback::MetaQuarantined) => u64::from(
-                sift_pg_agg_plan::plan::quarantine::pg_entry::meta_quarantined_rs(b as u32),
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::meta_quarantined_rs(b as u32),
             ),
             Some(CoreCallback::QuarantineWorker) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_main_rs(b);
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_main_rs(b);
                 0
             }
             #[cfg(feature = "testing")]
@@ -829,7 +829,9 @@ pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut 
             }
             #[cfg(feature = "testing")]
             Some(CoreCallback::TestQuarantineActive) => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::test_quarantine_active_rs(a.cast())
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::test_quarantine_active_rs(
+                    a.cast(),
+                )
             }
             _ => 0,
         }

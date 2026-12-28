@@ -251,7 +251,7 @@ unsafe fn flush_if_wanted(
         Ok(())
     }
 }
-pub(crate) use crate::f2::storage::l0::ops::pg::href_append::part_change_unlock_l0 as hot_part_lock_release;
+pub use crate::f2::storage::l0::ops::pg::href_append::part_change_unlock_l0 as hot_part_lock_release;
 pub(super) fn hot_gate(which: i32) -> Result<(), SiftError> {
     let mut r = StageRows {
         kind: 2,

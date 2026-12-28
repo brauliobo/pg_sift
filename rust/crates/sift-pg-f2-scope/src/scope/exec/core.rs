@@ -1,3 +1,4 @@
+pub use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::{ptr, slice};
@@ -8,16 +9,6 @@ use sift_f2_agg::scope::exec::{
     sort_dedup_i64, subset_sorted_i64, topn_merge_kway, topn_sort_rows,
 };
 use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
-/// C-ABI mirror of `SiftScopeDimSet` (`src/col/f2/agg/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftScopeDimSetC {
-    pub vals: *mut i64,
-    pub n: i32,
-    pub has_null: bool,
-    pub missing: bool,
-    pub empty: bool,
-}
 pub fn sift_scope_quarter_of(month_id: i32) -> i32 {
     quarter_of_month(month_id)
 }

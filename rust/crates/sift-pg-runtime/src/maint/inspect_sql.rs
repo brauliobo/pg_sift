@@ -27,13 +27,13 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::maint::inspect::{
+use sift_pg_agg_plan_cold::plan::maint::inspect::{
     CMaintDiag, CMaintHistoryEntry, CMaintObsView, CMaintRelObs, SIFT_MAINT_HISTORY_SLOTS,
     sift_maint_obs_read, sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name,
     sift_rs_maint_history_collect, sift_rs_maint_pacer_mode_name, sift_rs_maint_pool_name,
     sift_rs_maint_rebuild_reasons, sift_rs_maint_tally_summary, sift_rs_maint_worker_blocker_fmt,
 };
-use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_launcher_preloaded;
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_launcher_preloaded;
 const SIFT_MHIST_MANUAL: u8 = 1;
 const SIFT_MHIST_HAS_BLOCKS: u8 = 2;
 const HISTORY_TYPES: [u32; 19] = [

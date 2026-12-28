@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_manifest_read_scopes(
         })
     }
 }
-pub(crate) unsafe fn sift_manifest_read_tier(
+pub unsafe fn sift_manifest_read_tier(
     rel: *mut sift_abi::HostRel,
     meta: &SiftColMetaPageData,
     ntier: &mut c_int,
@@ -265,7 +265,7 @@ pub(crate) fn tier_blocks_inner(
     unsafe { sift_rs_tierdir_blocks(rel, meta, &mut blks, &mut n) }?;
     Ok((blks, n))
 }
-pub(crate) unsafe fn sift_manifest_find_tier(
+pub unsafe fn sift_manifest_find_tier(
     rel: *mut sift_abi::HostRel,
     meta: &SiftColMetaPageData,
     part_gen: u64,
@@ -281,7 +281,7 @@ pub(crate) unsafe fn sift_manifest_find_tier(
         })
     }
 }
-pub(crate) unsafe fn sift_manifest_find_tier_batch(
+pub unsafe fn sift_manifest_find_tier_batch(
     rel: *mut sift_abi::HostRel,
     meta: &SiftColMetaPageData,
     part_gens: *const u64,

@@ -21,7 +21,7 @@ pub(crate) unsafe fn rescan_one_body(
         if rel.is_null() {
             return SiftStatus::Ok;
         }
-        if sift_pg_agg_plan::plan::maint::entry::sift_quarantine_needs_mark(rel.cast()) {
+        if sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark(rel.cast()) {
             use crate::shm::maint::types::CMaintReq;
             use crate::shm::maint::types::SIFT_MAINT_TIER_DEFAULT;
             use crate::shm::maint::types::SIFT_MK_QUARANTINE_MARK;

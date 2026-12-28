@@ -250,10 +250,10 @@ pub(crate) unsafe fn sql_status_peek_ops(
         r.inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, r.am == 2).cast();
         let compat = crate::crt::meta_peek::sift_meta_inspect_compatible(peek, r.am as i32);
         let quar_flag =
-            is_idx && sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined(r.rel);
+            is_idx && sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined(r.rel);
         let q = (peek.status != 3 && (peek.flags & 0x0004_0000) != 0) || quar_flag;
         let quar_reason = if q && is_idx {
-            sift_pg_agg_plan::plan::maint::entry::sift_quarantine_reason(r.rel).cast()
+            sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_reason(r.rel).cast()
         } else {
             ptr::null_mut()
         };

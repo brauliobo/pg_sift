@@ -22,7 +22,7 @@ use core::mem;
 use core::ptr;
 use core::slice;
 use sift_abi::PgNode;
-use sift_pg_agg_plan::plan::maint::inspect;
+use sift_pg_agg_plan_cold::plan::maint::inspect;
 use sift_pg_col::host::types;
 sift_pg_base::pg_backend_local! {
     static PAR_LEASE: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
@@ -71,7 +71,7 @@ pub(crate) unsafe fn sql_note_maint_obs(p0: *const u8) -> u64 {
             inspect::sift_maint_rel_obs_note_run(db, o.relid, o.wal_delta, o.duration_ms, 0, 0, 5);
         }
         inspect::sift_maint_history_note_step(
-            sift_pg_agg_plan::plan::maint::inspect::SiftMaintHistoryNoteStepArgs {
+            sift_pg_agg_plan_cold::plan::maint::inspect::SiftMaintHistoryNoteStepArgs {
                 db,
                 rel: o.relid,
                 kind: 14,

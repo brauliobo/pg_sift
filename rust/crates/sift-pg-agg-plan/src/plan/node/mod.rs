@@ -18,9 +18,7 @@ pub mod driver;
 #[cfg(feature = "host-pg")]
 pub mod explain;
 #[cfg(feature = "host-pg")]
-pub mod explain_parallel;
 #[cfg(feature = "host-pg")]
-pub mod explain_stats;
 #[cfg(feature = "host-pg")]
 pub mod gpu;
 #[cfg(feature = "host-pg")]
@@ -61,7 +59,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
 pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
 use std::ffi::CString;
-pub(crate) mod ca;
+pub mod ca;
 pub fn reset_expr(ctx: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe { pwt_pg_leaves::c_try(|| pg_sys::sift_plan_reset(ctx.cast())) }
 }

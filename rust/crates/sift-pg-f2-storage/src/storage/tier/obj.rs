@@ -37,7 +37,7 @@ pub struct SiftTierPartRefC {
 }
 sift_pg_base::from_zeros!(SiftTierPartRefC);
 impl SiftTierPartRefC {
-    pub(crate) fn to_wire(self) -> TierPartRef {
+    pub fn to_wire(self) -> TierPartRef {
         let tail = if (self.flags & SIFT_TIER_OBJ_V2) != 0 {
             let v2 = TierRefV2 {
                 root_off: u64::from_le_bytes(self.tail[0..8].try_into().unwrap_or([0; 8])),

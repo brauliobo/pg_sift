@@ -273,6 +273,7 @@ dependencies = [
  "sift-pg-agg-abi",
  "sift-pg-agg-exec",
  "sift-pg-agg-plan",
+ "sift-pg-agg-plan-cold",
  "sift-pg-base",
  "sift-pg-bm25",
  "sift-pg-col",
@@ -280,6 +281,7 @@ dependencies = [
  "sift-pg-f2-agg",
  "sift-pg-f2-scope",
  "sift-pg-f2-storage",
+ "sift-pg-f2-storage-maint",
  "sift-pg-runtime",
  "sift-pg-table",
  "sift-plan-ir",
@@ -435,6 +437,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "sift-pg-agg-plan-cold"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-agg-exec",
+ "sift-agg-group",
+ "sift-agg-vexpr",
+ "sift-alloc",
+ "sift-col-am",
+ "sift-col-api",
+ "sift-cost",
+ "sift-f2-agg",
+ "sift-f2-preagg",
+ "sift-f2-wire",
+ "sift-gpu",
+ "sift-host",
+ "sift-ht",
+ "sift-maint",
+ "sift-pg-agg-abi",
+ "sift-pg-agg-exec",
+ "sift-pg-agg-plan",
+ "sift-pg-base",
+ "sift-pg-bm25",
+ "sift-pg-col",
+ "sift-pg-core",
+ "sift-pg-sys",
+ "sift-pg-table",
+ "sift-plan-ir",
+ "sift-planner",
+ "sift-quarantine",
+ "sift-scope-plan",
+ "sift-shm",
+ "sift-shred",
+ "sift-simd",
+ "sift-vec",
+]
+
+[[package]]
 name = "sift-pg-base"
 version = "6.0.0"
 dependencies = [
@@ -546,6 +586,7 @@ dependencies = [
  "sift-pg-agg-abi",
  "sift-pg-agg-exec",
  "sift-pg-agg-plan",
+ "sift-pg-agg-plan-cold",
  "sift-pg-base",
  "sift-pg-col",
  "sift-pg-core",
@@ -582,7 +623,45 @@ dependencies = [
  "sift-pg-base",
  "sift-pg-col",
  "sift-pg-core",
+ "sift-pg-f2-scope-maint",
  "sift-pg-f2-storage",
+ "sift-pg-sys",
+ "sift-pg-table",
+ "sift-plan-ir",
+ "sift-planner",
+ "sift-scope-plan",
+ "sift-shm",
+ "sift-simd",
+ "sift-vec",
+]
+
+[[package]]
+name = "sift-pg-f2-scope-maint"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-agg-group",
+ "sift-agg-vexpr",
+ "sift-col-am",
+ "sift-f2-agg",
+ "sift-f2-cube",
+ "sift-f2-derived",
+ "sift-f2-manifest",
+ "sift-f2-part",
+ "sift-f2-preagg",
+ "sift-f2-scope-store",
+ "sift-f2-wire",
+ "sift-granule",
+ "sift-host",
+ "sift-pg-agg-abi",
+ "sift-pg-agg-exec",
+ "sift-pg-agg-plan",
+ "sift-pg-agg-plan-cold",
+ "sift-pg-base",
+ "sift-pg-col",
+ "sift-pg-core",
+ "sift-pg-f2-storage",
+ "sift-pg-f2-storage-maint",
  "sift-pg-sys",
  "sift-pg-table",
  "sift-plan-ir",
@@ -629,6 +708,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "sift-pg-f2-storage-maint"
+version = "6.0.0"
+dependencies = [
+ "sift-abi",
+ "sift-codec",
+ "sift-col-am",
+ "sift-cost",
+ "sift-f2-agg",
+ "sift-f2-compact",
+ "sift-f2-cube",
+ "sift-f2-derived",
+ "sift-f2-fsm",
+ "sift-f2-l0",
+ "sift-f2-manifest",
+ "sift-f2-part",
+ "sift-f2-preagg",
+ "sift-f2-scope-store",
+ "sift-f2-tier",
+ "sift-f2-wire",
+ "sift-granule",
+ "sift-host",
+ "sift-pg-base",
+ "sift-pg-col",
+ "sift-pg-core",
+ "sift-pg-f2-storage",
+ "sift-pg-sys",
+ "sift-pg-table",
+ "sift-planner",
+ "sift-shm",
+ "sift-shred",
+ "sift-simd",
+ "sift-sketches",
+ "sift-table-f2",
+]
+
+[[package]]
 name = "sift-pg-runtime"
 version = "6.0.0"
 dependencies = [
@@ -645,6 +760,7 @@ dependencies = [
  "sift-pg-agg-abi",
  "sift-pg-agg-exec",
  "sift-pg-agg-plan",
+ "sift-pg-agg-plan-cold",
  "sift-pg-base",
  "sift-pg-bm25",
  "sift-pg-col",

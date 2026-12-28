@@ -273,7 +273,7 @@ pub(crate) unsafe fn part_l0_head(rel: *mut HostRel, e: *const CSiftPartitionEnt
         tv.l0_head
     }
 }
-pub(crate) unsafe fn part_pd_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
+pub unsafe fn part_pd_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
     unsafe {
         if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return (*e).pend_del_blk;
@@ -283,7 +283,7 @@ pub(crate) unsafe fn part_pd_head(rel: *mut HostRel, e: *const CSiftPartitionEnt
         tv.pd_head
     }
 }
-pub(crate) unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> bool {
+pub unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> bool {
     unsafe {
         if ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA_U32) == 0 {
             return false;
@@ -296,7 +296,7 @@ pub(crate) unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartit
         tv.has_col_delta
     }
 }
-pub(crate) unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
+pub unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
     const {
         assert!(!needs_drop::<F>());
     }
@@ -339,7 +339,7 @@ where
     }
 }
 #[inline]
-pub(crate) fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {
+pub fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {
     unsafe { pg_try(f) }
 }
 fn guard_res<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
@@ -365,7 +365,7 @@ fn guard_unit<F: FnOnce() -> Result<(), SiftError>>(err: &mut SiftErrBuf, f: F) 
     }
 }
 #[inline]
-pub(crate) unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
+pub unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
     let mut f_opt = Some(f);
     unsafe {
         pg_rs_call(rel, |eb| match f_opt.take() {
@@ -375,7 +375,7 @@ pub(crate) unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut
     }
 }
 #[inline]
-pub(crate) unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
+pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
     rel: *mut HostRel,
     default: R,
     f: F,
@@ -405,12 +405,13 @@ impl Drop for McxtSwitchGuard {
         }
     }
 }
-pub(crate) struct McxtOwnedGuard {
+#[derive(Debug)]
+pub struct McxtOwnedGuard {
     pub(crate) cx: *mut HostMemCtx,
     release_os: bool,
 }
 impl McxtOwnedGuard {
-    pub(crate) fn new(cx: *mut HostMemCtx, release_os: bool) -> Self {
+    pub fn new(cx: *mut HostMemCtx, release_os: bool) -> Self {
         Self { cx, release_os }
     }
 }
@@ -446,13 +447,14 @@ impl Drop for PageLockGuard {
         unsafe { sift_f2c_page_unlock(self.rel, self.blkno) };
     }
 }
-pub(crate) struct PartLockGuard {
+#[derive(Debug)]
+pub struct PartLockGuard {
     rel: *mut HostRel,
     part_id: u64,
     kind: c_int,
 }
 impl PartLockGuard {
-    pub(crate) fn adopt(rel: *mut HostRel, part_id: u64, kind: c_int) -> Self {
+    pub fn adopt(rel: *mut HostRel, part_id: u64, kind: c_int) -> Self {
         Self { rel, part_id, kind }
     }
 }
@@ -489,17 +491,18 @@ impl Drop for DepHintGuard {
         sift_transform_dep_hint_end();
     }
 }
-pub(crate) struct PgTryFoldGensArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) e: *const CSiftPartitionEntry,
-    pub(crate) parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
-    pub(crate) np: c_int,
-    pub(crate) horizon: u64,
-    pub(crate) all: bool,
-    pub(crate) out: *mut u64,
-    pub(crate) limit: c_int,
+#[derive(Debug)]
+pub struct PgTryFoldGensArgs {
+    pub rel: *mut HostRel,
+    pub e: *const CSiftPartitionEntry,
+    pub parts: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+    pub np: c_int,
+    pub horizon: u64,
+    pub all: bool,
+    pub out: *mut u64,
+    pub limit: c_int,
 }
-pub(crate) unsafe fn sift_col_delta_fold_gens(
+pub unsafe fn sift_col_delta_fold_gens(
     PgTryFoldGensArgs {
         rel,
         e,
@@ -524,7 +527,7 @@ pub(crate) unsafe fn sift_col_delta_fold_gens(
         })
     }
 }
-pub(crate) unsafe fn sift_col_delta_gc(
+pub unsafe fn sift_col_delta_gc(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,

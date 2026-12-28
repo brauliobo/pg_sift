@@ -33,6 +33,4 @@ pub mod root;
 pub mod source_root;
 #[cfg(feature = "host-pg")]
 pub mod store;
-#[cfg(all(feature = "host-pg", feature = "testing"))]
-pub mod test_sql;
 pub mod tier;

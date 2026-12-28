@@ -12,11 +12,13 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 use sift_abi::{HostMaintOps, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_agg_plan::plan::maint::orch::DirSnapInfo;
-use sift_pg_agg_plan::plan::maint::orch_ext::{
+use sift_pg_agg_plan_cold::plan::maint::orch::DirSnapInfo;
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::{
     sift_rs_maint_count_sealed, sift_rs_maint_room_segments,
 };
-use sift_pg_agg_plan::plan::maint::step::{sift_rs_maint_f1_in_backoff, sift_rs_maint_f1_retry_at};
+use sift_pg_agg_plan_cold::plan::maint::step::{
+    sift_rs_maint_f1_in_backoff, sift_rs_maint_f1_retry_at,
+};
 use sift_pg_base::guard::{self, opt_slice};
 sift_pg_base::pg_backend_local! {
     static OPTIONS_INDEX: Cell<u32> = const { Cell::new(0) };

@@ -27,7 +27,7 @@ impl Default for SiftTierErrC {
         }
     }
 }
-pub(crate) fn map_tier_status(st: TierStatus) -> i32 {
+pub fn map_tier_status(st: TierStatus) -> i32 {
     match st {
         TierStatus::Arg => SIFT_TIER_E_ARG,
         TierStatus::Uri => SIFT_TIER_E_URI,
@@ -40,7 +40,7 @@ pub(crate) fn map_tier_status(st: TierStatus) -> i32 {
         TierStatus::TooLarge => SIFT_TIER_E_TOO_LARGE,
     }
 }
-pub(crate) unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str) -> i32 {
+pub unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str) -> i32 {
     if !err.is_null() {
         let mut buf = [0u8; 224];
         let b = msg.as_bytes();

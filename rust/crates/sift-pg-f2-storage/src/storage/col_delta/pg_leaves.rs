@@ -752,7 +752,7 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
         })
     }
 }
-pub(crate) unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: &mut bool) -> bool {
+pub unsafe fn sift_cd_pg_slab_page_check(pg: *const c_char, is_data: &mut bool) -> bool {
     unsafe {
         let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg)
             == SIFT_PT_L0_SLAB

@@ -5,7 +5,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_tid_range_excludes: sift_pg_agg_exec::f2::bridge_stream::sift_f2_tid_range_excludes,
     sift_rs_card_estimate: sift_pg_agg_plan::plan::cost::model::sift_rs_card_estimate,
     sift_agg_spec_count_only: sift_pg_agg_plan::plan::group::driver::sift_agg_spec_count_only,
-    sift_index_quarantined: sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined,
+    sift_index_quarantined: sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined,
     sift_agg_spec_cubeable: sift_pg_agg_plan::plan::node::misc::sift_agg_spec_cubeable,
     sift_afilt_dense: sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense,
     sift_afilt_granule_done: sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_granule_done,

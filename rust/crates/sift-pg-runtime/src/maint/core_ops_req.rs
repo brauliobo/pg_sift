@@ -29,12 +29,12 @@ use sift_abi::engine::SIFT_STEP_FAILED;
 use sift_f1_store::wire::SIFT_DIR_WIDE_MAX;
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::bridge::support::err_limit;
-use sift_pg_agg_plan::plan::maint::entry::sift_mops_of;
-use sift_pg_agg_plan::plan::maint::orch::sift_rs_maint_add_written;
-use sift_pg_agg_plan::plan::maint::orch_ext::{
+use sift_pg_agg_plan_cold::plan::maint::entry::sift_mops_of;
+use sift_pg_agg_plan_cold::plan::maint::orch::sift_rs_maint_add_written;
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::{
     sift_maint_async_enabled, sift_rs_maint_count_sealed,
 };
-use sift_pg_agg_plan::plan::maint::step::{
+use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_rs_maint_eval_request_worker, sift_rs_maint_f1_backoff_ms, sift_rs_maint_f1_in_backoff,
     sift_rs_maint_stay_next_nap, sift_rs_maint_switch_segments,
 };
@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
             let k = if !sw.neu.is_null() { 1 + sw.nmore } else { 0 };
             let (mut n, mut at): (c_int, c_int) = (0, 0);
             let ok = sift_rs_maint_switch_segments(
-                sift_pg_agg_plan::plan::maint::step::SiftRsMaintSwitchSegmentsArgs {
+                sift_pg_agg_plan_cold::plan::maint::step::SiftRsMaintSwitchSegmentsArgs {
                     segs: d.segs.as_mut_ptr(),
                     cur_len: c_int::from(d.nsegs),
                     max_segs: SIFT_DIR_WIDE_MAX as i32,
@@ -549,7 +549,7 @@ pub(super) fn request_worker_impl(
         let nap = maintenance_reads::maintenance_naptime() as i64;
         let bo_lim = maintenance_reads::limit_or() as i64;
         let started = sift_rs_maint_eval_request_worker(
-            sift_pg_agg_plan::plan::maint::step::SiftRsMaintEvalRequestWorkerArgs {
+            sift_pg_agg_plan_cold::plan::maint::step::SiftRsMaintEvalRequestWorkerArgs {
                 now_us: now,
                 maint_requested_at: req_at,
                 meta_flags: flags,

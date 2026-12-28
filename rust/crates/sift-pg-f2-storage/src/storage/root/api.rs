@@ -21,7 +21,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C)]
-pub(crate) struct RsHandle {
+#[derive(Debug)]
+pub struct RsHandle {
     pub(crate) rs: *mut c_void,
 }
 #[repr(C)]
@@ -58,7 +59,7 @@ pub(crate) fn check_pg_st(st: SiftStatus, eb: &SiftErrBuf) {
     }
 }
 #[inline]
-pub(crate) unsafe fn handle_rs(h: *const RsHandle) -> *mut c_void {
+pub unsafe fn handle_rs(h: *const RsHandle) -> *mut c_void {
     if h.is_null() {
         ptr::null_mut()
     } else {

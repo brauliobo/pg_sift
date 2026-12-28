@@ -43,7 +43,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_precheck_reason};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
-use sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
+use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;

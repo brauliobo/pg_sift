@@ -31,9 +31,9 @@ use core::ptr;
 use sift_abi::pg::DEBUG1;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::maint::entry::promote_locked;
-use sift_pg_agg_plan::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
-use sift_pg_agg_plan::plan::maint::step::sift_maint_step_cold_admitted;
+use sift_pg_agg_plan_cold::plan::maint::entry::promote_locked;
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_rs_maint_vacuum_merge;
+use sift_pg_agg_plan_cold::plan::maint::step::sift_maint_step_cold_admitted;
 use sift_pg_base::pg::externs;
 use sift_pg_base::pg::mcxt;
 use sift_pg_base::sys;
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             sw.execute()?;
             pg_mcxt_delete(cx.cast());
             if out {
-                sift_pg_agg_plan::plan::maint::entry::sift_quarantine_stopped(index, 10);
+                sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_stopped(index, 10);
             }
             Ok(())
         });

@@ -43,7 +43,7 @@ unsafe extern "C" {
     static mut sift_f2_scan_stats: [i64; 15];
 }
 use crate::pg::externs::UnlockReleaseBuffer;
-pub(crate) use crate::pg::externs::sift_host_pg_blk_read_copy;
+pub use crate::pg::externs::sift_host_pg_blk_read_copy;
 #[inline]
 pub(super) unsafe fn sift_part_read_nonnull_rows(
     rel: *mut sift_abi::HostRel,

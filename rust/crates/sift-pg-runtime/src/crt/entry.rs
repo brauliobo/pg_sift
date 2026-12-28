@@ -491,7 +491,7 @@ pub unsafe fn guc_enum(
 }
 fn define_gucs() {
     unsafe {
-        sift_pg_agg_plan::plan::quarantine::pg_entry::sift_quarantine_define_gucs();
+        sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_quarantine_define_gucs();
         sift_cache_budget_define_gucs();
         sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_define_gucs();
         sift_shm_budget_define_gucs();

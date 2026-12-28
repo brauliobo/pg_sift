@@ -22,7 +22,7 @@ use crate::f2::storage::tier::build_anchor::{
     SiftTierReleaseExtentsArgs, sift_tier_lock_compaction, sift_tier_lock_part,
     sift_tier_release_extents, sift_tier_unlock_compaction, sift_tier_unlock_part,
 };
-pub(crate) use crate::host::sift_wal_snapshot_conflict;
+pub use crate::host::sift_wal_snapshot_conflict;
 use crate::host::{
     sift_drop_add_tally, sift_drop_flag_parts, sift_drop_newest_xid, sift_drop_unique_granules,
     sift_drop_vm_ranges,
@@ -273,7 +273,7 @@ unsafe fn commit_partition(
         pg_free(parts);
     }
 }
-pub(crate) unsafe fn sift_f2_drop_parts_before_rs(
+pub unsafe fn sift_f2_drop_parts_before_rs(
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     slot: c_int,
@@ -361,7 +361,7 @@ pub unsafe fn sift_manifest_read_parts(
     unsafe { crate::host::sift_manifest_read_parts(rel, e.cast(), np_out).cast() }
 }
 #[inline]
-pub(crate) unsafe fn sift_manifest_read_range(
+pub unsafe fn sift_manifest_read_range(
     rel: *mut sift_abi::HostRel,
     lo: *const u8,
     hi: *const u8,

@@ -22,7 +22,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{VisiblePartCand, select_and_sort_visible_parts};
-use sift_pg_agg_plan::plan::quarantine::orch::sift_quarantine_planned;
+use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_quarantine_planned;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::v2_join::sift_preagg_same_cube;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;

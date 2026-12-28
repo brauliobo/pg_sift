@@ -206,5 +206,5 @@ use crate::pg::externs::{
     sift_shm_host_dsa_free, sift_shm_host_lwlock_rel, sift_shm_host_spin_lock,
     sift_shm_host_spin_unlock,
 };
-use sift_pg_agg_plan::plan::quarantine::pg_entry::quar_host_qset_lock as sift_quar_host_qset_lock;
-use sift_pg_agg_plan::plan::quarantine::pg_entry::quar_host_qset_view as sift_quar_host_qset_view;
+use sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quar_host_qset_lock as sift_quar_host_qset_lock;
+use sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quar_host_qset_view as sift_quar_host_qset_view;

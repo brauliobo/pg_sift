@@ -131,7 +131,7 @@ fn orphan_hint_clear(loc: CRelFileLocator, snap: OrphanHintSnapshot) {
         t.clear(to_rel_loc(loc), snap);
     }
 }
-pub(crate) unsafe fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) -> bool {
+pub unsafe fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) -> bool {
     unsafe {
         pg_call_res(rel, || {
             let loc = *sift_f2_pg_rel_locator(rel);

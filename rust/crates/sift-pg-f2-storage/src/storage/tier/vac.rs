@@ -20,7 +20,7 @@ pub(crate) unsafe fn sift_rs_vac_defer_l2_tiered(
     unsafe { defer_out.write(defer) };
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_vac_rewrite_output_budget(
+pub unsafe fn sift_rs_vac_rewrite_output_budget(
     budget: u64,
     spent: u64,
     page_cost: u64,
@@ -29,7 +29,7 @@ pub(crate) unsafe fn sift_rs_vac_rewrite_output_budget(
     unsafe { out_bytes.write(vac_rewrite_output_budget(budget, spent, page_cost)) };
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_vac_index_fold_due(
+pub unsafe fn sift_rs_vac_index_fold_due(
     npages: u32,
     anchor_flags: u16,
     bytes: u64,
@@ -48,7 +48,7 @@ pub(crate) unsafe fn sift_rs_vac_index_fold_due(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_vac_fsm_reusable(
+pub unsafe fn sift_rs_vac_fsm_reusable(
     class_blocks: &[u64],
 
     total_out: *mut u64,
@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
     }
     }
 }
-pub(crate) unsafe fn sift_rs_fc_key_route(
+pub unsafe fn sift_rs_fc_key_route(
     dir_hash: u64,
     hi: u64,
     lo: u64,

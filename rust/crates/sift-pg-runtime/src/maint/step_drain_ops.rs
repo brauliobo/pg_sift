@@ -31,8 +31,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_pg_agg_plan::plan::bridge::support::err_sqlstate;
-use sift_pg_agg_plan::plan::maint::entry::{promote_locked, sift_mops_of};
-use sift_pg_agg_plan::plan::maint::step::{
+use sift_pg_agg_plan_cold::plan::maint::entry::{promote_locked, sift_mops_of};
+use sift_pg_agg_plan_cold::plan::maint::step::{
     CBackendRelHold, sift_rs_drain_stack_full, sift_rs_drain_stack_pop, sift_rs_drain_stack_push,
     sift_rs_maint_build_matches, sift_rs_vac_holds_drain, sift_rs_vac_holds_empty,
     sift_rs_vac_holds_end, sift_rs_vac_holds_full, sift_rs_vac_holds_get_seq,

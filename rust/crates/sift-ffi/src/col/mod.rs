@@ -13,9 +13,9 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_gpu_blob_unwrap: crate::agg::exec::gpu::unwrap::sift_gpu_blob_unwrap,
         #[cfg(feature = "host-pg")]
-        sift_index_quarantined: sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined,
+        sift_index_quarantined: sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined,
         #[cfg(feature = "host-pg")]
-        sift_quarantine_skips: sift_pg_agg_plan::plan::maint::entry::sift_quarantine_skips,
+        sift_quarantine_skips: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_skips,
         #[cfg(feature = "host-pg")]
         sift_member_hash: sift_pg_agg_plan::plan::scope::keymap::sift_member_hash,
     },

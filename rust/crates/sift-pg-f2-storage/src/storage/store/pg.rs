@@ -14,7 +14,7 @@ use core::ptr;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub(crate) fn pg_open_rel(oid: u32) -> Result<*mut c_void, SiftError> {
+pub fn pg_open_rel(oid: u32) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || crate::storage::store::types::sift_store_open_rel(oid)).map(|ptr| ptr.cast())
     }
@@ -30,7 +30,7 @@ pub(crate) fn pg_try_index(oid: u32) -> Result<*mut c_void, SiftError> {
             .map(|ptr| ptr.cast())
     }
 }
-pub(crate) fn pg_close_rel(rel: *mut sift_abi::HostRel, unlock: bool) {
+pub fn pg_close_rel(rel: *mut sift_abi::HostRel, unlock: bool) {
     if !rel.is_null() {
         let _ = unsafe {
             pg_try(move || crate::storage::store::types::sift_store_close_rel(rel, unlock))

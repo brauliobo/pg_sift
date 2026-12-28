@@ -152,7 +152,7 @@ pub use sift_f2_manifest::wire::SIFT_PARTENTRY_HAS_COL_DELTA;
 #[cfg(feature = "host-pg")]
 pub use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
 #[cfg(feature = "host-pg")]
-pub(crate) const OFF_PART_HDR_NGRANULES: usize = 48;
+pub const OFF_PART_HDR_NGRANULES: usize = 48;
 #[cfg(feature = "host-pg")]
 pub use crate::f2::consts::{DERIVED_DICT_BYTES, SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE};
 #[cfg(feature = "host-pg")]
@@ -172,23 +172,23 @@ pub(crate) const OFF_REC_FLAGS: usize = 28;
 #[cfg(feature = "host-pg")]
 pub(crate) const SIZEOF_DERIVED_REC: usize = 384;
 #[cfg(feature = "host-pg")]
-pub(crate) const LOCK_EX: c_int = 2;
+pub const LOCK_EX: c_int = 2;
 #[cfg(feature = "host-pg")]
-pub(crate) const LOCK_NB: c_int = 4;
+pub const LOCK_NB: c_int = 4;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::agg_types::ESRCH;
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_TIER_CHUNK: u64 = 1 << 20;
+pub const SIFT_TIER_CHUNK: u64 = 1 << 20;
 #[cfg(feature = "host-pg")]
-pub(crate) const SIFT_TIER_ETAG_LEN: usize = 64;
+pub const SIFT_TIER_ETAG_LEN: usize = 64;
 #[cfg(feature = "host-pg")]
-pub(crate) const LISTING_CAP: usize = 128;
+pub const LISTING_CAP: usize = 128;
 #[cfg(feature = "host-pg")]
-pub(crate) const KEY_SLOT_LEN: usize = 160;
+pub const KEY_SLOT_LEN: usize = 160;
 #[cfg(feature = "host-pg")]
 pub use crate::f2::consts::SIFT_TIER_FETCH_BATCH;
 #[cfg(feature = "host-pg")]
-pub(crate) const S3_PART_MIN: u64 = 16 << 20;
+pub const S3_PART_MIN: u64 = 16 << 20;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn mcxt_reset_raw(cx: *mut sift_abi::HostMemCtx) {
@@ -206,13 +206,13 @@ pub(crate) unsafe fn mcxt_register_cb(cx: *mut sift_abi::HostMemCtx, cb: *mut Pg
 }
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub(crate) fn AcquireExternalFD() -> bool;
-    pub(crate) fn ReleaseExternalFD();
-    pub(crate) fn flock(fd: c_int, op: c_int) -> c_int;
-    pub(crate) fn sift_f2st_phase_visit(which: c_int);
-    pub(crate) fn sift_tier_phase_visit(which: c_int);
-    pub(crate) fn sift_f2_pg_next_full_xid() -> u64;
-    pub(crate) fn sift_r3_tier_single_put_max() -> u64;
+    pub fn AcquireExternalFD() -> bool;
+    pub fn ReleaseExternalFD();
+    pub fn flock(fd: c_int, op: c_int) -> c_int;
+    pub fn sift_f2st_phase_visit(which: c_int);
+    pub fn sift_tier_phase_visit(which: c_int);
+    pub fn sift_f2_pg_next_full_xid() -> u64;
+    pub fn sift_r3_tier_single_put_max() -> u64;
 }
 #[cfg(feature = "host-pg")]
 pub use crate::pg::externs::{

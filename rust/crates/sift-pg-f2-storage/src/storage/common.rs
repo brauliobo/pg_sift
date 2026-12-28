@@ -212,7 +212,7 @@ pub unsafe fn pg_rs_seg_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
 pub use sift_pg_base::pg::mcxt::{pg_alloc_cur, pg_alloc_in};
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
+pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     crate::guard::err_from_buf(st, eb)
 }
 #[cfg(feature = "host-pg")]
@@ -312,7 +312,7 @@ unsafe extern "C" {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) fn compact_visit(visit: sift_f2_compact::visit::CompactVisit) {
+pub fn compact_visit(visit: sift_f2_compact::visit::CompactVisit) {
     #[cfg(feature = "testing")]
     unsafe {
         sift_compact_phase_visit(visit as core::ffi::c_int)
@@ -334,7 +334,7 @@ pub(crate) fn maxalign_u64(n: u64) -> u64 {
 pub use sift_abi::bytes::range_within;
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) fn corrupt_err(msg: impl Into<String>) -> SiftError {
+pub fn corrupt_err(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
 }
 #[cfg(feature = "host-pg")]
@@ -349,7 +349,7 @@ pub(crate) fn limit_err(msg: impl Into<String>, hint: impl Into<String>) -> Sift
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) fn invalid_err(msg: impl Into<String>) -> SiftError {
+pub fn invalid_err(msg: impl Into<String>) -> SiftError {
     SiftError::invalid(msg)
 }
 #[cfg(feature = "host-pg")]

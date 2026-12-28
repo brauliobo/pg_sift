@@ -61,7 +61,7 @@ pub const fn unzigzag(v: u64) -> i64 {
     ((v >> 1) as i64) ^ (-((v & 1) as i64))
 }
 #[inline]
-pub(crate) fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
+pub fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
         buf.push(((v as u8) & 0x7F) | 0x80);
         v >>= 7;

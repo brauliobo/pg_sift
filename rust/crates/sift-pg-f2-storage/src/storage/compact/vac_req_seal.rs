@@ -83,11 +83,11 @@ pub(crate) fn sift_rs_vac_req_drain(mode: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) fn sift_f2_vac_clear_asked_rel(relid: u32) {
+pub fn sift_f2_vac_clear_asked_rel(relid: u32) {
     REQ_QUEUE.with(|q| q.borrow_mut().clear_rel(relid));
 }
 #[cfg(feature = "testing")]
-pub(crate) fn sift_f2_vac_asked(relid: u32, kind: c_int) -> c_int {
+pub fn sift_f2_vac_asked(relid: u32, kind: c_int) -> c_int {
     REQ_QUEUE.with(|q| q.borrow().count_asked(relid, kind))
 }
 /* ---- 2. Direct Rust vacuum/seal.c (replaces src/col/f2/vacuum/seal.c) ---- */

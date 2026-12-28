@@ -234,20 +234,7 @@ impl ScopeView {
         (self.flags & 16) != 0
     }
 }
-/// C-ABI mirror of `SiftScopeListCubeGroup` (`src/col/f2/del/pend.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftScopeListCubeGroup {
-    pub parent_leaf: u16,
-    pub nstr: u8,
-    pub nval: u8,
-    pub complete: u8,
-    pub pad: [u8; 3],
-    pub str_leaf: [u16; SIFT_SLC_MAX_STR],
-    pub val_leaf: [u16; SIFT_SLC_MAX_VAL],
-    pub val_is_float: [u8; SIFT_SLC_MAX_VAL],
-    pub pad2: [u8; 2],
-}
+pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
 /// C-ABI mirror of `SiftScopeListCubeHdr` (`src/col/f2/del/pend.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]

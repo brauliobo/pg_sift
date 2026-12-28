@@ -31,6 +31,7 @@ host-pg = [
     "sift-pg-f2-scope/host-pg",
     "sift-pg-agg-abi/host-pg",
     "sift-pg-agg-plan/host-pg",
+    "sift-pg-agg-plan-cold/host-pg",
 ]
 host-embed = []
 testing = [
@@ -43,7 +44,7 @@ testing = [
     "sift-pg-f2-storage?/testing",
     "sift-pg-f2-scope?/testing",
     "sift-pg-agg-abi?/testing",
-    "sift-pg-agg-plan?/testing",
+    "sift-pg-agg-plan?/testing", "sift-pg-agg-plan-cold?/testing",
 ]
 sb-shift-3 = [
     "sift-pg-sys?/sb-shift-3",
@@ -55,7 +56,7 @@ sb-shift-3 = [
     "sift-pg-f2-storage?/sb-shift-3",
     "sift-pg-f2-scope?/sb-shift-3",
     "sift-pg-agg-abi?/sb-shift-3",
-    "sift-pg-agg-plan?/sb-shift-3",
+    "sift-pg-agg-plan?/sb-shift-3", "sift-pg-agg-plan-cold?/sb-shift-3",
 ]
 simd-none = [
     "sift-pg-sys?/simd-none",
@@ -67,7 +68,7 @@ simd-none = [
     "sift-pg-f2-storage?/simd-none",
     "sift-pg-f2-scope?/simd-none",
     "sift-pg-agg-abi?/simd-none",
-    "sift-pg-agg-plan?/simd-none",
+    "sift-pg-agg-plan?/simd-none", "sift-pg-agg-plan-cold?/simd-none",
 ]
 have-lz4 = [
     "sift-pg-sys?/have-lz4",
@@ -79,7 +80,7 @@ have-lz4 = [
     "sift-pg-f2-storage?/have-lz4",
     "sift-pg-f2-scope?/have-lz4",
     "sift-pg-agg-abi?/have-lz4",
-    "sift-pg-agg-plan?/have-lz4",
+    "sift-pg-agg-plan?/have-lz4", "sift-pg-agg-plan-cold?/have-lz4",
 ]
 have-zstd = [
     "sift-pg-sys?/have-zstd",
@@ -91,7 +92,7 @@ have-zstd = [
     "sift-pg-f2-storage?/have-zstd",
     "sift-pg-f2-scope?/have-zstd",
     "sift-pg-agg-abi?/have-zstd",
-    "sift-pg-agg-plan?/have-zstd",
+    "sift-pg-agg-plan?/have-zstd", "sift-pg-agg-plan-cold?/have-zstd",
 ]
 
 [dependencies]
@@ -105,6 +106,7 @@ sift-pg-f2-storage = { workspace = true, optional = true }
 sift-pg-f2-scope = { workspace = true, optional = true }
 sift-pg-agg-abi = { workspace = true, optional = true }
 sift-pg-agg-plan = { workspace = true, optional = true }
+sift-pg-agg-plan-cold = { workspace = true, optional = true }
 sift-pg-base = { workspace = true, optional = true }
 sift-pg-core = { workspace = true, optional = true }
 sift-f2-agg = { workspace = true, optional = true }

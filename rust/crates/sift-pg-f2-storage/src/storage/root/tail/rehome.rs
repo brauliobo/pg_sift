@@ -404,7 +404,7 @@ impl Host for RehomeHost {
     fn report(&mut self, advanced: u64, written: u64) -> Result<(), SiftError> {
         // SAFETY: reads `sift_rehome_stats.holders`.
         let holders = unsafe { (*sift_f2s3_tail_stats_ptr()).holders };
-        use crate::f2::storage::compact::runner::vac::run_api::SIFT_PHASE_RELOCATE;
+        use crate::f2::storage::compact::runner::vac::run_types::SIFT_PHASE_RELOCATE;
         crate::host::sift_maint_stage(SIFT_PHASE_RELOCATE as u32, holders, 0);
         sift_progress_step(advanced as i64, written.saturating_mul(SIFT_BLCKSZ));
         Ok(())

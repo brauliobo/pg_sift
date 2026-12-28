@@ -1,6 +1,6 @@
 mod tail;
 #[cfg(feature = "testing")]
-pub(crate) use self::tail::sift_r3_part_tid_ends;
+pub use self::tail::sift_r3_part_tid_ends;
 pub use self::tail::{
     sift_r3_part_read_nonnull_rows, sift_r3_part_read_tstride, sift_r3_part_read_vers,
 };

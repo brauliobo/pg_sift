@@ -23,7 +23,7 @@ use crate::storage::compact::runner::pg_try::{
 };
 use crate::storage::compact::runner::plan_api::sift_compact_plan_chained_cut;
 use crate::storage::compact::runner::vac::maint_api::{sift_f2_compact_policy, sift_f2_l0_crowded};
-use crate::storage::compact::runner::vac::run_api::{
+use crate::storage::compact::runner::vac::run_types::{
     sift_f2_fold_due_raw, sift_f2_vac_output_budget,
 };
 use core::cell::{Cell, RefCell};
@@ -222,11 +222,12 @@ unsafe fn init_maint_req(
         req
     }
 }
-pub(crate) struct SiftF2VacRequestPartsArgs {
-    pub(crate) wake_backoff: bool,
-    pub(crate) horizon: u64,
+#[derive(Debug)]
+pub struct SiftF2VacRequestPartsArgs {
+    pub wake_backoff: bool,
+    pub horizon: u64,
 }
-pub(crate) unsafe fn sift_f2_vac_request_parts(
+pub unsafe fn sift_f2_vac_request_parts(
     rel: *mut HostRel,
     kind: c_int,
     tier: c_int,
@@ -374,7 +375,7 @@ pub unsafe extern "C" fn sift_f2_maint_wake(
     }
 }
 /* ---- vacuum/plan.c ---- */
-pub(crate) fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
+pub fn sift_f2_vac_plan_budget(budget: u64) -> u64 {
     (sift_maint_worker_budget_bytes(4, 1) as u64)
         .min(budget)
         .min(sift_f2_vac_output_budget())
@@ -538,19 +539,18 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 && sp.kll.is_null()
                 && !sift_f2_fold_due_raw(rel, npages, aflags, (*e).total_bytes);
             if !*settle_deltas {
-                chain.nfold =
-                    crate::storage::compact::runner::vac::run_api::sift_col_delta_fold_gens(
-                        crate::storage::compact::runner::vac::run_api::PgTryFoldGensArgs {
-                            rel,
-                            e,
-                            parts,
-                            np,
-                            horizon,
-                            all: fold != 0 || (compact & SIFT_COMPACT_FOLD_DELTA) != 0,
-                            out: folds,
-                            limit: 0,
-                        },
-                    );
+                chain.nfold = crate::storage::compact::runner::pg_try::sift_col_delta_fold_gens(
+                    crate::storage::compact::runner::pg_try::PgTryFoldGensArgs {
+                        rel,
+                        e,
+                        parts,
+                        np,
+                        horizon,
+                        all: fold != 0 || (compact & SIFT_COMPACT_FOLD_DELTA) != 0,
+                        out: folds,
+                        limit: 0,
+                    },
+                );
             }
             chain.dirty_time = aflags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1);
         }
@@ -644,7 +644,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
         groups
     }
 }
-pub(crate) unsafe fn sift_f2_vac_mode_runs_group(
+pub unsafe fn sift_f2_vac_mode_runs_group(
     mode: c_int,
     parts: *const CSiftPartDesc,
     np: c_int,

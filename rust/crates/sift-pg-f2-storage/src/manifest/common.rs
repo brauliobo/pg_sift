@@ -128,7 +128,7 @@ pub(crate) unsafe fn write_out_slice<T: Copy>(
     }
 }
 pub(crate) use sift_abi::hash::SIFT_FIB64;
-pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
+pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::{
     BLCKSZ, Crc32cHasher, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET,
@@ -147,7 +147,7 @@ pub(crate) const fn sift_tid_block_bit(tid: u64) -> u64 {
     1u64 << (((tid >> 16).wrapping_mul(SIFT_FIB64)) >> 58)
 }
 #[inline]
-pub(crate) fn corrupt_err(msg: impl Into<String>) -> SiftError {
+pub fn corrupt_err(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
 }
 #[inline]
@@ -155,7 +155,7 @@ pub(crate) fn corrupt_index_err(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
 }
 #[inline]
-pub(crate) fn internal_err(msg: impl Into<String>) -> SiftError {
+pub fn internal_err(msg: impl Into<String>) -> SiftError {
     SiftError::invariant(msg)
 }
 #[inline]
@@ -177,7 +177,7 @@ pub(crate) fn err_from_buf_u32(raw: u32, eb: &SiftErrBuf) -> SiftError {
     };
     err_from_buf(st, eb)
 }
-pub(crate) use crate::guard::err_from_buf;
+pub use crate::guard::err_from_buf;
 #[inline]
 pub(crate) fn page_get_used(page: &[u8; BLCKSZ]) -> u32 {
     let lower = u16::from_ne_bytes([page[12], page[13]]);
@@ -272,7 +272,7 @@ pub(crate) use crate::manifest::fm::{
     sift_r3_mcxt_set_parent, sift_r3_palloc_try, sift_r3_pfree, sift_r3_repalloc_try,
     sift_r3_top_xact_mcxt,
 };
-pub(crate) use sift_pg_base::pg::server::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
+pub use sift_pg_base::pg::server::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 #[inline]
 pub(crate) unsafe fn try_alloc(
     cx: *mut HostMemCtx,

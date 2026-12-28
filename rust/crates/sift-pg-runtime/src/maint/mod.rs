@@ -79,7 +79,7 @@ pub(crate) use crate::crt::host::runtime::sift_part_lock_held;
 pub(crate) use crate::crt::host::sql_inspect::sift_may_read_stats;
 pub(crate) use crate::crt::host::worker_par::sift_maint_context;
 pub(crate) use crate::crt::vis_dsm::sift_dsm_code_id;
-pub use sift_pg_agg_plan::plan::quarantine::pg::sift_damage_caught;
+pub use sift_pg_agg_plan_cold::plan::quarantine::pg::sift_damage_caught;
 pub(crate) use sift_pg_f2_storage::manifest::core_f2::{
     sift_vm_rmgr_active, sift_xid_unassignable,
 };

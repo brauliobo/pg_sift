@@ -1,54 +1,6 @@
-use crate::f2::storage::tier::curl_policy::CSiftCurlReq;
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use crate::guard::opt_slice;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_long};
 use core::ptr;
-use sift_f2_tier::fc_shm::{CurlHeaderAction, curl_parse_header_line};
-pub(crate) unsafe fn tier_curl_parse_hdr_raw(
-    line: *const c_char,
-    len: usize,
-    hdr_status: *mut c_long,
-    retry_after_s: *mut c_long,
-    r: &mut CSiftCurlReq,
-) {
-    unsafe {
-        let (bytes, req) = (opt_slice(line.cast::<u8>(), len), r);
-        let text = core::str::from_utf8(bytes).unwrap_or("");
-        match curl_parse_header_line(text, req.has_content_range, req.etag.len()) {
-            CurlHeaderAction::None => {}
-            CurlHeaderAction::HttpStatus(st) => {
-                hdr_status.write(c_long::try_from(st).unwrap_or(0));
-                req.has_content_range = false;
-                req.bad_content_range = false;
-                req.cr_start = 0;
-                req.cr_end = 0;
-                req.cr_total = u64::MAX;
-            }
-            CurlHeaderAction::ContentLength(cl) => {
-                req.content_length = cl;
-            }
-            CurlHeaderAction::ContentRangeOk { start, end, total } => {
-                req.cr_start = start;
-                req.cr_end = end;
-                req.cr_total = total;
-                req.has_content_range = true;
-            }
-            CurlHeaderAction::ContentRangeBad => {
-                req.bad_content_range = true;
-            }
-            CurlHeaderAction::RetryAfterSecs(secs) => {
-                retry_after_s.write(c_long::try_from(secs).unwrap_or(0));
-            }
-            CurlHeaderAction::Etag(tag) => {
-                let tb = tag.as_bytes();
-                let n = tb.len().min(req.etag.len().saturating_sub(1));
-                ptr::copy_nonoverlapping(tb.as_ptr().cast::<c_char>(), req.etag.as_mut_ptr(), n);
-                req.etag[n] = 0;
-            }
-        }
-    }
-}
 struct RefsCacheSlot {
     spc_oid: u32,
     db_oid: u32,
@@ -214,7 +166,7 @@ pub(crate) fn refs_cache_find(
         Some(nfound)
     })
 }
-pub(crate) fn refs_cache_forget(spc: u32, db: u32, rel: u32, clear_all: bool) {
+pub fn refs_cache_forget(spc: u32, db: u32, rel: u32, clear_all: bool) {
     TIER_REFS_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
         if clear_all {

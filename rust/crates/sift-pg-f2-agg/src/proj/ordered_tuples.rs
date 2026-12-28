@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::handles::{F2Scan, HeapTupleData, ScanKeyData};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_agg_plan::plan::quarantine::orch::sift_index_known_out;
+use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_index_known_out;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc, CSiftPartSpec};

@@ -328,7 +328,7 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
         Ok(())
     }
 }
-pub(crate) unsafe fn track_readiness_ver(
+pub unsafe fn track_readiness_ver(
     index: *mut HostRel,
     heap: *mut HostRel,
     snap: *mut HostSnap,

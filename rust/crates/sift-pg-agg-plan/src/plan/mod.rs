@@ -13,7 +13,7 @@ pub mod host;
 pub mod hybrid;
 pub mod ir;
 pub mod join;
-pub mod maint;
+pub mod maint_types;
 #[cfg(feature = "host-pg")]
 pub mod node;
 pub mod order;
@@ -21,7 +21,6 @@ pub mod par;
 #[cfg(feature = "host-pg")]
 pub mod pb;
 pub mod qual;
-pub mod quarantine;
 pub mod rewrites;
 #[cfg(feature = "host-pg")]
 pub mod s1;

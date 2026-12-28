@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_agg_two_filter_dims_ok(
         )
     }
 }
-pub(crate) use sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined;
+pub(crate) use sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined;
 #[inline]
 pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const SiftPreaggIndexSpec) -> bool {
     unsafe { crate::map::cohort_kmap::sift_preagg_plan_is_month_only(def.cast()) }

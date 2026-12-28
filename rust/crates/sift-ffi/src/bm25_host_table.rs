@@ -175,21 +175,21 @@ static TABLE: Bm25Host = Bm25Host {
         sift_pg_agg_plan::ile::util::sift_agg_live_upper_paths(a0, a1, a2, a3, a4.cast())
     },
     #[cfg(feature = "host-pg")]
-    sift_index_quarantined: sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined,
+    sift_index_quarantined: sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined,
     #[cfg(feature = "host-pg")]
-    sift_maint_inputs: sift_pg_agg_plan::plan::maint::entry::sift_maint_inputs,
+    sift_maint_inputs: sift_pg_agg_plan_cold::plan::maint::entry::sift_maint_inputs,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_cost: sift_pg_agg_plan::plan::maint::entry::sift_quarantine_cost,
+    sift_quarantine_cost: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_cost,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_stopped: sift_pg_agg_plan::plan::maint::entry::sift_quarantine_stopped,
+    sift_quarantine_stopped: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_stopped,
     #[cfg(feature = "host-pg")]
-    sift_index_known_out: sift_pg_agg_plan::plan::quarantine::orch::sift_index_known_out,
+    sift_index_known_out: sift_pg_agg_plan_cold::plan::quarantine::orch::sift_index_known_out,
     #[cfg(feature = "host-pg")]
-    sift_damage_caught: sift_pg_agg_plan::plan::quarantine::pg::sift_damage_caught,
+    sift_damage_caught: sift_pg_agg_plan_cold::plan::quarantine::pg::sift_damage_caught,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_net: sift_pg_agg_plan::plan::quarantine::pg::sift_quarantine_net,
+    sift_quarantine_net: sift_pg_agg_plan_cold::plan::quarantine::pg::sift_quarantine_net,
     #[cfg(feature = "host-pg")]
-    sift_quarantine_require: sift_pg_agg_plan::plan::quarantine::pg::sift_quarantine_require,
+    sift_quarantine_require: sift_pg_agg_plan_cold::plan::quarantine::pg::sift_quarantine_require,
     #[cfg(feature = "host-pg")]
     sift_agg_window_finish_tlist: sift_pg_agg_plan::plan::node::misc::sift_agg_window_finish_tlist,
     #[cfg(feature = "host-pg")]

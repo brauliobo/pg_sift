@@ -45,15 +45,15 @@ use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
-use sift_pg_agg_plan::plan::maint::inspect::{
+use sift_pg_agg_plan_cold::plan::maint::inspect::{
     SiftMaintHistoryNoteStepArgs, sift_maint_history_note_step, sift_maint_rel_obs_note_run,
     sift_maint_worker_rss_check,
 };
-use sift_pg_agg_plan::plan::maint::orch_ext::{
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::{
     SiftRsSchedLauncherActionArgs, sift_maint_async_enabled, sift_rs_sched_cfg_set_launcher,
     sift_rs_sched_cfg_set_worker, sift_rs_sched_launcher_action,
 };
-use sift_pg_agg_plan::plan::maint::step::{
+use sift_pg_agg_plan_cold::plan::maint::step::{
     SiftRsMaintAcctSnapshotArgs, sift_maint_step_cap_yielded, sift_maint_step_lock_reset,
     sift_maint_step_lock_yielded, sift_rs_maint_acct_active, sift_rs_maint_acct_begin,
     sift_rs_maint_acct_budget_spent, sift_rs_maint_acct_can_write, sift_rs_maint_acct_end,

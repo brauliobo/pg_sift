@@ -274,7 +274,7 @@ pub unsafe fn sift_r3_part_read_vers(
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) fn sift_r3_part_tid_ends(
+pub fn sift_r3_part_tid_ends(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: &mut *const u32,

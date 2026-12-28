@@ -39,7 +39,7 @@ pub use sift_pg_table::types::CTidHashMatchFn;
 static TID_HASH_LOOKUPS: AtomicU64 = AtomicU64::new(0);
 static TID_HASH_GRANULES: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
-pub(crate) fn sift_rs_tid_hash_stats(reset: bool, lookups_out: &mut u64, granules_out: &mut u64) {
+pub fn sift_rs_tid_hash_stats(reset: bool, lookups_out: &mut u64, granules_out: &mut u64) {
     let l = TID_HASH_LOOKUPS.load(Ordering::Relaxed);
     let g = TID_HASH_GRANULES.load(Ordering::Relaxed);
     if reset {

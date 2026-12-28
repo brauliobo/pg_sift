@@ -72,7 +72,7 @@ use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try, sift_r3_sf_spill_wide_try,
     sift_r3_sf_split_lock_try, sift_r3_sf_test_route_moved,
 };
-pub(crate) use crate::f2::storage::l0::ops::pg::stage::{
+pub use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_sf_note_stage_flush, sift_r3_sf_on_stage_written_try, sift_r3_sf_release_rb_wide,
 };
 use crate::f2::storage::l0::ops::slab::hooks::sift_fsm_note_orphans;

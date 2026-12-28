@@ -695,7 +695,7 @@ pub(crate) unsafe fn alloc_head_pages(
         xr.flush_result()
     }
 }
-pub(crate) unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
+pub unsafe fn part_change_unlock_l0(rel: *mut HostRel, part_id: u64) {
     let mut r = BuildRuntime::default();
     r.kind = 2;
     r.mode = 10;

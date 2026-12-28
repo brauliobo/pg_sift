@@ -22,7 +22,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 sift_pg_base::pg_extern! {
-    pub(crate) fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx;
+    pub fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx;
     pub fn sift_cd_pg_rel_info(rel: *mut HostRel, loc: *mut CRelFileLocator, is_index: *mut bool, is_unique: *mut bool, nkey_atts: *mut c_int, natts: *mut c_int, rel_hash: *mut u32, in_recovery: *mut bool);
     pub(crate) fn sift_cd_pg_xid_status(xid: u32, is_cur: *mut bool, in_prog: *mut bool, did_commit: *mut bool, top_out: *mut u32, open_max_out: *mut c_int);
     pub(crate) fn sift_cd_pg_col_info(rel: *mut HostRel, r_in: *const sift_abi::handles::SiftColRel, attno: c_int, shred_out: *mut *mut c_void, schema_out: *mut *const CSiftColSchema, f_out: *mut *const CSiftF2Rel, json_out: *mut bool);
@@ -57,7 +57,7 @@ unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx)
         .cast_const()
         .cast()
 }
-pub(crate) use crate::host::sift_col_track_on;
+pub use crate::host::sift_col_track_on;
 pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut u8) -> usize {
     if ptr.is_null() {
         0

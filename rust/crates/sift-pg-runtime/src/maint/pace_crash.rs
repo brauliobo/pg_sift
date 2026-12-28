@@ -29,7 +29,7 @@ use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic;
-use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_async_enabled;
 use sift_pg_base::guard;
 /// Mirror of `SiftParPace` (`src/core/ffi.h`).
 #[repr(C)]

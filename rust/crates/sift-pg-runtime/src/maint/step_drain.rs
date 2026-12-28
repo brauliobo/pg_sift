@@ -34,12 +34,12 @@ use crate::shm::maint::types::{
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_agg_plan::plan::maint::entry::{
+use sift_pg_agg_plan_cold::plan::maint::entry::{
     sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash,
     sift_quarantine_mark,
 };
-use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
-use sift_pg_agg_plan::plan::maint::step::{
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_async_enabled;
+use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_maint_step_cap_yielded, sift_maint_step_lock_yielded, sift_rs_maint_classify_pg_error,
     sift_rs_maint_step_cold_paced, sift_rs_maint_step_set_cap_yielded,
     sift_rs_maint_step_set_cold_admitted, sift_rs_maint_step_set_lock_yielded,
@@ -125,7 +125,7 @@ pub fn sift_maint_step_cap_yield() -> bool {
         let w = sift_maint_step_interrupted(
             m,
             sift_worker_tier() as u32,
-            sift_pg_agg_plan::plan::maint::step::sift_rs_maint_acct_progressed(),
+            sift_pg_agg_plan_cold::plan::maint::step::sift_rs_maint_acct_progressed(),
             now_ts(),
         );
         host_unlock(m);

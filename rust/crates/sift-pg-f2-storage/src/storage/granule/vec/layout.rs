@@ -679,7 +679,7 @@ pub unsafe fn sift_r3_vec_cursor_key_present(
 /// # Safety
 /// `v`, `out_mask`, `st_out` must be valid per the C-ABI contract.
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_r3_granule_decode_key_present(
+pub unsafe fn sift_r3_granule_decode_key_present(
     v: &CGranuleView,
     col: c_int,
     row_off: u16,

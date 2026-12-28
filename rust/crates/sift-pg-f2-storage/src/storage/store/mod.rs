@@ -7,7 +7,7 @@ pub mod op_dispatch_scan;
 pub(crate) mod op_spec;
 pub mod ops_scope;
 pub mod order_preagg;
-pub(crate) mod pg;
+pub mod pg;
 pub mod scan;
 pub(crate) mod scan_filter;
 pub(crate) mod scan_part;

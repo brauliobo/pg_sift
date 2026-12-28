@@ -47,7 +47,7 @@ fn check_range(
     }
     Ok(())
 }
-pub(crate) fn part_read_phys_bytes_impl(
+pub fn part_read_phys_bytes_impl(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     phys_off: u64,

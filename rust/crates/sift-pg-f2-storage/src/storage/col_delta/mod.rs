@@ -25,12 +25,7 @@ pub use self::pg_op::sift_cd_pg_rel_info;
 pub(crate) use self::pg_op::{
     SiftCdPgHostLoadInfoTryArgs, sift_cd_pg_chunk_space, sift_cd_pg_col_info,
     sift_cd_pg_corrupt_try, sift_cd_pg_diff_env_info, sift_cd_pg_horizon_pinned_try,
-    sift_cd_pg_host_load_info_try, sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op,
-    sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try,
-    sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try, sift_cd_pg_scan_info,
-    sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try, sift_cd_pg_stage_fields,
-    sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write,
-    sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
+    sift_cd_pg_host_load_info_try, sift_cd_pg_l0_scan_try,
 };
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
@@ -39,6 +34,14 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+pub use pg_op::sift_cd_pg_mcxt_op;
+use pg_op::{
+    sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try,
+    sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try, sift_cd_pg_scan_info,
+    sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try, sift_cd_pg_stage_fields,
+    sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write,
+    sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
+};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
@@ -164,19 +167,15 @@ pub(crate) unsafe fn sift_col_delta_ops_make(
     unsafe { crate::host::sift_col_delta_ops_make(ops.cast(), ctx, visible) };
 }
 pub use crate::f2::storage::common::check_interrupts;
-pub(crate) use crate::pg::externs::{sift_f2_inval_hits, sift_r3_host_alloc_exact_cx};
+pub use crate::pg::externs::{sift_f2_inval_hits, sift_r3_host_alloc_exact_cx};
 pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small;
-pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
+pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 #[inline]
-pub(crate) fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
+pub fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
     unsafe { pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) };
 }
 #[inline]
-pub(crate) fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(
-    rel: *mut HostRel,
-    init: T,
-    f: F,
-) -> T {
+pub fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(rel: *mut HostRel, init: T, f: F) -> T {
     unsafe {
         pg_rs_call_out(rel, init, |out, eb| {
             crate::guard::run_ffi(eb, || {
@@ -186,11 +185,12 @@ pub(crate) fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(
         })
     }
 }
-pub(crate) struct McxtRestoreGuard {
+#[derive(Debug)]
+pub struct McxtRestoreGuard {
     old: *mut HostMemCtx,
 }
 impl McxtRestoreGuard {
-    pub(crate) unsafe fn switch_to(cx: *mut HostMemCtx) -> Self {
+    pub unsafe fn switch_to(cx: *mut HostMemCtx) -> Self {
         let old = unsafe { sift_cd_pg_mcxt_op(2, cx) };
         Self { old }
     }

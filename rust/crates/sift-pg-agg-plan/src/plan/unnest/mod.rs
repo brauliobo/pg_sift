@@ -41,8 +41,10 @@ pub mod recordset;
 #[cfg(feature = "host-pg")]
 pub mod rules;
 #[cfg(feature = "host-pg")]
-pub mod test_dim_exec;
 #[cfg(feature = "host-pg")]
 pub mod test_dim_plan;
 #[cfg(feature = "host-pg")]
 pub mod test_eval;
+
+#[cfg(feature = "host-pg")]
+pub mod test_dim_exec;

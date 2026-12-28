@@ -98,7 +98,7 @@ pub unsafe fn sift_ttl_classify(d: *const SiftPartDescC, slot: i32, cutoff: i64)
     verdict_to_c(classify_ttl(&meta, cutoff))
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_ttl_cut_gens(
+pub unsafe fn sift_ttl_cut_gens(
     parts: &[SiftPartDescC],
     n: i32,
     slot: i32,
@@ -175,7 +175,7 @@ pub unsafe fn sift_ttl_plan_free(plan: *mut SiftTtlPlanC) {
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_ttl_due_deletes(
+pub unsafe fn sift_ttl_due_deletes(
     refs: &[SiftTierPartRefC],
     n: i32,
     now: i64,

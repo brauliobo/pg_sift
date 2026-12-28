@@ -62,7 +62,7 @@ unsafe fn sift_transform_find_lineage_ref(
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) fn sift_xform_test_stats_take(
+pub fn sift_xform_test_stats_take(
     reset: bool,
     reads: &mut u64,
     hits: &mut u64,
@@ -81,7 +81,7 @@ pub(crate) fn sift_xform_test_stats_take(
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) fn sift_xform_test_stats_restore(reads: u64, hits: u64) {
+pub fn sift_xform_test_stats_restore(reads: u64, hits: u64) {
     XFORM_ROOT_READS.store(reads, Ordering::Relaxed);
     XFORM_ROOT_HITS.store(hits, Ordering::Relaxed);
 }

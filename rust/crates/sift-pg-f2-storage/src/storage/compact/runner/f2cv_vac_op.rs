@@ -34,20 +34,20 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2c_hyb_copy_preagg_plan(pa: *mut u8, pp0: *const SiftPreaggPart, decl: *const SiftPreaggDecl, nc: c_int, extrema: bool);
-    pub(crate) fn sift_f2v_vm_bounds(heap: *mut HostRel, nb: *mut u32, nvm: *mut u32) -> bool;
-    pub(crate) fn sift_f2v_vm_read_page(heap: *mut HostRel, blk: u32, words: *mut u64);
+    pub fn sift_f2v_vm_bounds(heap: *mut HostRel, nb: *mut u32, nvm: *mut u32) -> bool;
+    pub fn sift_f2v_vm_read_page(heap: *mut HostRel, blk: u32, words: *mut u64);
     pub(crate) fn sift_f2v_stat_add(stat: c_int, delta: i64);
     pub(crate) fn sift_f2v_drop_dsm_wide_fail();
     pub(crate) fn sift_f2v_req_check(rel: *mut HostRel, kind: c_int) -> c_int;
     pub(crate) fn sift_f2v_index_delta_fold(mode: c_int) -> c_int;
-    pub(crate) fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32);
-    pub(crate) fn sift_f2v_maint_ring_swap(open: bool, saved: *mut *mut BufferAccessStrategyData);
+    pub fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32);
+    pub fn sift_f2v_maint_ring_swap(open: bool, saved: *mut *mut BufferAccessStrategyData);
     pub(crate) fn sift_vac_drop_clock_horizon(rel: *mut HostRel, store: *const CSiftF2Store, slot: c_int, cutoff: i64, clock_out: *mut i64, horizon_out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn VacuumUpdateCosts();
 }
 #[cfg(feature = "testing")]
 use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_parts;
-pub(crate) use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_range;
+pub use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_range;
 #[cfg(feature = "testing")]
 use crate::pg::externs::GetCurrentTransactionId;
 pub use crate::pg::externs::list_free;
@@ -253,7 +253,7 @@ pub struct CSiftU64Set {
     pub stack_key: [u64; 128],
     pub stack_used: [u64; 2],
 }
-pub(crate) unsafe fn sift_f2v_finish_sweep_u64set(
+pub unsafe fn sift_f2v_finish_sweep_u64set(
     relid: u32,
     entries: *const CSiftPartitionEntry,
     done: *const u32,
@@ -305,10 +305,10 @@ pub(crate) unsafe fn sift_f2v_finish_sweep_u64set(
     }
     unsafe { crate::storage::compact::runner::f2cv_op::sift_f2c_gate_vacuum() };
 }
-pub(crate) fn sift_f2v_vac_update_costs() {
+pub fn sift_f2v_vac_update_costs() {
     unsafe { VacuumUpdateCosts() };
 }
-pub(crate) unsafe fn sift_f2v_policy_raw(
+pub unsafe fn sift_f2v_policy_raw(
     rel: *mut HostRel,
     l0: &mut c_int,
     sc: &mut f64,
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_f2v_policy_raw(
         *pct = sift_dead_rewrite_pct;
     }
 }
-pub(crate) unsafe fn sift_f2v_maint_read_all(rel: *mut HostRel) -> CSiftManifestRead {
+pub unsafe fn sift_f2v_maint_read_all(rel: *mut HostRel) -> CSiftManifestRead {
     let mr = unsafe { sift_manifest_read_range(rel, ptr::null(), ptr::null()) };
     #[cfg(feature = "testing")]
     crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| {
@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_f2v_maint_read_all(rel: *mut HostRel) -> CSiftManifest
     });
     mr
 }
-pub(crate) unsafe fn sift_f2v_maint_read_claim(
+pub unsafe fn sift_f2v_maint_read_claim(
     rel: *mut HostRel,
     claim: *const CSiftMaintClaim,
 ) -> CSiftManifestRead {
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_f2v_maint_read_claim(
         }
     }
 }
-pub(crate) unsafe fn sift_vac_rel_close_nolock(rel: *mut HostRel) {
+pub unsafe fn sift_vac_rel_close_nolock(rel: *mut HostRel) {
     let mut op = sift_pg_base::req!(crate::f2::storage::tier::policy::CTierPgOp; rel, n0: 4, n1: 0);
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
@@ -413,7 +413,7 @@ unsafe fn l0_bytes_rs(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u64 {
     bytes
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2v_settle_log_before(
+pub unsafe fn sift_f2v_settle_log_before(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     l0_out: &mut u64,
@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_f2v_settle_log_before(
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2v_settle_log_after(
+pub unsafe fn sift_f2v_settle_log_after(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     l0_before: u64,

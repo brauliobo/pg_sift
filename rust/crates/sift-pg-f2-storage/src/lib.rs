@@ -5,7 +5,7 @@ use sift_pg_core::codec_policy;
 #[cfg(feature = "host-pg")]
 use sift_pg_core::{codec, kll, kll_wire, shred, sketches};
 pub mod consts;
-mod guard;
+pub mod guard;
 pub mod host;
 #[cfg(feature = "host-pg")]
 pub mod manifest;

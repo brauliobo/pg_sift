@@ -70,7 +70,7 @@ use crate::f2::storage::compact::runner::f2cv_op::sift_r3_temp_file_limit;
 use crate::f2::storage::compact::runner::pg_leaves::sift_r3_compact_group_joinable_try;
 use sift_pg_base::pg::externs::sift_dead_rewrite_pct;
 #[inline]
-pub(crate) fn sift_part_has_time(d: &SiftPartDesc, slot: usize) -> bool {
+pub fn sift_part_has_time(d: &SiftPartDesc, slot: usize) -> bool {
     let flag = if slot == 0 {
         SIFT_PART_FLAG_HAS_TIME0
     } else {

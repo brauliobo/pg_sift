@@ -31,7 +31,7 @@ use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{LivePartEligibleArgs, dv_masks_equal, live_part_eligible};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
-use sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
+use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_has_pending_row;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;

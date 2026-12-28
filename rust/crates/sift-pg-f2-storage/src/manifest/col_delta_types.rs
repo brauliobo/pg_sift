@@ -61,7 +61,7 @@ pub(crate) const fn varint_len(v: u64) -> u32 {
     varint_len_u64(v)
 }
 #[inline]
-pub(crate) fn put_varint(v: u64, dst: &mut [u8], pos: &mut usize) {
+pub fn put_varint(v: u64, dst: &mut [u8], pos: &mut usize) {
     put_varint_u64(v, dst, pos);
 }
 #[inline]

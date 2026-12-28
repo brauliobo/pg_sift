@@ -1,7 +1,7 @@
 pub mod common;
 pub mod exec;
 pub(crate) mod leaf;
-pub mod store;
+pub use sift_pg_f2_scope_maint::scope::store;
 pub mod unnest;
 pub use store as legacy_b;
 pub mod legacy_f {

@@ -1,54 +1,41 @@
-use sift_pg_base::zero::FromZeros;
-pub mod op_dispatch;
-pub mod sql;
-pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
+pub use crate::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{
     CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
 };
-use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
-use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
-use crate::f2::storage::tier::core::{
-    SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NO_CRED,
-    SIFT_TIER_E_NO_CURL, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI,
-    SiftTierErrC,
-};
-use crate::f2::storage::tier::io::{CTierBackend, CTierOpen};
+use crate::f2::storage::col_delta::run_pg_out;
+use crate::f2::storage::compact::runner::pg_try::pg_try;
+use crate::f2::storage::root::rel::meta_ops::sift_col_meta_read;
 use crate::f2::storage::tier::misc::{
     RefsCacheFindArgs, refs_cache_find, refs_cache_forget, refs_cache_get, refs_cache_put,
 };
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use crate::f2::storage::tier::remote_api::sift_tier_close;
-use crate::host::sift_cache_delete_context;
-use crate::host::{sift_cache_tick, sift_cache_used_in_xact};
-use core::cell::{Cell, RefCell};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
-pub(crate) use sift_abi::pg::DEBUG1 as PG_DEBUG1;
+pub use sift_abi::pg::DEBUG1 as PG_DEBUG1;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_tier::curl_state::{PolicySignature, TierPolicySession};
 use sift_f2_tier::policy::compute_cutoff;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
-pub(crate) const fn pg_errcode(s: &[u8; 5]) -> c_int {
+pub const fn pg_errcode(s: &[u8; 5]) -> c_int {
     crate::abi::consts::pg_sqlstate(s) as i32
 }
-pub(crate) const POLICY_UNSUPPORTED: c_int =
+pub const POLICY_UNSUPPORTED: c_int =
     sift_pg_base::abi::consts::ERRCODE_FEATURE_NOT_SUPPORTED as i32;
-pub(crate) const ERRCODE_INVALID_AUTH: c_int = pg_errcode(b"28000");
-pub(crate) const POLICY_INVALID_PARAMETER: c_int = pg_errcode(b"22023");
-pub(crate) const ERRCODE_DATA_CORRUPTED: c_int = pg_errcode(b"XX001");
+pub const ERRCODE_INVALID_AUTH: c_int = pg_errcode(b"28000");
+pub const POLICY_INVALID_PARAMETER: c_int = pg_errcode(b"22023");
+pub const ERRCODE_DATA_CORRUPTED: c_int = pg_errcode(b"XX001");
 pub use sift_pg_base::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
-pub(crate) const ERRCODE_IO_ERROR: c_int = pg_errcode(b"58030");
-pub(crate) const POLICY_INSUFFICIENT_PRIVILEGE: c_int = pg_errcode(b"42501");
+pub const ERRCODE_IO_ERROR: c_int = pg_errcode(b"58030");
+pub const POLICY_INSUFFICIENT_PRIVILEGE: c_int = pg_errcode(b"42501");
 pub use crate::f2::consts::WRONG_OBJECT_SQLSTATE;
-pub(crate) const POLICY_DATETIME_RANGE: c_int = pg_errcode(b"22008");
-pub(crate) const ERRCODE_PREREQ_STATE: c_int = pg_errcode(b"55000");
-pub(crate) const ERRCODE_LOCK_NOT_AVAIL: c_int = pg_errcode(b"55P03");
-pub(crate) const ERRCODE_SYSTEM_ERROR: c_int = pg_errcode(b"58000");
-pub(crate) const ERRCODE_NOT_NULL: c_int = pg_errcode(b"23502");
+pub const POLICY_DATETIME_RANGE: c_int = pg_errcode(b"22008");
+pub const ERRCODE_PREREQ_STATE: c_int = pg_errcode(b"55000");
+pub const ERRCODE_LOCK_NOT_AVAIL: c_int = pg_errcode(b"55P03");
+pub const ERRCODE_SYSTEM_ERROR: c_int = pg_errcode(b"58000");
+pub const ERRCODE_NOT_NULL: c_int = pg_errcode(b"23502");
 /// C-ABI mirror of `SiftTierPolicy` (`src/col/f2/tier/ffi.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -114,23 +101,57 @@ impl Default for CTierPgOp {
         FromZeros::new_zeroed()
     }
 }
-pub(crate) use crate::f2::storage::abi::sift_tier_phase_visit;
+pub use crate::f2::storage::abi::sift_tier_phase_visit;
 unsafe extern "C" {
-    pub(crate) fn sift_tier_pg_op_try(
-        op: c_int,
-        a: *mut CTierPgOp,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_tier_pg_info(op: c_int, a: *mut CTierPgOp);
+    pub fn sift_tier_pg_op_try(op: c_int, a: *mut CTierPgOp, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_tier_pg_info(op: c_int, a: *mut CTierPgOp);
 }
-pub(crate) fn tier_op_c(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
+pub fn tier_op_c(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     let st = unsafe { sift_tier_pg_op_try(op, a, &mut eb) };
     sift_pg_base::pg::error::check_status(st, &eb)?;
     Ok(())
 }
-pub(crate) use op_dispatch::dispatch_tier_op as tier_op;
-pub(crate) fn pg_ereport(
+
+pub fn tier_op_manifest_refs(a: &mut CTierPgOp) -> Result<(), SiftError> {
+    let ap: *mut CTierPgOp = a;
+    unsafe {
+        pg_try(move || {
+            let a = &mut *ap;
+            let meta = sift_col_meta_read(a.rel);
+            a.u0 = u64::from(meta.ntier_parts);
+            a.u1 = meta.tier_dir_gen;
+            a.u2 = meta.common.ro_compat_flags;
+            a.i0 = meta.common.compat_flags as i64;
+            if a.n0 == 1 {
+                a.p0 = crate::f2::manifest::mf::rt_parts::sift_manifest_read_tier(
+                    a.rel, &meta, &mut a.n1,
+                )
+                .cast();
+            } else if a.n0 == 2 {
+                a.u0 = a.i1 as u64;
+                a.b0 = crate::f2::manifest::mf::rt_parts::sift_manifest_find_tier(
+                    a.rel,
+                    &meta,
+                    a.u0,
+                    a.p0.cast(),
+                    a.p1.cast(),
+                );
+            } else if a.n0 == 3 {
+                a.n1 = crate::f2::manifest::mf::rt_parts::sift_manifest_find_tier_batch(
+                    a.rel,
+                    &meta,
+                    a.p0.cast(),
+                    a.n1,
+                    a.p1.cast(),
+                    a.p2.cast(),
+                    ptr::null_mut(),
+                );
+            }
+        })
+    }
+}
+pub fn pg_ereport(
     level: c_int,
     code: c_int,
     msg: &str,
@@ -145,234 +166,29 @@ pub(crate) fn pg_ereport(
         s1: h.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
         ..Default::default()
     };
-    tier_op(8, &mut op)
+    tier_op_c(8, &mut op)
 }
-#[repr(C)]
-struct Opened {
-    policy_id: u32,
-    loaded: bool,
-    policy: CSiftTierPolicy,
-    backend: *mut CTierBackend,
-    cache: *mut c_void,
-    cx: *mut sift_abi::HostMemCtx,
-}
-sift_pg_base::pg_backend_local! {
-    static POLICY_SESSION: RefCell<TierPolicySession> = RefCell::new(TierPolicySession::new());
-    static POLICY_CX: Cell<usize> = const { Cell::new(0) };
-}
-fn sig_from_pol(p: &CSiftTierPolicy) -> PolicySignature {
-    unsafe {
-        let uri = if p.uri.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(p.uri).to_string_lossy().into_owned()
-        };
-        let endpoint = if p.endpoint.is_null() {
-            None
-        } else {
-            Some(CStr::from_ptr(p.endpoint).to_string_lossy().into_owned())
-        };
-        PolicySignature {
-            uri,
-            endpoint,
-            move_after_us: p.move_after_us,
-            cache_mb: p.cache_mb,
-            scope_id: p.scope_id,
-            db_oid: p.db_oid,
-        }
-    }
-}
-fn opened_close(o: *mut Opened) {
-    unsafe {
-        if o.is_null() {
-            return;
-        }
-        let or = &mut *o;
-        if !or.cache.is_null() {
-            let mut op = CTierPgOp {
-                p0: or.cache,
-                ..Default::default()
-            };
-            let _ = tier_op(30, &mut op);
-            or.cache = ptr::null_mut();
-        }
-        if !or.backend.is_null() {
-            sift_tier_close(or.backend);
-            or.backend = ptr::null_mut();
-        }
-        if !or.cx.is_null() {
-            sift_cache_delete_context(or.cx);
-            or.cx = ptr::null_mut();
-        }
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_tier_policies_oldest_cb(_ctx: *mut c_void) -> u64 {
-    POLICY_SESSION.with(|s| {
-        s.borrow()
-            .oldest_evictable(|u| sift_cache_used_in_xact(u))
-            .map_or(u64::MAX, |(t, _)| t)
-    })
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_tier_policies_evict_one_cb(_ctx: *mut c_void) -> bool {
-    let victim = POLICY_SESSION.with(|s| s.borrow_mut().evict_one(|u| sift_cache_used_in_xact(u)));
-    if let Some(h) = victim {
-        let ptr = h as *mut Opened;
-        opened_close(ptr);
-        unsafe { sift_host_free(ptr) };
-        true
-    } else {
-        false
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: *mut c_void) {
-    let handles = POLICY_SESSION.with(|s| s.borrow_mut().evict_all());
-    for h in handles {
-        opened_close(h as *mut Opened);
-    }
-    refs_cache_forget(0, 0, 0, true);
-    let cx = POLICY_CX.with(Cell::get);
-    if cx != 0 {
-        unsafe { pg_mcxt_reset(cx as *mut sift_abi::HostMemCtx) };
-    }
-}
-pub unsafe extern "C" fn sift_rs_tier_policies_inval_cb(_hashvalue: u32) {
-    POLICY_SESSION.with(|s| s.borrow_mut().note_invalidation());
-}
-fn ensure_policy_cx() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    let cur = POLICY_CX.with(Cell::get);
-    if cur != 0 {
-        return Ok(cur as *mut sift_abi::HostMemCtx);
-    }
-    let mut op = CTierPgOp::default();
-    tier_op(5, &mut op)?;
-    POLICY_CX.with(|c| c.set(op.p0 as usize));
-    Ok(op.p0.cast())
-}
-pub(crate) fn policy_row_by_relid(
-    relid: u32,
-    out: &mut CSiftTierPolicy,
-) -> Result<bool, SiftError> {
+pub fn policy_row_by_relid(relid: u32, out: &mut CSiftTierPolicy) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
         p0: core::ptr::from_mut(out).cast(),
         u0: u64::from(relid),
         b0: false,
         ..Default::default()
     };
-    tier_op(1, &mut op)?;
+    tier_op_c(1, &mut op)?;
     Ok(op.b1)
 }
-fn policy_row_by_id(policy_id: u32, out: &mut CSiftTierPolicy) -> Result<bool, SiftError> {
+pub fn policy_row_by_id(policy_id: u32, out: &mut CSiftTierPolicy) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
         p0: core::ptr::from_mut(out).cast(),
         u0: u64::from(policy_id),
         b0: true,
         ..Default::default()
     };
-    tier_op(1, &mut op)?;
+    tier_op_c(1, &mut op)?;
     Ok(op.b1)
 }
-pub(crate) fn revalidate_policies() -> Result<(), SiftError> {
-    let (need, seen, pairs) = POLICY_SESSION.with(|s| {
-        let b = s.borrow();
-        if b.needs_revalidate() {
-            (true, b.policies_changes, b.loaded_ids())
-        } else {
-            (false, b.policies_changes, Vec::new())
-        }
-    });
-    if !need {
-        return Ok(());
-    }
-    for (slot_id, policy_id) in pairs {
-        let mut now = CSiftTierPolicy::default();
-        let found = policy_row_by_id(policy_id, &mut now)?;
-        let sig = if found {
-            Some(sig_from_pol(&now))
-        } else {
-            None
-        };
-        POLICY_SESSION.with(|s| s.borrow_mut().apply_revalidation(slot_id, sig.as_ref()));
-        if found {
-            unsafe {
-                if !now.uri.is_null() {
-                    sift_host_free(now.uri);
-                }
-                if !now.endpoint.is_null() {
-                    sift_host_free(now.endpoint);
-                }
-            }
-        }
-    }
-    POLICY_SESSION.with(|s| s.borrow_mut().mark_revalidated(seen));
-    Ok(())
-}
-fn dup_opt_cstr(
-    cx: *mut sift_abi::HostMemCtx,
-    src: *const c_char,
-) -> Result<*mut c_char, SiftError> {
-    unsafe {
-        if src.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let bytes = CStr::from_ptr(src).to_bytes();
-        let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
-        sift_pg_base::guard::write_slice(dst, bytes.as_ref());
-        Ok(dst.cast())
-    }
-}
-fn opened_for(policy_id: u32) -> Result<*mut Opened, SiftError> {
-    unsafe {
-        sift_tier_phase_visit(9);
-        revalidate_policies()?;
-        let tick = sift_cache_tick();
-        let (found, retired) = POLICY_SESSION.with(|s| {
-            s.borrow_mut()
-                .lookup_and_gc(policy_id, tick, |u| sift_cache_used_in_xact(u))
-        });
-        for h in retired {
-            let ptr = h as *mut Opened;
-            opened_close(ptr);
-            sift_host_free(ptr);
-        }
-        if let Some(h) = found {
-            return Ok(h as *mut Opened);
-        }
-        let root_cx = ensure_policy_cx()?;
-        let o = pg_alloc_in(root_cx, size_of::<Opened>(), true)?.cast::<Opened>();
-        let mut cop = CTierPgOp {
-            p1: root_cx.cast(),
-            ..Default::default()
-        };
-        tier_op(6, &mut cop)?;
-        (*o).policy_id = policy_id;
-        (*o).cx = cop.p0.cast();
-        POLICY_SESSION.with(|s| {
-            let _ = s.borrow_mut().insert(policy_id, o as usize, tick);
-        });
-        Ok(o)
-    }
-}
-unsafe fn keep_policy(o: *mut Opened, p: &CSiftTierPolicy) -> Result<(), SiftError> {
-    let or = unsafe { &mut *o };
-    or.policy = CSiftTierPolicy {
-        policy_id: p.policy_id,
-        uri: dup_opt_cstr(or.cx, p.uri)?,
-        endpoint: dup_opt_cstr(or.cx, p.endpoint)?,
-        move_after_us: p.move_after_us,
-        cache_mb: p.cache_mb,
-        scope_id: p.scope_id,
-        db_oid: p.db_oid,
-        ..Default::default()
-    };
-    or.loaded = true;
-    let sig = sig_from_pol(&or.policy);
-    POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(o as usize, sig));
-    Ok(())
-}
-pub(crate) unsafe fn sift_tier_policy_of(rel: *mut HostRel, out: &mut CSiftTierPolicy) -> bool {
+pub unsafe fn sift_tier_policy_of(rel: *mut HostRel, out: &mut CSiftTierPolicy) -> bool {
     run_pg_out(rel, false, || {
         let mut info = CTierPgOp {
             rel,
@@ -389,7 +205,7 @@ pub unsafe fn sift_ttl_policy_of(rel: *mut HostRel, out: *mut CSiftTtlPolicy) ->
             p0: out.cast(),
             ..Default::default()
         };
-        tier_op(2, &mut op)?;
+        tier_op_c(2, &mut op)?;
         Ok(op.b1)
     })
 }
@@ -398,104 +214,7 @@ pub unsafe extern "C" fn sift_tier_refs_forget(locator: *const CRelFileLocator) 
         refs_cache_forget(loc.spc_oid, loc.db_oid, loc.rel_number, false);
     }
 }
-pub(crate) unsafe fn tier_policy_by_id_impl(
-    rel: *mut HostRel,
-    policy_id: u32,
-    out: *mut CSiftTierPolicy,
-) -> Result<(), SiftError> {
-    unsafe {
-        let o = opened_for(policy_id)?;
-        let or = &mut *o;
-        if !or.loaded {
-            let found = {
-                let _mg = McxtRestoreGuard::switch_to(or.cx);
-                policy_row_by_id(policy_id, &mut or.policy)?
-            };
-            if !found {
-                return Err(SiftError::corrupt_data(format!(
-                    "The tier directory names policy {policy_id}, which sift.tier_policies does not have."
-                )));
-            }
-            or.loaded = true;
-            let sig = sig_from_pol(&or.policy);
-            POLICY_SESSION.with(|s| s.borrow_mut().mark_loaded(o as usize, sig));
-        }
-        let _ = rel;
-        *out = or.policy;
-        Ok(())
-    }
-}
-pub unsafe extern "C" fn sift_tier_policy_by_id(
-    rel: *mut HostRel,
-    policy_id: u32,
-    out: *mut CSiftTierPolicy,
-) {
-    run_pg(rel, || unsafe {
-        tier_policy_by_id_impl(rel, policy_id, out)
-    });
-}
-pub(crate) unsafe fn tier_backend_try_impl(
-    pr: &CSiftTierPolicy,
-    err: *mut SiftTierErrC,
-) -> Result<*mut CTierBackend, SiftError> {
-    unsafe {
-        let o = opened_for(pr.policy_id)?;
-        let or = &mut *o;
-        if !or.loaded {
-            keep_policy(o, pr)?;
-        }
-        if or.backend.is_null() {
-            let _mg = McxtRestoreGuard::switch_to(or.cx);
-            let open = CTierOpen {
-                uri: pr.uri,
-                endpoint: pr.endpoint,
-                curl_soname: ptr::null(),
-                getenv_fn: None,
-            };
-            let mut be = ptr::null_mut();
-            (crate::f2::storage::tier::io::sift_rs_tier_open(&open, err, &mut be))?;
-            or.backend = be;
-        }
-        Ok(or.backend)
-    }
-}
-pub(crate) fn tier_raise_err(st: c_int, err: &SiftTierErrC, what: &str) -> Result<(), SiftError> {
-    let code = if st == SIFT_TIER_E_NO_CURL {
-        POLICY_UNSUPPORTED
-    } else if st == SIFT_TIER_E_NO_CRED {
-        ERRCODE_INVALID_AUTH
-    } else if st == SIFT_TIER_E_ARG || st == SIFT_TIER_E_URI || st == SIFT_TIER_E_TOO_LARGE {
-        POLICY_INVALID_PARAMETER
-    } else if st == SIFT_TIER_E_CORRUPT || st == SIFT_TIER_E_MISMATCH {
-        ERRCODE_DATA_CORRUPTED
-    } else if st == SIFT_TIER_E_NOT_FOUND {
-        ERRCODE_UNDEFINED_OBJECT
-    } else {
-        ERRCODE_IO_ERROR
-    };
-    let emsg = unsafe { CStr::from_ptr(err.msg.as_ptr()) }.to_string_lossy();
-    pg_ereport(PG_ERROR, code, &format!("sift: {what}: {emsg}"), None)
-}
-pub unsafe extern "C" fn sift_tier_raise(st: c_int, err: *const SiftTierErrC, what: *const c_char) {
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            let w = CStr::from_ptr(what).to_string_lossy();
-            tier_raise_err(st, &*err, &w)
-        });
-    }
-}
-fn open_or_raise<T>(
-    f: impl FnOnce(&mut SiftTierErrC) -> Result<*mut T, SiftError>,
-    what: &str,
-) -> Result<*mut T, SiftError> {
-    let mut err = SiftTierErrC::default();
-    let ptr_out = f(&mut err)?;
-    if ptr_out.is_null() {
-        tier_raise_err(err.code, &err, what)?;
-    }
-    Ok(ptr_out)
-}
-fn rel_refs_header(rel: *mut HostRel) -> Result<(u32, u32, u32, usize, u64), SiftError> {
+pub fn rel_refs_header(rel: *mut HostRel) -> Result<(u32, u32, u32, usize, u64), SiftError> {
     let mut ri = CTierPgOp {
         rel,
         ..Default::default()
@@ -507,83 +226,10 @@ fn rel_refs_header(rel: *mut HostRel) -> Result<(u32, u32, u32, usize, u64), Sif
         n0: 0,
         ..Default::default()
     };
-    tier_op(9, &mut mo)?;
+    tier_op_manifest_refs(&mut mo)?;
     Ok((spc, db, rnum, mo.u0 as usize, mo.u1))
 }
-pub unsafe extern "C" fn sift_tier_backend(p: *const CSiftTierPolicy) -> *mut CTierBackend {
-    run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
-        open_or_raise(
-            |err| unsafe { tier_backend_try_impl(&*p, err) },
-            "cannot open the object store of the tier policy",
-        )
-    })
-}
-pub(crate) unsafe fn tier_cache_try_impl(
-    p: *const CSiftTierPolicy,
-    err: *mut SiftTierErrC,
-) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let pr = &*p;
-        let o = opened_for(pr.policy_id)?;
-        let or = &mut *o;
-        if !or.loaded {
-            keep_policy(o, pr)?;
-        }
-        if or.cache.is_null() {
-            let mut gi = CTierPgOp::default();
-            sift_tier_pg_info(0, &mut gi);
-            let cfg_dir = if gi.s0.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(gi.s0).to_str().unwrap_or("")
-            };
-            let data_dir = if gi.s1.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(gi.s1).to_str().unwrap_or("")
-            };
-            let db_id = gi.u0 as u32;
-            let persistent = !cfg_dir.is_empty();
-            let dir = if persistent {
-                format!("{cfg_dir}/db{db_id}-p{}", pr.policy_id)
-            } else {
-                let root = format!("{data_dir}/base/pgsql_tmp");
-                let d = format!("{root}/pgsql_tmp_sift_tier.{db_id}-{}", pr.policy_id);
-                let root_c = CString::new(root).unwrap_or_default();
-                let dir_c = CString::new(d.as_str()).unwrap_or_default();
-                let mut mop = CTierPgOp {
-                    s0: root_c.as_ptr(),
-                    ..Default::default()
-                };
-                tier_op(7, &mut mop)?;
-                mop.s0 = dir_c.as_ptr();
-                tier_op(7, &mut mop)?;
-                d
-            };
-            let dir_c = CString::new(dir).unwrap_or_default();
-            let _mg = McxtRestoreGuard::switch_to(or.cx);
-            let mut oop = CTierPgOp {
-                s0: dir_c.as_ptr(),
-                u0: u64::from(pr.cache_mb) << 20,
-                b0: persistent,
-                p1: err.cast(),
-                ..Default::default()
-            };
-            tier_op(29, &mut oop)?;
-            or.cache = oop.p0;
-        }
-        Ok(or.cache)
-    }
-}
-pub unsafe extern "C" fn sift_tier_cache(p: *const CSiftTierPolicy) -> *mut c_void {
-    run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
-        open_or_raise(
-            |err| unsafe { tier_cache_try_impl(p, err) },
-            "cannot open the local cache of the tier policy",
-        )
-    })
-}
-pub(crate) unsafe fn tier_refs_impl(
+pub unsafe fn tier_refs_impl(
     rel: *mut HostRel,
     n_out: *mut c_int,
 ) -> Result<*const SiftTierPartRefC, SiftError> {
@@ -602,7 +248,7 @@ pub(crate) unsafe fn tier_refs_impl(
             n0: 1,
             ..Default::default()
         };
-        tier_op(9, &mut ro)?;
+        tier_op_manifest_refs(&mut ro)?;
         let got_n = ro.n1.max(0) as usize;
         *n_out = ro.n1;
         let slice = crate::guard::opt_slice(ro.p0.cast::<SiftTierPartRefC>(), got_n);
@@ -657,12 +303,12 @@ pub unsafe extern "C" fn sift_tier_ref_find(
                 p1: ptr::null_mut(),
                 ..Default::default()
             };
-            tier_op(9, &mut fo)?;
+            tier_op_manifest_refs(&mut fo)?;
             Ok(fo.b0)
         })
     }
 }
-pub(crate) unsafe fn sift_tier_ref_find_batch(
+pub unsafe fn sift_tier_ref_find_batch(
     rel: *mut HostRel,
     part_gens: *const u64,
     n: c_int,
@@ -706,12 +352,12 @@ pub(crate) unsafe fn sift_tier_ref_find_batch(
                 p2: found.cast(),
                 ..Default::default()
             };
-            tier_op(9, &mut fo)?;
+            tier_op_manifest_refs(&mut fo)?;
             Ok(fo.n1)
         })
     }
 }
-pub(crate) unsafe fn sift_tier_time_slot(
+pub unsafe fn sift_tier_time_slot(
     rel: *mut HostRel,
     store: *const CSiftF2Store,
     col: *const c_char,
@@ -752,34 +398,4 @@ pub unsafe extern "C" fn sift_tier_cutoff(
 ) -> i64 {
     let unit = unsafe { (*store).time_unit[slot as usize] };
     compute_cutoff(now, span_us, unit)
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_test_revalidate_cycle(setup: bool) -> bool {
-    run_pg_out(ptr::null_mut(), false, || {
-        let dummy = 1usize;
-        if setup {
-            POLICY_SESSION.with(|s| {
-                let mut b = s.borrow_mut();
-                let _ = b.insert(1, dummy, 0);
-                b.mark_loaded(
-                    dummy,
-                    PolicySignature {
-                        uri: "s3://bucket".to_owned(),
-                        endpoint: None,
-                        move_after_us: 0,
-                        cache_mb: 0,
-                        scope_id: 0,
-                        db_oid: 0,
-                    },
-                );
-                b.note_invalidation();
-            });
-        }
-        revalidate_policies()?;
-        let (found, retired) = POLICY_SESSION.with(|s| {
-            s.borrow_mut()
-                .lookup_and_gc(1, 2, |u| sift_cache_used_in_xact(u))
-        });
-        Ok(found.is_none() && retired == vec![dummy])
-    })
 }

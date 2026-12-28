@@ -12,6 +12,8 @@ members = [
     "crates/sift-pg-col",
     "crates/sift-pg-table",
     "crates/sift-pg-f2-storage",
+    "crates/sift-pg-f2-storage-maint",
+    "crates/sift-pg-f2-scope-maint",
     "crates/sift-pg-f2-scope",
     "crates/sift-pg-f2-agg",
     "crates/sift-sketches",
@@ -56,6 +58,7 @@ members = [
     "crates/sift-pg-agg-exec",
     "crates/sift-pg-agg-abi",
     "crates/sift-pg-agg-plan",
+    "crates/sift-pg-agg-plan-cold",
     "crates/sift-pg-f1",
     "crates/sift-pg-runtime",
     "crates/sift-ffi",
@@ -72,6 +75,8 @@ default-members = [
     "crates/sift-pg-col",
     "crates/sift-pg-table",
     "crates/sift-pg-f2-storage",
+    "crates/sift-pg-f2-storage-maint",
+    "crates/sift-pg-f2-scope-maint",
     "crates/sift-pg-f2-scope",
     "crates/sift-pg-f2-agg",
     "crates/sift-sketches",
@@ -116,6 +121,7 @@ default-members = [
     "crates/sift-pg-agg-exec",
     "crates/sift-pg-agg-abi",
     "crates/sift-pg-agg-plan",
+    "crates/sift-pg-agg-plan-cold",
     "crates/sift-pg-f1",
     "crates/sift-pg-runtime",
     "crates/sift-ffi",
@@ -161,6 +167,8 @@ sift-pg-bm25 = { path = "crates/sift-pg-bm25" }
 sift-pg-col = { path = "crates/sift-pg-col" }
 sift-pg-table = { path = "crates/sift-pg-table" }
 sift-pg-f2-storage = { path = "crates/sift-pg-f2-storage" }
+sift-pg-f2-storage-maint = { path = "crates/sift-pg-f2-storage-maint" }
+sift-pg-f2-scope-maint = { path = "crates/sift-pg-f2-scope-maint" }
 sift-pg-f2-scope = { path = "crates/sift-pg-f2-scope" }
 sift-pg-f2-agg = { path = "crates/sift-pg-f2-agg" }
 sift-sketches = { path = "crates/sift-sketches" }
@@ -205,6 +213,7 @@ sift-planner = { path = "crates/sift-planner" }
 sift-pg-agg-exec = { path = "crates/sift-pg-agg-exec" }
 sift-pg-agg-abi = { path = "crates/sift-pg-agg-abi" }
 sift-pg-agg-plan = { path = "crates/sift-pg-agg-plan" }
+sift-pg-agg-plan-cold = { path = "crates/sift-pg-agg-plan-cold" }
 sift-pg-f1 = { path = "crates/sift-pg-f1" }
 sift-pg-runtime = { path = "crates/sift-pg-runtime" }
 
@@ -228,6 +237,13 @@ incremental = true
 panic = "unwind"
 overflow-checks = false
 
+[profile.sift-opt.package.sift-pg-agg-plan-cold]
+opt-level = "s"
+[profile.sift-opt.package.sift-pg-f2-storage-maint]
+opt-level = "s"
+[profile.sift-opt.package.sift-pg-f2-scope-maint]
+opt-level = "s"
+
 # Release LTO profile (SIFT_LTO=1, packaging/PKGBUILD, pg_sift.spec, debian/rules)
 [profile.release]
 opt-level = 3
@@ -238,6 +254,12 @@ panic = "unwind"
 overflow-checks = false
 
 # Optimize cold maintenance/table/BM25/F1 crates for size to keep L1 I-cache hot for planner & agg execution.
+[profile.release.package.sift-pg-agg-plan-cold]
+opt-level = "s"
+[profile.release.package.sift-pg-f2-storage-maint]
+opt-level = "s"
+[profile.release.package.sift-pg-f2-scope-maint]
+opt-level = "s"
 [profile.release.package.sift-pg-f1]
 opt-level = "s"
 [profile.release.package.sift-pg-bm25]

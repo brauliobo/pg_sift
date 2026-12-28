@@ -19,7 +19,7 @@ use core::cell::RefCell;
 use core::ffi::c_char;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_async_enabled;
 pub const SIFT_WK_N: usize = 10;
 pub const SIFT_JOB_ORPHANS: i32 = 7;
 const SLOT_STARTED: u64 = 1;

@@ -381,21 +381,3 @@ pub unsafe fn sift_compact_any_packed_slot(ins: *const u8, ngens: c_int) -> bool
 }
 pub mod part_io;
 pub use crate::storage::compact::runner::part_io::*;
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_compact_exec_core: sift_pg_base::FnTable<14> =
-    sift_pg_base::FnTable([
-        plan_api::sift_compact_candidates as *const (),
-        plan_api::sift_compact_plan_chained_cut as *const (),
-        vac::maint_api::sift_f2_compact_policy as *const (),
-        vac::maint_api::sift_f2_l0_crowded as *const (),
-        vac::maint_api::sift_f2_maint_note_flushes as *const (),
-        vac::maint_api::sift_f2_maint_note_parts as *const (),
-        vac::maint_api::sift_f2_maint_step as *const (),
-        vac::maint_api::sift_f2_request_tail_if_due as *const (),
-        vac::maint_api::sift_f2_rescan_rel as *const (),
-        vac::par_api::sift_vm_dirty_build as *const (),
-        vac::par_api::sift_vm_dirty_capture as *const (),
-        vac::run_api::sift_f2_fold_due as *const (),
-        vac::run_api::sift_f2_vacuum_run as *const (),
-        vac::run_api::sift_f2_vacuum_run_step as *const (),
-    ]);

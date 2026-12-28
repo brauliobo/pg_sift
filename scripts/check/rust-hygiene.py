@@ -53,7 +53,7 @@ RETIRED_DISPATCHERS = {
 POINTER_BASELINE = "scripts/check/rust-pointer-casts.baseline"
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
-ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-simd", "sift-shm"})
+ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-pg-f2-storage-maint", "sift-pg-f2-scope-maint", "sift-pg-agg-plan-cold", "sift-simd", "sift-shm"})
 PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm"}
 # Permanent anti-regression ratchet ceilings (never raise; only lower).
 THREAD_LOCAL_CEILING = 31
@@ -61,7 +61,7 @@ PG_PANIC_CEILING = 299
 INLINE_40_CEILING = 59
 INLINE_ATTR_RE = re.compile(r"^#\s*\[\s*inline(?:\s*\([^)]*\))?\s*\]$")
 FFI_CRATE = "rust/crates/sift-ffi/"
-SELF_FFI_CRATES = (FFI_CRATE, "rust/crates/sift-pg-runtime/", "rust/crates/sift-pg-core/", "rust/crates/sift-pg-col/", "rust/crates/sift-pg-table/", "rust/crates/sift-pg-f1/", "rust/crates/sift-pg-f2-storage/", "rust/crates/sift-pg-f2-scope/", "rust/crates/sift-pg-f2-agg/", "rust/crates/sift-pg-agg-exec/", "rust/crates/sift-pg-agg-abi/", "rust/crates/sift-pg-agg-plan/")
+SELF_FFI_CRATES = (FFI_CRATE, "rust/crates/sift-pg-runtime/", "rust/crates/sift-pg-core/", "rust/crates/sift-pg-col/", "rust/crates/sift-pg-table/", "rust/crates/sift-pg-f1/", "rust/crates/sift-pg-f2-storage/", "rust/crates/sift-pg-f2-scope/", "rust/crates/sift-pg-f2-agg/", "rust/crates/sift-pg-agg-exec/", "rust/crates/sift-pg-agg-abi/", "rust/crates/sift-pg-agg-plan/", "rust/crates/sift-pg-f2-storage-maint/", "rust/crates/sift-pg-f2-scope-maint/", "rust/crates/sift-pg-agg-plan-cold/")
 # In-flight consolidation wave directories owned by concurrent workers; follow-up removes self-FFI imports.
 INFLIGHT_SELF_FFI_PREFIXES = tuple(f"{FFI_CRATE}src/{d}/" for d in ("agg_core", "f1"))
 
@@ -117,7 +117,7 @@ class Source:
         self.pg_panic_count = 0
         self.inline_fn_tokens = set()
         is_abi = path.startswith("rust/crates/sift-abi/src/")
-        is_ffi = path.startswith(tuple(f"rust/crates/sift-{c}/src/" for c in ("ffi", "pg-agg-exec", "pg-sys", "pg-base", "pg-bm25", "pg-col", "pg-core", "pg-table", "pg-f1", "pg-f2-storage", "pg-f2-scope", "pg-f2-agg")))
+        is_ffi = path.startswith(tuple(f"rust/crates/sift-{c}/src/" for c in ("ffi", "pg-agg-exec", "pg-agg-plan", "pg-agg-plan-cold", "pg-sys", "pg-base", "pg-bm25", "pg-col", "pg-core", "pg-table", "pg-f1", "pg-f2-storage", "pg-f2-storage-maint", "pg-f2-scope", "pg-f2-scope-maint", "pg-f2-agg")))
         tok_attrs = {}
         line, pos, n = 1, 0, len(text)
         pending_repr_c, pending_no_mangle, pending_export, pending_inline = False, False, None, False
@@ -579,10 +579,12 @@ def check_hygiene(tree, paths, sources):
                 print(f"{src.path}:{line}: use the Rust ABI for {name} unless it is exported or passed as a callback", file=sys.stderr)
                 ok = False
     callbacks = {key: fn for src in sources for key, fn in src.callbacks.items()}
-    c_functions = {(src.path.split("/")[2], fn) for src in sources for fn in src.c_functions}
+    def crate_family(name):
+        return name.removesuffix("-maint").removesuffix("-cold")
+    c_functions = {(crate_family(src.path.split("/")[2]), fn) for src in sources for fn in src.c_functions}
     for src in sources:
         for (table, slot), function in src.callbacks.items():
-            if (src.path.split("/")[2], function) not in c_functions:
+            if (crate_family(src.path.split("/")[2]), function) not in c_functions:
                 print(f"{src.path}: {table}[{slot}] requires an extern C function for {function}", file=sys.stderr)
                 ok = False
     used = set()

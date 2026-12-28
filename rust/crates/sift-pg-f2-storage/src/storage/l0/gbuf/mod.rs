@@ -119,7 +119,7 @@ pub use crate::f2::storage::root::stor::{
     sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit, sift_r3_gb_lru_hold,
     sift_r3_gb_patch_try,
 };
-pub(crate) use crate::pg::externs::sift_r3_host_cache_create_child;
+pub use crate::pg::externs::sift_r3_host_cache_create_child;
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_storage_l0_gbuf: sift_pg_base::FnTable<4> =
     sift_pg_base::FnTable([

@@ -106,7 +106,7 @@ pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
         pg_global::call(init);
     }
 }
-pub(crate) unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32) {
+pub unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32) {
     let d = unsafe { &mut *ds };
     let total_words = vm_words(u64::from(d.nheap_blocks)) as u32;
     let first_w = from_blk / 64;

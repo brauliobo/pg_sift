@@ -270,7 +270,10 @@ rust/crates/sift-pg-f2-agg/src/proj/qual_store.rs	1
 rust/crates/sift-pg-f2-agg/src/proj/sort_open/exec_node.rs	1
 rust/crates/sift-pg-f2-agg/src/scan/zones/agg_zones.rs	1
 rust/crates/sift-pg-f2-agg/src/source/plan_injective.rs	1
-rust/crates/sift-pg-f2-scope/src/scope/store/members_scan_rt.rs	2
+rust/crates/sift-pg-f2-scope-maint/src/scope/store/members_scan_rt.rs	2
+rust/crates/sift-pg-f2-storage-maint/src/storage/test_sql/alloc.rs	1
+rust/crates/sift-pg-f2-storage-maint/src/storage/tier/cache_io.rs	1
+rust/crates/sift-pg-f2-storage-maint/src/storage/tier/curl_policy.rs	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta/mod.rs	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta_batch.rs	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta_idx/patch/mod.rs	1
@@ -284,9 +287,6 @@ rust/crates/sift-pg-f2-storage/src/storage/l0/uniq/pg_ops.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/leaf/mod.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/root/maint/sql.rs	1
 rust/crates/sift-pg-f2-storage/src/storage/store/scan_rows.rs	4
-rust/crates/sift-pg-f2-storage/src/storage/test_sql/alloc.rs	1
-rust/crates/sift-pg-f2-storage/src/storage/tier/cache_io.rs	1
-rust/crates/sift-pg-f2-storage/src/storage/tier/curl_policy.rs	1
 rust/crates/sift-pg-runtime/src/crt/expr_eval.rs	1
 rust/crates/sift-pg-runtime/src/crt/expr_num.rs	1
 rust/crates/sift-pg-runtime/src/crt/gen_sort.rs	1

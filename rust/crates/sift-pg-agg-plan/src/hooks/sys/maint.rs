@@ -5,7 +5,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn host_bulk_load_publish(index: *mut sift_abi::HostRel);
     [unsafe ] unsafe fn host_check_interrupts_try(err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_cut_free_end_try(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel, released: bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn host_dir_snap_info_try(index: *mut sift_abi::HostRel, out: *mut crate::plan::maint::orch::DirSnapInfo, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    [unsafe ] unsafe fn host_dir_snap_info_try(index: *mut sift_abi::HostRel, out: *mut crate::plan::maint_types::DirSnapInfo, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_errctx_pop(ctx: *mut sift_abi::PgNode);
     [unsafe ] unsafe fn host_errctx_push(ctx: *mut sift_abi::PgNode, index: *mut sift_abi::HostRel);
     [unsafe ] unsafe fn host_imm_extents_try(index: *mut sift_abi::HostRel, seg: *const sift_pg_base::abi::engine::CSiftSegEntry, ext_out: *mut *const sift_abi::ffi::CSiftExtent, k_out: *mut core::ffi::c_int, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
@@ -26,9 +26,9 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn host_step_lock_mode(ops: *const sift_abi::HostMaintOps) -> core::ffi::c_int;
     [unsafe ] unsafe fn host_wait_claim_try(index: *mut sift_abi::HostRel, generation: u64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_worker_ok_try(index: *mut sift_abi::HostRel, job: core::ffi::c_int, began_us: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn host_fill_progress(rel: u32, e: *mut crate::plan::maint::inspect::CMaintHistoryEntry);
+    [unsafe ] unsafe fn host_fill_progress(rel: u32, e: *mut crate::plan::maint_types::CMaintHistoryEntry);
     [] safe fn host_now() -> i64;
-    [unsafe ] unsafe fn host_obs_view(m: *mut sift_abi::HostMaintTable, out: *mut crate::plan::maint::inspect::CMaintObsView);
+    [unsafe ] unsafe fn host_obs_view(m: *mut sift_abi::HostMaintTable, out: *mut crate::plan::maint_types::CMaintObsView);
     [] safe fn host_phase_visit_obs(which: core::ffi::c_int);
     [] safe fn host_rel_am_id(rel: u32) -> u8;
     [] safe fn host_rss_log(before: u64, after: u64, released: u64, budget: u64);

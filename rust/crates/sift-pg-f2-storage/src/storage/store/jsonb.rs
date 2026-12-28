@@ -30,7 +30,7 @@ sift_pg_base::pg_backend_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());
 }
 #[inline]
-pub(crate) fn cstr_str<'a>(p: *const c_char) -> &'a str {
+pub fn cstr_str<'a>(p: *const c_char) -> &'a str {
     unsafe { crate::f2::storage::common::opt_cstr_str(p) }
 }
 use super::jsonb_key::{

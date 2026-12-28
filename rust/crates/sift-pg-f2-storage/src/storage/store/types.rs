@@ -17,8 +17,8 @@ pub(crate) const PG_RELKIND_INDEX: u64 = b'i' as u64;
 pub(crate) const PG_FLOAT4OID: u32 = 700;
 pub(crate) const PG_FLOAT8OID: u32 = 701;
 pub(crate) use crate::f2::consts::PG_INVALID_BLOCK;
-pub(crate) use sift_abi::pg::JSONBOID as PG_JSONBOID;
-pub(crate) use sift_abi::pg::NUMERICOID as PG_NUMERICOID;
+pub use sift_abi::pg::JSONBOID as PG_JSONBOID;
+pub use sift_abi::pg::NUMERICOID as PG_NUMERICOID;
 pub(crate) const PG_USECS_PER_DAY: i64 = 86_400_000_000;
 pub use crate::f2::consts::SIFT_F2_HOST_TABLE;
 pub use crate::f2::storage::abi::consts::{
@@ -412,7 +412,8 @@ pub(crate) fn scan_mask_intersect(src: *const u64, dst: &mut [u64], n: usize) {
         *d &= m;
     }
 }
-pub(crate) struct StoreMcxtGuard {
+#[derive(Debug)]
+pub struct StoreMcxtGuard {
     pub cx: *mut sift_abi::HostMemCtx,
     pub prev: *mut sift_abi::HostMemCtx,
 }
@@ -450,7 +451,7 @@ impl StoreMcxtGuard {
         sift_pg_base::pg::error::check_status(status, &err)?;
         Ok(Self::owned(cx))
     }
-    pub(crate) fn switch_to(&mut self) {
+    pub fn switch_to(&mut self) {
         self.prev = pg_mcxt_switch(self.cx);
     }
     pub(crate) fn restore(&mut self) {

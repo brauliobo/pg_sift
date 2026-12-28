@@ -7,7 +7,7 @@ use crate::plan::node::ca::exec_run::*;
 use crate::plan::node::ca::plan_run::*;
 use sift_host::SiftError;
 type Ptr = *mut sift_abi::PgNode;
-pub(crate) trait Request: Sized {
+pub trait Request: Sized {
     fn execute(&mut self) -> Result<(), SiftError>;
     fn run(mut self) -> Result<Self, SiftError> {
         self.execute()?;
@@ -16,9 +16,9 @@ pub(crate) trait Request: Sized {
 }
 macro_rules! request {
     ($name:ident { $($field:ident: $ty:ty),* } |$a:ident, $err:ident| $call:expr) => {
-        #[derive(Default, Clone, Copy)]
-        pub(crate) struct $name {
-            $(pub(crate) $field: $ty,)*
+        #[derive(Default, Clone, Copy, Debug)]
+        pub struct $name {
+            $(pub $field: $ty,)*
         }
         impl $name {
             pub(crate) unsafe fn execute_raw(&mut self, $err: *mut SiftErrBuf) -> SiftStatus {
@@ -34,13 +34,13 @@ macro_rules! request {
     };
 }
 mod catalog;
-pub(crate) use catalog::*;
+pub use catalog::*;
 mod plans;
-pub(crate) use plans::*;
+pub use plans::*;
 mod paths;
-pub(crate) use paths::*;
+pub use paths::*;
 mod execution;
-pub(crate) use execution::*;
+pub use execution::*;
 #[derive(Default, Clone, Copy)]
 pub(crate) struct MakeDatum {
     pub(crate) flag0: bool,

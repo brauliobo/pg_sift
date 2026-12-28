@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{
     CDv, CGranuleDesc, CPartBuf, CPartDesc, CRowVer, CSecDirEntry,
 };
-pub(crate) use crate::pg::externs::sift_r3_host_read_next_fxid;
+pub use crate::pg::externs::sift_r3_host_read_next_fxid;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};

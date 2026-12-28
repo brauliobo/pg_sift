@@ -93,7 +93,7 @@ struct CSiftF2HostOpsFull {
 use self::abi_mcxt_delete as sift_host_pg_mcxt_delete;
 use self::abi_mcxt_reset as sift_host_pg_mcxt_reset;
 use crate::f2::manifest::core_f2_dsm_rt::sift_standby_recycled_attach;
-pub(crate) use crate::f2::storage::abi::sift_f2st_phase_visit;
+pub use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::{
     sift_granule_open_part, sift_host_pg_mcxt_delete as abi_mcxt_delete,
     sift_host_pg_mcxt_reset as abi_mcxt_reset, sift_part_granule_dir,

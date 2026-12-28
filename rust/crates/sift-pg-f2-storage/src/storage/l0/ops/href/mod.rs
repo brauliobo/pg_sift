@@ -131,12 +131,12 @@ pub(crate) fn sift_r3_l0h_hot_result(hot: u32, out: &mut c_int) -> bool {
     }
 }
 #[inline]
-pub(crate) fn href_room(pg: *const c_char) -> u32 {
+pub fn href_room(pg: *const c_char) -> u32 {
     let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>() };
     let prows = unsafe { (*sl).page_rows } as u32;
     (SIFT_L0_HEAPREF_CAP as u32).saturating_sub(prows)
 }
-pub(crate) fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr> {
+pub fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr> {
     unsafe {
         if !sift_r3_pf_page_layout_ok(pg) {
             return Some(c"the page is not laid out as a page of the index");

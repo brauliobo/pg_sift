@@ -363,7 +363,7 @@ pub(crate) fn manifest_pack_due_inner(rel: *mut sift_abi::HostRel) -> Result<boo
     let _ = visited;
     Ok(due)
 }
-pub(crate) fn sift_manifest_pack_due(rel: *mut sift_abi::HostRel) -> bool {
+pub fn sift_manifest_pack_due(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(rel, || manifest_pack_due_inner(rel))
 }
 pub(crate) fn read_leaf_from_inner(
@@ -522,7 +522,7 @@ pub unsafe extern "C" fn sift_manifest_find_entry_ver(
         (*out).part_id == part_id
     }
 }
-pub(crate) unsafe fn sift_manifest_find_entry(
+pub unsafe fn sift_manifest_find_entry(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
