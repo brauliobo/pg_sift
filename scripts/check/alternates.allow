@@ -212,6 +212,7 @@ test/expected/agg/probe/pricing_suite_1.out	aa58f12c94f0ee29b01d93e018a97eeb0fbf
 test/expected/agg/probe/pricing_suite_1.out	d02da8cd737883939c799e1a1308e8fcec51d675	17	ERROR:  relation "ev" does not exist
 test/expected/agg/probe/pricing_suite_1.out	d9837d700705ad32859ff2f942eba8acef138876	17	covering index | f          | f            |         400 |                  | s
 test/expected/agg/probe/pricing_suite_1.out	eb3be98076807d7de8e9b0b20f263d1fa63bb18c	17	ERROR:  table "ev" does not exist
+test/expected/agg/probe/pricing_suite_2.out	d9837d700705ad32859ff2f942eba8acef138876	17	covering index | f          | f            |         400 |                  | s
 test/expected/agg/raising_hidden_calls_1.out	385ca310efc7ed7bc787caed2532740af871bb1a	17	fs: derived hash join of a raising hash             | t    | [{"count": 0}]
 test/expected/agg/raising_hidden_calls_1.out	3fcffed53cea026a5d0db6a173ff0d110f138090	17	label                        | same |    outcome
 test/expected/agg/raising_hidden_calls_1.out	6120850746cb6ba70d218474bb74abbea12e6a77	17	fs_c1: merge join of a raising comparison           | t    | [{"count": 0}]

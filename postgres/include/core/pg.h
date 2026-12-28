@@ -446,8 +446,10 @@ sift_nodes_disabled(const Plan *plan)
 	List	   *kids;
 	int			nodes;
 	ListCell   *lc;
-	/* Match PG 18: CustomScan (Sift *) does not propagate its custom_plans' disabled_nodes. */
-	if (IsA(plan, CustomScan) && strncmp(((const CustomScan *) plan)->methods->CustomName, "Sift ", 5) == 0)
+	/* Match PG 18: CustomScan (Sift *) does not propagate its custom_plans' disabled_nodes,
+	 * except Sift Batch Aggregate which propagates its streaming child's disabled_nodes. */
+	if (IsA(plan, CustomScan) && strncmp(((const CustomScan *) plan)->methods->CustomName, "Sift ", 5) == 0 &&
+		strcmp(((const CustomScan *) plan)->methods->CustomName, "Sift Batch Aggregate") != 0)
 		return strcmp(((const CustomScan *) plan)->methods->CustomName, "Sift Hash Join") == 0 ? !enable_hashjoin : 0;
 	kids = sift_plan_kids(plan);
 	nodes = sift_node_disabled(plan, kids);

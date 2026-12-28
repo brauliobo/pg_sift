@@ -112,10 +112,12 @@ check "zero failures and clean sift.check after final catch-up" test "$(sql mrc 
 # Part 3: Switching a populate = 'async' derived index to refresh = 'manual' while building
 # must cancel the in-flight initial build and evict any queued initial build.
 sql mrc "ALTER SYSTEM SET sift.max_maint_workers = 1" "SELECT pg_reload_conf()" >/dev/null || bail "set 1 worker failed"
+wait_for '[[ $(sql mrc "SELECT workers_max FROM sift_internal.maint_pacer()") == 1 ]]' 10 || bail "max_maint_workers = 1 did not apply"
 tap_tx_hold mrc worker2 "SELECT pg_advisory_lock($gate)"
-sql mrc "CREATE INDEX events_pa_build_a ON events USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', populate = 'async', refresh = 'async')" \
-	"CREATE INDEX events_pa_build_b ON events USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', populate = 'async', refresh = 'async')" >/dev/null || bail "async build setup failed"
+sql mrc "CREATE INDEX events_pa_build_a ON events USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', populate = 'async', refresh = 'async')" >/dev/null || bail "async build_a setup failed"
 tap_tx_wait_blocked mrc || bail "worker did not reach building refresh boundary"
+sql mrc "CREATE INDEX events_pa_build_b ON events USING sift_preagg (grp) INCLUDE (val) WITH (granularity = 'part', populate = 'async', refresh = 'async')" >/dev/null || bail "async build_b setup failed"
+wait_for '[[ $(sql mrc "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = '\''events_pa_build_b'\''::regclass AND queued") == 1 ]]' 10 || bail "events_pa_build_b not queued"
 sql mrc "ALTER INDEX events_pa_build_b SET (refresh = 'manual')" >/dev/null || bail "manual build_b failed"
 check "queued populate=async build evicted by refresh = 'manual'" test "$(sql mrc "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'events_pa_build_b'::regclass")" = 0
 sql mrc "ALTER INDEX events_pa_build_a SET (refresh = 'manual')" >"$(dir mrc)/manual_build.out" 2>&1 &

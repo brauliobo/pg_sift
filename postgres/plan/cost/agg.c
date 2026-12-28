@@ -309,7 +309,7 @@ SiftStatus sift_pg_f2agg_numeric_int8(void *p_0, void *p_1, int64 *i_0, uint32 w
 SiftStatus sift_pg_f2agg_datum_get_bool_33_7(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = DatumGetBool(DirectFunctionCall2(jsonb_exists, JsonbPGetDatum((Jsonb *) p_0), PointerGetDatum(p_1))))); }
 SiftStatus sift_pg_f2agg_collation_deterministic(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid			cid = (Oid) w_1;
-		(*b_0) = (cid == C_COLLATION_OID || sift_collation_deterministic(cid));
+		(*b_0) = OidIsValid(cid) && (cid == C_COLLATION_OID || sift_collation_deterministic(cid));
 	); }
 SiftStatus sift_pg_f2agg_collate_is_c(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid			cid = (Oid) w_1;

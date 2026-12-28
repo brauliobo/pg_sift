@@ -595,7 +595,9 @@ pub(super) unsafe fn bind_quals_and_dims(
             return Ok(false);
         }
         let is_dict = tp.cfg.dim_desc[d as usize].kind == SIFT_SDIM_DICT;
-        let tbe = unsafe { sift_f2e_pg_collation_deterministic(pr.collid, err) };
+        let tbe = is_dict
+            && pr.collid != 0
+            && unsafe { sift_f2e_pg_collation_deterministic(pr.collid, err) };
         if !super::sift_rs_two_scope_dim_op_ok(pr.op, is_dict, tbe) {
             return Ok(false);
         }
